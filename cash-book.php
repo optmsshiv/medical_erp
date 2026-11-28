@@ -2,11 +2,12 @@
 session_start();
 require __DIR__ . '/middleware/tenant.php';
 require __DIR__ . '/middleware/auth.php';
+if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/MenuGate.php'; MenuGate::enforce(); }  // roles matrix + platform kill-switch — typed URLs obey
 ?>
 <!doctype html>
 <html lang="en">
 <head>
-  <!-- build 2026-10-08.23 - daily cash book w/ physical-count variance -->
+  <!-- build 2026-11-03.10 - daily cash book, drawer float + physical-count variance -->
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cash Book · OPTMS-RX</title>
@@ -72,7 +73,10 @@ require __DIR__ . '/middleware/auth.php';
               <div class="card-head"><h2 class="card-title"><i class="bi bi-cash-stack"></i>Drawer Count</h2></div>
               <div class="p-3">
                 <div class="d-flex justify-content-between small mb-1"><span class="text-2">Book closing</span><b class="num" id="cbBookClose">—</b></div>
-                <label class="form-label mt-1">Physical cash in drawer (₹)</label>
+                <label class="form-label mt-1">Float change today (₹)</label>
+                <input type="number" class="form-control" id="cbFloat" step="1" placeholder="+5000 in · −5000 back">
+                <div class="pm-note text-2 mt-1" style="font-size:.68rem">Enter only when the reserve moves: <b>5000</b> the day it goes into the drawer, <b>-5000</b> the day the owner takes it back. While it sits untouched, leave this blank — the book carries it forward.</div>
+                <label class="form-label mt-2">Physical cash in drawer (₹)</label>
                 <div class="d-flex gap-2">
                   <input type="number" class="form-control" id="cbCount" min="0" step="0.01" placeholder="Count &amp; enter">
                   <button class="btn btn-light-mf" id="cbDenToggle" type="button" title="Denomination counter"><i class="bi bi-calculator"></i></button>
@@ -94,7 +98,7 @@ require __DIR__ . '/middleware/auth.php';
               <div class="p-3 small text-2" style="line-height:1.65">
                 <b class="text-dark">In:</b> the cash slice of every bill (split payments count only their cash part) + due collections &amp; receipts marked Cash.<br>
                 <b class="text-dark">Out:</b> cash expenses + supplier payouts &amp; other payments marked Cash.<br>
-                <b class="text-dark">Opening:</b> every movement before this day — always in agreement with billing, no manual carry-forward.
+                <b class="text-dark">Opening:</b> every movement before this day, plus any float kept in the drawer since — always in agreement with billing, no manual carry-forward.
               </div>
             </div>
           </div>
@@ -107,7 +111,7 @@ require __DIR__ . '/middleware/auth.php';
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="assets/js/data.js"></script>
   <script src="assets/js/config.js"></script>
-  <script src="assets/js/app.js"></script>
+  <script src="assets/js/app-v11.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       await MF.boot();
@@ -179,6 +183,7 @@ require __DIR__ . '/middleware/auth.php';
         const phys = b.physical;
         $('#cbCount').value = phys ? phys.count : '';
         $('#cbCountNote').value = phys ? (phys.note || '') : '';
+        $('#cbFloat').value = b.float ? b.float : '';
         $('#cbCountMeta').textContent = phys && phys.savedAt ? 'Last saved ' + esc(phys.savedAt.slice(0, 16).replace('T', ' ')) : '';
         paintVariance();
       }
@@ -222,11 +227,16 @@ require __DIR__ . '/middleware/auth.php';
       });
 
       $('#cbSaveCount').addEventListener('click', async () => {
-        const count = parseFloat($('#cbCount').value);
-        if (!(count >= 0)) { MF.toast('Count the drawer first.', 'warn'); return; }
+        const countRaw = $('#cbCount').value.trim();
+        const count = countRaw === '' ? '' : parseFloat(countRaw);
+        const floatRaw = $('#cbFloat').value.trim();
+        const floatV = floatRaw === '' ? 0 : (parseFloat(floatRaw) || 0);
+        if (countRaw !== '' && !(count >= 0)) { MF.toast('Count the drawer first.', 'warn'); return; }
+        if (countRaw === '' && floatRaw === '') { MF.toast('Enter the drawer count, or a float change to record.', 'warn'); return; }
+        if (floatRaw !== '' && !isFinite(floatV)) { MF.toast('Float must be a number.', 'warn'); return; }
         $('#cbSaveCount').disabled = true;
         try {
-          await MF.Api.post('cash-book.php', { date: $('#cbDate').value, count, note: $('#cbCountNote').value.trim() });
+          await MF.Api.post('cash-book.php', { date: $('#cbDate').value, count, float: floatV, note: $('#cbCountNote').value.trim() });
           MF.toast('Drawer count saved.', 'success');
           load();
         } catch (err) {
@@ -297,6 +307,7 @@ require __DIR__ . '/middleware/auth.php';
           <div class="c-sum">
             <div class="c-kv"><span>Cash in</span><b>₹ ${MF.fmt(b.cashIn)}</b></div>
             <div class="c-kv"><span>Cash out</span><b>₹ ${MF.fmt(b.cashOut)}</b></div>
+            ${b.float ? `<div class="c-kv"><span>Float change today</span><b>${b.float < 0 ? '− ₹ ' + MF.fmt(Math.abs(b.float)) : '₹ ' + MF.fmt(b.float)}</b></div>` : ''}
             <div class="c-kv"><span>Book closing</span><b style="font-size:13px">₹ ${MF.fmt(b.closing)}</b></div>
             <div style="font-size:8.5px;color:#4b5563;text-transform:uppercase;text-align:right">Rupees ${numWords(b.closing)} only</div>
             ${physLine}

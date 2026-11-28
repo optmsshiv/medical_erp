@@ -52,27 +52,34 @@ function cbColumnExists(PDO $pdo, string $table, string $column): bool
 try {
     $pdo->exec('CREATE TABLE IF NOT EXISTS cash_counts (
         count_date DATE NOT NULL PRIMARY KEY,
-        amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+        amount DECIMAL(12,2) NULL DEFAULT NULL,
+        float_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
         note VARCHAR(200) NOT NULL DEFAULT \'\',
         updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
 } catch (Throwable $e) { /* physical count is optional */ }
+try { $pdo->exec('ALTER TABLE cash_counts MODIFY amount DECIMAL(12,2) NULL DEFAULT NULL'); } catch (Throwable $e) { }
+try { $pdo->exec('ALTER TABLE cash_counts ADD COLUMN float_amount DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER amount'); } catch (Throwable $e) { } /* 1060 = already added */
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $input = json_decode(file_get_contents('php://input'), true) ?? [];
     $date = cbDayOk($input['date'] ?? '');
     if (!$date) Json::error('A valid date is required.', 422);
-    $amount = round((float) ($input['count'] ?? 0), 2);
-    if ($amount < 0) Json::error('Physical count cannot be negative.', 422);
+    $countRaw = $input['count'] ?? null;
+    $amount = ($countRaw === null || $countRaw === '') ? null : round((float) $countRaw, 2);
+    if ($amount !== null && $amount < 0) Json::error('Physical count cannot be negative.', 422);
+    /* Signed day-delta: +5000 when reserve goes in, -5000 when the owner takes it back. */
+    $float = round((float) ($input['float'] ?? 0), 2);
     $note = cbClip((string) ($input['note'] ?? ''), 200);
+    if ($amount === null && $float === 0.0) Json::error('Nothing to save — enter a drawer count or a float.', 422);
     try {
-        $stmt = $pdo->prepare('INSERT INTO cash_counts (count_date, amount, note) VALUES (?, ?, ?)
-            ON DUPLICATE KEY UPDATE amount = VALUES(amount), note = VALUES(note)');
-        $stmt->execute([$date, $amount, $note]);
+        $stmt = $pdo->prepare('INSERT INTO cash_counts (count_date, amount, float_amount, note) VALUES (?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE amount = COALESCE(VALUES(amount), amount), float_amount = VALUES(float_amount), note = VALUES(note)');
+        $stmt->execute([$date, $amount, $float, $note]);
     } catch (Throwable $e) {
-        Json::error('Could not save the physical count.', 500);
+        Json::error('Could not save the drawer count.', 500);
     }
-    Json::ok(['data' => ['date' => $date, 'count' => $amount]]);
+    Json::ok(['data' => ['date' => $date, 'count' => $amount, 'float' => $float]]);
 }
 
 /* ---- GET: one day's book ---- */
@@ -150,11 +157,18 @@ foreach ($movements as $m) {
 }
 
 $physical = null;
+$floatToday = 0.0;
 try {
-    $stmt = $pdo->prepare('SELECT amount, note, updated_at FROM cash_counts WHERE count_date = ? LIMIT 1');
+    $stmt = $pdo->prepare('SELECT amount, float_amount, note, updated_at FROM cash_counts WHERE count_date = ? LIMIT 1');
     $stmt->execute([$date]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
-    if ($row) $physical = ['count' => (float) $row['amount'], 'note' => $row['note'], 'savedAt' => $row['updated_at']];
+    if ($row) {
+        $floatToday = (float) ($row['float_amount'] ?? 0);
+        if ($row['amount'] !== null) $physical = ['count' => (float) $row['amount'], 'note' => $row['note'], 'savedAt' => $row['updated_at']];
+    }
+    /* Floats from earlier days stay inside the drawer, so they belong to opening.
+       Only today's float is entered fresh and added to the day's expectation. */
+    $opening += (float) $pdo->query("SELECT COALESCE(SUM(float_amount), 0) FROM cash_counts WHERE count_date < $q")->fetchColumn();
 } catch (Throwable $e) { /* optional */ }
 
 Json::ok([
@@ -164,7 +178,8 @@ Json::ok([
         'opening' => round($opening, 2),
         'cashIn' => round($cashIn, 2),
         'cashOut' => round($cashOut, 2),
-        'closing' => round($opening + $cashIn - $cashOut, 2),
+        'closing' => round($opening + $cashIn - $cashOut + $floatToday, 2),
+        'float' => round($floatToday, 2),
         'movements' => $movements,
         'physical' => $physical,
     ],
