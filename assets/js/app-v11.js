@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.2026-11-03b';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.2026-12-12a';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -488,6 +488,21 @@ window.MF = window.MF || {};
     return d ? d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) + ' · '
              + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
   };
+  /* Stored time -> 12-hour clock with seconds ("4:35:12 PM"). Accepts "HH:MM",
+     "HH:MM:SS" or a full datetime; returns '' when there is no time at all, so a
+     date-only column never gets a fabricated midnight. */
+  MF.clock = (v) => {
+    const m = String(v == null ? '' : v).trim()
+      .match(/^(?:\d{4}-\d{2}-\d{2}[ T])?(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if (!m) return '';
+    let h = Number(m[1]);
+    if (!Number.isFinite(h) || h > 23) return '';
+    const ap = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    return h + ':' + m[2] + ':' + (m[3] || '00') + ' ' + ap;
+  };
+  /* Small neutral label, e.g. which book a payment came from. */
+  MF.tag = (txt) => '<span class="badge text-bg-light border" style="font-weight:600">' + MF.esc(String(txt == null ? '' : txt)) + '</span>';
   MF.fmtMonthYear = (v) => {
     const d = MF.parseDate(v);
     return d ? d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '—';
@@ -1230,7 +1245,72 @@ window.MF = window.MF || {};
   }
 
   /* ---------------- Init ---------------- */
+  /* ── payment button feedback ────────────────────────────────────────────────
+     Payment buttons are the only clicks in this app that move money, so they get
+     a deliberate press: the button compresses, a sheen crosses it, and while the
+     request that press started is still in flight it stays locked with a working
+     bar — which also stops a second click posting the same payment twice.
+     Delegated on purpose: page scripts keep owning their click handlers, this
+     only decorates them, and every page is covered at once. Opt a single button
+     out with data-pay-fx="off". */
+  const PAY_TEXT = /(make payment|record payment|receive payment|post payment|save payment|add payment|pay now|pay bill|pay due|collect|settle)/i;
+  function isPayButton(el) {
+    if (!el || !el.classList || !el.classList.contains('btn')) return false;
+    if (el.dataset && el.dataset.payFx === 'off') return false;
+    if (el.disabled) return false;
+    if (/(pay|due|settle|collect|receipt)/i.test(el.id || '')) return true;
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    return text.length <= 30 && PAY_TEXT.test(text);
+  }
+  let lastPayPress = null;
+  function payFX() {
+    if (!document.getElementById('mf-pay-fx')) {
+      const st = document.createElement('style');
+      st.id = 'mf-pay-fx';
+      st.textContent = [
+        '@keyframes mfPayPress{0%{transform:scale(1)}28%{transform:scale(.93)}62%{transform:scale(1.05)}100%{transform:scale(1)}}',
+        '@keyframes mfPaySheen{from{transform:translateX(-130%)}to{transform:translateX(330%)}}',
+        '.btn{transition:transform .12s ease,box-shadow .16s ease,filter .16s ease}',
+        '.mf-press{animation:mfPayPress .44s cubic-bezier(.2,.9,.3,1.2);overflow:hidden;position:relative}',
+        '.mf-press>i,.mf-press>span{position:relative;z-index:2}',
+        '.mf-press::after{content:"";position:absolute;top:0;bottom:0;left:0;width:40%;z-index:1;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.6),rgba(255,255,255,0));animation:mfPaySheen .55s ease-out}',
+        '.mf-busy{cursor:progress;overflow:hidden;position:relative;filter:saturate(.8)}',
+        '.mf-busy::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:35%;background:rgba(255,255,255,.92);animation:mfPaySheen .9s linear infinite;z-index:3}',
+      ].join('');
+      document.head.appendChild(st);
+    }
+    document.addEventListener('pointerdown', (e) => {
+      const el = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (!isPayButton(el)) return;
+      el.classList.remove('mf-press');
+      void el.offsetWidth; /* force a reflow so a repeat press replays the animation */
+      el.classList.add('mf-press');
+      lastPayPress = el;
+    }, true);
+    document.addEventListener('animationend', (e) => {
+      if (e.target && e.target.classList && e.target.classList.contains('mf-press')) e.target.classList.remove('mf-press');
+    });
+    /* Wrap the one request choke point so the lock follows the actual request,
+       not a guessed duration. Only money writes hold a button. */
+    const rawRequest = MF.Api.request.bind(MF.Api);
+    MF.Api.request = function (path, method = 'GET', payload = null) {
+      const btn = method !== 'GET' ? lastPayPress : null;
+      lastPayPress = null;
+      if (!btn || !/payments|due|collect|receipt|settle/i.test(String(path || ''))) {
+        return rawRequest(path, method, payload);
+      }
+      const wasDisabled = btn.disabled;
+      btn.classList.add('mf-busy');
+      btn.disabled = true;
+      return rawRequest(path, method, payload).finally(() => {
+        btn.classList.remove('mf-busy', 'mf-press');
+        if (!wasDisabled) btn.disabled = false;
+      });
+    };
+  }
+
   document.addEventListener('DOMContentLoaded', async () => {
+    payFX();
     try { await MF.boot(); } catch (_) { /* 401 → login redirect already issued */ }
     renderSidebar();
     renderTopbar();

@@ -107,15 +107,17 @@ if (!class_exists('Ledger')) {
         }
 
         /**
-         * HH:MM from a DATETIME/TIMESTAMP string, '' when the column holds a
-         * plain date. Never guesses a timezone — uses the stored wall time.
+         * Wall time from a DATETIME/TIMESTAMP string: HH:MM:SS when the column
+         * carries seconds, HH:MM when it stops at minutes, and '' when it is a
+         * plain date. Never guesses a timezone, never invents 12:00:00.
          */
         public static function time($value): string
         {
             $text = (string) $value;
-            return strlen($text) >= 16 && substr($text, 10, 1) === ' '
-                ? substr($text, 11, 5)
-                : '';
+            if (strlen($text) < 16 || substr($text, 10, 1) !== ' ') {
+                return '';
+            }
+            return strlen($text) >= 19 ? substr($text, 11, 8) : substr($text, 11, 5);
         }
     }
 }

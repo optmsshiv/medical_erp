@@ -441,8 +441,44 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         }));
       }
 
+      /* Date plus time on every ledger line. Rows whose table carries no time
+         show the date alone instead of a made-up 12:00. */
+      function whenCell(datePart, timePart) {
+        const clock = MF.clock(timePart);
+        return `<div class="num">${datePart ? MF.fmtDate(datePart) : '—'}</div>${clock ? `<div class="text-2" style="font-size:.68rem">${clock}</div>` : ''}`;
+      }
+
+      /* Every payment this customer has made, from both books, each row labelled
+         with where it came from:
+           "At sale"  — cash taken when the bill was raised (sales.amount_paid),
+                        which never enters the payments table
+           "Account"  — receipts posted from this modal, the Customer Dues ledger
+                        or the Payments page (the payments table)
+         Without the first group the tab looked empty for anyone who mostly pays at
+         the counter. */
+      function allPays(invoices, payments) {
+        const acct = payments.map((p) => ({
+          date: p.date, time: p.time, mode: p.mode, amount: Number(p.amount) || 0,
+          src: 'Account', ref: p.note || 'Account receipt',
+        }));
+        const atBill = invoices
+          .map((i) => ({ i, amt: Number(i.bill_amount_paid != null ? i.bill_amount_paid : i.paid) || 0 }))
+          .filter((x) => x.amt > 0.009)
+          .map((x) => ({
+            date: x.i.date, time: x.i.time, mode: x.i.mode || 'Cash', amount: x.amt,
+            src: 'At sale', ref: x.i.no || '—',
+          }));
+        return acct.concat(atBill).sort((a, b) =>
+          (`${b.date} ${b.time || ''}`).localeCompare(`${a.date} ${a.time || ''}`));
+      }
+
+      let cuPane = '#cuTabOverview';  /* pill the user is on — a refresh must not jump back */
+      let cuLoaded = false;           /* first paint only; a refresh keeps the tables up */
+
       async function openProfile(id) {
-        current = MF.cust(Number(id));
+        const want = Number(id);
+        if (!current || Number(current.id) !== want) { cuPane = '#cuTabOverview'; cuLoaded = false; }
+        current = MF.cust(want);
         const c = current;
         const tone = typeKey(c.type);
         const kind = typeLabel(c.type);
@@ -454,7 +490,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           <span class="cu-chip gst"><i class="bi bi-receipt"></i>${gstin ? 'GST ' + MF.esc(gstin) : 'GST —'}</span>
           <span class="cu-chip dl"><i class="bi bi-card-checklist"></i>${dl ? 'DL ' + MF.esc(dl) : 'DL —'}</span>
           <span class="cu-chip city"><i class="bi bi-geo-alt"></i>${city ? MF.esc(city) : 'City —'}</span>`;
-        $('#cuProfileBody').innerHTML = `<div class="text-center text-2 p-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</div>`;
+        if (!cuLoaded) $('#cuProfileBody').innerHTML = `<div class="text-center text-2 p-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</div>`;
         bootstrap.Modal.getOrCreateInstance($('#cuProfileModal')).show();
 
         let invoices = [];
@@ -467,6 +503,12 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         } catch (e) {
           MF.toast(e.message || 'Could not load the ledger.', 'err', 'Profile');
         }
+
+        /* Receipts posted against the account settle the oldest bill first, so a
+           bill cleared from the Payments page no longer counts as outstanding here
+           (the apportionment happens in api/v1/party-ledger.php). */
+        const openSales = invoices.filter((i) => Number(i.due) > 0.009);
+        const pays = allPays(invoices, payments);
 
         $('#cuProfileBody').innerHTML = `
           <div class="tab-pane fade show active" id="cuTabOverview">
@@ -510,21 +552,40 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
               <span>Outstanding <strong>${MF.fmt(c.due)}</strong> — use "Receive Payment" to post a receipt.</span></div>` : ''}
           </div>
           <div class="tab-pane fade" id="cuTabSales">
-            ${invoices.length ? `<table class="table table-mf border rounded"><thead><tr><th>Invoice</th><th>Date</th><th class="text-end">Amount</th><th>Payment</th><th>Status</th></tr></thead><tbody>
-              ${invoices.map((i) => `<tr><td class="num td-title">${i.no}</td><td class="num">${MF.fmtDate(i.date)}</td><td class="text-end num">${MF.fmt(i.amount)}</td><td>${i.mode}</td><td>${MF.statusBadge(i.status)}</td></tr>`).join('')}
+            ${invoices.length ? `<table class="table table-mf border rounded"><thead><tr><th>Invoice</th><th>Date</th><th class="text-end">Amount</th><th class="text-end">Paid</th><th class="text-end">Due</th><th>Payment</th><th>Status</th></tr></thead><tbody>
+              ${invoices.map((i) => `<tr><td class="num td-title">${MF.esc(i.no || '—')}</td><td>${whenCell(i.date, i.time)}</td><td class="text-end num">${MF.fmt(i.amount)}</td><td class="text-end num">${MF.fmt(i.paid)}${Number(i.paid_by_account) > 0.009 ? `<div class="text-2" style="font-size:.68rem">incl ${MF.fmt(i.paid_by_account)} from account</div>` : ''}</td><td class="text-end num ${Number(i.due) > 0.009 ? 'text-danger' : ''}">${MF.fmt(i.due)}</td><td>${MF.esc(i.mode || '—')}</td><td>${MF.statusBadge(i.status)}</td></tr>`).join('')}
             </tbody></table>` : `<div class="empty-state"><i class="bi bi-receipt"></i>No sales recorded yet.</div>`}
           </div>
           <div class="tab-pane fade" id="cuTabPayments">
-            ${payments.length ? `<table class="table table-mf border rounded"><thead><tr><th>Date</th><th>Mode</th><th>Note</th><th class="text-end">Amount</th></tr></thead><tbody>
-              ${payments.map((p) => `<tr><td class="num">${MF.fmtDate(p.date)}</td><td>${p.mode}</td><td class="text-2">${MF.esc(p.note || '—')}</td><td class="text-end num">${MF.fmt(p.amount)}</td></tr>`).join('')}
-            </tbody></table>` : `<div class="empty-state"><i class="bi bi-cash-coin"></i>No payments recorded yet.</div>`}
+            ${pays.length ? `<table class="table table-mf border rounded"><thead><tr><th>Date</th><th>Source</th><th>Against</th><th>Mode</th><th class="text-end">Amount</th></tr></thead><tbody>
+              ${pays.map((x) => `<tr><td>${whenCell(x.date, x.time)}</td><td>${MF.tag(x.src)}</td><td class="text-2">${MF.esc(String(x.ref || '—'))}</td><td>${MF.esc(x.mode || '—')}</td><td class="text-end num fw-semibold">${MF.fmt(x.amount)}</td></tr>`).join('')}
+            </tbody></table>
+            <div class="text-2 small-xs mt-1">Total received ${MF.fmt(pays.reduce((n, x) => n + x.amount, 0))} — ${MF.fmt(pays.filter((x) => x.src === 'At sale').reduce((n, x) => n + x.amount, 0))} at the counter, ${MF.fmt(pays.filter((x) => x.src === 'Account').reduce((n, x) => n + x.amount, 0))} against the account.</div>`
+              : `<div class="empty-state"><i class="bi bi-cash-coin"></i>No payments recorded yet — neither at the counter nor against the account.</div>`}
           </div>
           <div class="tab-pane fade" id="cuTabDues">
-            ${invoices.filter((i) => i.due > 0).length ? `<table class="table table-mf border rounded"><thead><tr><th>Invoice</th><th>Date</th><th class="text-end">Total</th><th class="text-end">Due</th></tr></thead><tbody>
-              ${invoices.filter((i) => i.due > 0).map((i) => `<tr><td class="num td-title">${i.no}</td><td class="num">${MF.fmtDate(i.date)}</td><td class="text-end num">${MF.fmt(i.amount)}</td><td class="text-end num text-danger fw-semibold">${MF.fmt(i.due)}</td></tr>`).join('')}
+            ${openSales.length ? `<table class="table table-mf border rounded"><thead><tr><th>Invoice</th><th>Date</th><th class="text-end">Total</th><th class="text-end">Settled</th><th class="text-end">Due</th></tr></thead><tbody>
+              ${openSales.map((i) => `<tr><td class="num td-title">${MF.esc(i.no || '—')}</td><td>${whenCell(i.date, i.time)}</td><td class="text-end num">${MF.fmt(i.amount)}</td><td class="text-end num">${MF.fmt(i.paid)}</td><td class="text-end num text-danger fw-semibold">${MF.fmt(i.due)}</td></tr>`).join('')}
             </tbody></table>` : `<div class="empty-state"><i class="bi bi-check-circle"></i>No outstanding dues. Account is clear.</div>`}
           </div>`;
+        /* Bootstrap keeps the pill highlighted; this keeps the matching pane
+           visible, so switching tabs never drags the user back to Overview. */
+        ['#cuTabOverview', '#cuTabSales', '#cuTabPayments', '#cuTabDues'].forEach((sel) => {
+          const el = document.querySelector(sel);
+          if (!el) return;
+          el.classList.toggle('active', sel === cuPane);
+          el.classList.toggle('show', sel === cuPane);
+        });
+        cuLoaded = true;
       }
+
+      /* Changing a tab re-reads the ledger, so a receipt posted anywhere shows up
+         the moment you look at the tab. */
+      $('#cuProfileModal').addEventListener('shown.bs.tab', (e) => {
+        const t = e.target && e.target.getAttribute && e.target.getAttribute('data-bs-target');
+        if (t) cuPane = t;
+        if (current) openProfile(current.id);
+      });
 
       $('#cuReceiveBtn').addEventListener('click', () => {
         if (!current) return;

@@ -291,7 +291,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         const viaAcct = Number(r.paid_by_account) > 0.009;
           return `<tr>
             <td><div class="pi-name num">${MF.esc(r.invoice_no || '—')}</div></td>
-            <td><div class="num">${r.invoice_date ? MF.fmtDate(r.invoice_date) : '—'}</div>${r.time ? `<div class="pi-muted">${MF.esc(r.time)}</div>` : ''}</td>
+            <td><div class="num">${r.invoice_date ? MF.fmtDate(r.invoice_date) : '—'}</div>${r.time ? `<div class="pi-muted">${MF.clock(r.time)}</div>` : ''}</td>
             <td>
               <div class="fw-semibold">${MF.esc(r.supplier_name || 'Supplier')}</div>
               ${phone ? `<span class="pi-muted">${MF.esc(phone)}</span>` : ''}

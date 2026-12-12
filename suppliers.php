@@ -244,27 +244,66 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         paintProfile();
       }
 
-      /* Date plus the time the entry was actually made ("12 Dec 2026 / 4:35 PM").
-         Rows whose table carries no time column show the date alone — never a
-         guessed 12:00 AM. */
+      /* Date plus the time the entry was actually made, 12-hour with seconds
+         ("12 Dec 2026 / 4:35:12 PM"). A table whose column stores no time shows
+         the date alone — never an invented 12:00:00 AM. */
+      const fmtClock = (t) => MF.clock(t);
       function whenCell(datePart, timePart) {
-        return `<div class="num">${datePart ? MF.fmtDate(datePart) : '—'}</div>${timePart ? `<div class="text-2" style="font-size:.68rem">${MF.esc(timePart)}</div>` : ''}`;
+        const clock = fmtClock(timePart);
+        return `<div class="num">${datePart ? MF.fmtDate(datePart) : '—'}</div>${clock ? `<div class="text-2" style="font-size:.68rem">${clock}</div>` : ''}`;
+      }
+      const srcBadge = (t) => MF.tag(t);
+
+      /* EVERY payment this supplier has received, in one table, each row labelled
+         with the book it came from:
+           "At purchase" — money settled on the bill itself (purchases.amount_paid),
+                          which is never mirrored into the payments table
+           "Account"    — money paid from this modal, the Supplier Dues ledger or
+                          the Payments page (the payments table)
+         Showing only the second group is what made a ₹197 counter settlement look
+         like it had gone missing. */
+      function allPayments(bills, payments) {
+        const acct = payments.map((p) => ({
+          date: p.payment_date, time: p.time, mode: p.mode, amount: Number(p.amount) || 0,
+          src: 'Account', ref: p.note || 'Account payment',
+        }));
+        const atBill = bills
+          .map((b) => ({ b, amt: Number(b.bill_amount_paid != null ? b.bill_amount_paid : b.amount_paid) || 0 }))
+          .filter((x) => x.amt > 0.009)
+          .map((x) => ({
+            date: x.b.invoice_date, time: x.b.time, mode: x.b.payment_mode || 'Cash', amount: x.amt,
+            src: 'At purchase', ref: x.b.invoice_no || '—',
+          }));
+        return acct.concat(atBill).sort((a, b) =>
+          (`${b.date} ${b.time || ''}`).localeCompare(`${a.date} ${a.time || ''}`));
+      }
+
+      /* Which pill is showing. A repaint that always activates Overview is what
+         made every tab look like it was still showing the Overview pane. */
+      function activePane() {
+        const on = document.querySelector('#suProfileModal .nav-link.active');
+        const id = on && on.getAttribute('data-bs-target');
+        return id && /^#suTab[A-Za-z]+$/.test(id) ? id : '#suTabOverview';
       }
 
       function paintProfile() {
         const s = MF.sup(currentId);
         if (!s) return;
-        const bills = ((lastLedger && lastLedger.bills) || []).slice().sort((a, b) => String(b.invoice_date || '').localeCompare(String(a.invoice_date || '')));
+        const bills = ((lastLedger && lastLedger.bills) || []).slice()
+          .sort((a, b) => String(b.invoice_date || '').localeCompare(String(a.invoice_date || '')));
         const payments = (lastLedger && lastLedger.payments) || [];
+        const pays = allPayments(bills, payments);
         /* Effective per-bill due: bill balance minus what account payments have
-           settled, oldest bill first. A bill cleared from Profile is NOT listed. */
+           settled, oldest bill first. A bill cleared from Profile is not listed. */
         const openBills = bills.filter((b) => Number(b.balance_due) > 0.009);
         const billPaid = bills.reduce((n, b) => n + (Number(b.bill_amount_paid != null ? b.bill_amount_paid : b.amount_paid) || 0), 0);
         const acctPaid = s.paidViaAccount != null ? Number(s.paidViaAccount) : payments.reduce((n, p) => n + (Number(p.amount) || 0), 0);
+        const shown = activePane();
+        const pane = (id) => `tab-pane fade${shown === '#' + id ? ' show active' : ''}`;
 
         $('#suProfileTitle').textContent = s.name;
         $('#suProfileBody').innerHTML = `
-          <div class="tab-pane fade show active" id="suTabOverview">
+          <div class="${pane('suTabOverview')}" id="suTabOverview">
             <div class="row g-3 mb-3">
               ${[['Phone', s.phone || '—'], ['GSTIN', s.gstin || '—'], ['Drug License', s.dlNo || '—'], ['Address', s.address || '—'],
                  ['Total Purchases', MF.fmt(s.totalPurchases)],
@@ -277,17 +316,19 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             </div>
             ${ledgerError ? `<div class="alert alert-light border small mb-0"><i class="bi bi-exclamation-triangle text-warning me-1"></i>${MF.esc(ledgerError)} The figures above are the cached ones; bills and payments could not be read.</div>` : ''}
           </div>
-          <div class="tab-pane fade" id="suTabPurchases">
+          <div class="${pane('suTabPurchases')}" id="suTabPurchases">
             ${bills.length ? `<table class="table table-mf border rounded"><thead><tr><th>Invoice</th><th>Date</th><th class="text-end">Amount</th><th class="text-end">Paid</th><th class="text-end">Due</th><th>Status</th></tr></thead><tbody>
               ${bills.map((b) => `<tr><td class="num td-title">${MF.esc(b.invoice_no || '—')}</td><td>${whenCell(b.invoice_date, b.time)}</td><td class="text-end num">${MF.fmt(b.grand_total)}</td><td class="text-end num">${MF.fmt(b.amount_paid)}${Number(b.paid_by_account) > 0.009 ? `<div class="text-2" style="font-size:.68rem">incl ${MF.fmt(b.paid_by_account)} from account</div>` : ''}</td><td class="text-end num ${Number(b.balance_due) > 0.009 ? 'text-danger' : ''}">${MF.fmt(b.balance_due)}</td><td>${MF.statusBadge(b.status || (Number(b.balance_due) > 0.009 ? 'Due' : 'Paid'))}</td></tr>`).join('')}
             </tbody></table>` : `<div class="empty-state"><i class="bi bi-bag"></i>${ledgerError ? 'Ledger unavailable — purchases could not be read.' : 'No purchases recorded yet.'}</div>`}
           </div>
-          <div class="tab-pane fade" id="suTabPayments">
-            ${payments.length ? `<table class="table table-mf border rounded"><thead><tr><th>Date</th><th>Mode</th><th>Note</th><th class="text-end">Amount</th></tr></thead><tbody>
-              ${payments.map((p) => `<tr><td>${whenCell(p.payment_date, p.time)}</td><td>${MF.esc(p.mode || '—')}</td><td class="text-2">${MF.esc(p.note || '—')}</td><td class="text-end num">${MF.fmt(p.amount)}</td></tr>`).join('')}
-            </tbody></table>` : `<div class="empty-state"><i class="bi bi-cash-coin"></i>No payments recorded yet.</div>`}
+          <div class="${pane('suTabPayments')}" id="suTabPayments">
+            ${pays.length ? `<table class="table table-mf border rounded"><thead><tr><th>Date</th><th>Source</th><th>Against</th><th>Mode</th><th class="text-end">Amount</th></tr></thead><tbody>
+              ${pays.map((x) => `<tr><td>${whenCell(x.date, x.time)}</td><td>${srcBadge(x.src)}</td><td class="text-2">${MF.esc(String(x.ref || '—'))}</td><td>${MF.esc(x.mode || '—')}</td><td class="text-end num fw-semibold">${MF.fmt(x.amount)}</td></tr>`).join('')}
+            </tbody></table>
+            <div class="text-2 small-xs mt-1">Total paid ${MF.fmt(billPaid + acctPaid)} — ${MF.fmt(billPaid)} settled on bills at the counter, ${MF.fmt(acctPaid)} paid against the account.</div>`
+              : `<div class="empty-state"><i class="bi bi-cash-coin"></i>No payments recorded yet — neither at the counter nor against the account.</div>`}
           </div>
-          <div class="tab-pane fade" id="suTabOutstanding">
+          <div class="${pane('suTabOutstanding')}" id="suTabOutstanding">
             ${s.due > 0 ? `<div class="alert alert-light border d-flex align-items-center gap-2 small">
               <i class="bi bi-wallet2 text-warning"></i>
               <span>Payable of <strong>${MF.fmt(s.due)}</strong> outstanding. Use "Make Payment" to settle.</span></div>` :
@@ -297,6 +338,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             </tbody></table>` : (bills.length ? `<div class="text-2 small mt-2"><i class="bi bi-check-circle text-success me-1"></i>Every bill on this account is settled.</div>` : '')}
           </div>`;
       }
+
+      /* Switching a tab re-paints from the live objects, so a payment posted from
+         the Dues page or the Payments page is on screen the moment you look. */
+      $('#suProfileModal').addEventListener('shown.bs.tab', () => paintProfile());
 
       $('#suPayBtn').addEventListener('click', () => {
         const cur = MF.sup(currentId);

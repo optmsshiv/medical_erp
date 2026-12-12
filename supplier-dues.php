@@ -187,7 +187,27 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       /* Date plus the time the entry was made. Rows from a table with no time
          column show the date alone rather than a fabricated 12:00. */
       function whenCell(datePart, timePart) {
-        return `<div class="num">${datePart ? MF.fmtDate(datePart) : '—'}</div>${timePart ? `<div class="sd-muted">${MF.esc(timePart)}</div>` : ''}`;
+        const clock = MF.clock(timePart);
+        return `<div class="num">${datePart ? MF.fmtDate(datePart) : '—'}</div>${clock ? `<div class="sd-muted">${clock}</div>` : ''}`;
+      }
+
+      /* Every payment that touched this account, labelled by book:
+         "At purchase" = settled on the bill itself (never in the payments table),
+         "Account"     = paid from Suppliers > Profile, this ledger, or Payments. */
+      function allPays(bills, pays) {
+        const acct = (pays || []).map((p) => ({
+          date: p.payment_date, time: p.time, mode: p.mode, amount: Number(p.amount) || 0,
+          src: 'Account', ref: p.note || 'Account payment',
+        }));
+        const atBill = (bills || [])
+          .map((b) => ({ b, amt: Number(b.bill_amount_paid != null ? b.bill_amount_paid : b.amount_paid) || 0 }))
+          .filter((x) => x.amt > 0.009)
+          .map((x) => ({
+            date: x.b.invoice_date, time: x.b.time, mode: x.b.payment_mode || 'Cash', amount: x.amt,
+            src: 'At purchase', ref: x.b.invoice_no || '—',
+          }));
+        return acct.concat(atBill).sort((a, b) =>
+          (`${b.date} ${b.time || ''}`).localeCompare(`${a.date} ${a.time || ''}`));
       }
 
       function advOf(r) {
@@ -394,14 +414,18 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <td class="text-end num">${MF.fmt(b.amount_paid)}${Number(b.paid_by_account) > 0.009 ? `<span class="sd-muted">incl ${MF.fmt(b.paid_by_account)} from account</span>` : ''}</td>
             <td class="text-end sd-due">${MF.fmt(b.balance_due)}</td>
           </tr>`).join('')}</tbody></table></div>` : '<div class="empty-state py-3"><i class="bi bi-check2-circle"></i>No open purchase bills.</div>';
-        const payTable = pays.length ? `<div class="table-responsive mt-3"><table class="table table-mf mb-0">
-          <thead><tr><th>Payment date</th><th>Mode</th><th>Note</th><th class="text-end">Amount</th></tr></thead>
-          <tbody>${pays.map((p) => `<tr>
-            <td>${whenCell(p.payment_date, p.time)}</td>
-            <td>${MF.esc(p.mode || '—')}</td>
-            <td>${p.note ? MF.esc(p.note) : '<span class="text-2">—</span>'}</td>
-            <td class="text-end num">${MF.fmt(p.amount)}</td>
-          </tr>`).join('')}</tbody></table></div>` : '';
+        const allPay = allPays(bills, pays);
+        const payTable = allPay.length ? `<div class="table-responsive mt-3"><table class="table table-mf mb-0">
+          <thead><tr><th>Payment date</th><th>Source</th><th>Against</th><th>Mode</th><th class="text-end">Amount</th></tr></thead>
+          <tbody>${allPay.map((x) => `<tr>
+            <td>${whenCell(x.date, x.time)}</td>
+            <td>${MF.tag(x.src)}</td>
+            <td>${MF.esc(String(x.ref || '—'))}</td>
+            <td>${MF.esc(x.mode || '—')}</td>
+            <td class="text-end num">${MF.fmt(x.amount)}</td>
+          </tr>`).join('')}</tbody></table>
+          <div class="sd-muted mt-2">Total ${MF.fmt(allPay.reduce((n, x) => n + x.amount, 0))} — ${MF.fmt(allPay.filter((x) => x.src === 'At purchase').reduce((n, x) => n + x.amount, 0))} at the counter, ${MF.fmt(allPay.filter((x) => x.src === 'Account').reduce((n, x) => n + x.amount, 0))} against the account.</div></div>`
+          : '<div class="empty-state py-3"><i class="bi bi-cash-coin"></i>No payments recorded for this account.</div>';
         $('#sdViewBody').innerHTML = `
           <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
             <div>
@@ -419,7 +443,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           </div>
           <div class="sd-name mb-2">Open bills</div>
           ${billTable}
-          ${pays.length ? '<div class="sd-name mt-3 mb-2">Payments recorded</div>' + payTable : ''}
+          ${allPay.length ? '<div class="sd-name mt-3 mb-2">Payments recorded — every source</div>' + payTable : ''}
           ${Number(row.return_credit) ? `<p class="sd-muted">Purchase-return credit on these bills: ${MF.fmt(row.return_credit)}. It is shown here and is not subtracted again from the stored balance.</p>` : ''}`;
         bootstrap.Modal.getOrCreateInstance($('#sdViewModal')).show();
       }

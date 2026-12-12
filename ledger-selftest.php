@@ -62,10 +62,13 @@ function bill(array $over = []): array
 echo "A. arithmetic (your PHP " . PHP_VERSION . ")\n";
 $b = Ledger::settleBills([bill()], [7 => 341.0])[0];
 ok('1. paid off from Profile -> due', $b['balance_due'], 0);
+ok('1. seconds survive when stored', Ledger::time('2026-12-12 16:35:07'), '16:35:07');
+ok('1. minute-only column', Ledger::time('2026-12-12 16:35'), '16:35');
+ok('1. plain date -> no fake time', Ledger::time('2026-12-12'), '');
 ok('1. paid total on the bill', $b['amount_paid'], 538);
 ok('1. share taken from account', $b['paid_by_account'], 341);
 ok('1. status', Ledger::billStatus($b), 'Paid');
-ok('1. time shown', Ledger::time($b['created_at']), '16:35');
+ok('1. time shown', Ledger::time($b['created_at']), '16:35:00');
 
 $b = Ledger::settleBills([bill()], [])[0];
 ok('2. no account payment -> due', $b['balance_due'], 341);
