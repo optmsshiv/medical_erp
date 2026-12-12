@@ -2,6 +2,7 @@
 session_start();
 require __DIR__ . '/middleware/tenant.php';
 require __DIR__ . '/middleware/auth.php';
+if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/MenuGate.php'; MenuGate::enforce(); }  // roles matrix + platform kill-switch — typed URLs obey
 ?>
 <!doctype html>
 <html lang="en">
@@ -136,14 +137,19 @@ require __DIR__ . '/middleware/auth.php';
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="assets/js/data.js"></script>
   <script src="assets/js/config.js"></script>
-  <script src="assets/js/app.js"></script>
+  <script src="assets/js/app-v11.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       await MF.boot();
     (function () {
       const MF = window.MF, D = window.MF_DATA;
       const $ = (s) => document.querySelector(s);
-      let current = null;
+      /* Only the id is held, plus the last ledger payload: D.suppliers rows
+         are mutated in place by syncDues() and rebuilt by rehydrate(), so any
+         supplier object captured while painting goes stale. */
+      let currentId = null;
+      let lastLedger = null;
+      let ledgerId = null;   /* which supplier lastLedger belongs to */
 
       function filtered() {
         const q = $('#suSearch').value.toLowerCase(), due = $('#suDue').value;
@@ -186,14 +192,45 @@ require __DIR__ . '/middleware/auth.php';
       }
 
       async function openProfile(id) {
-        current = MF.sup(Number(id));
-        const s = current;
-        $('#suProfileTitle').textContent = s.name;
+        currentId = Number(id);
+        const s0 = MF.sup(currentId);
+        $('#suProfileTitle').textContent = (s0 && s0.name) || 'Supplier';
         $('#suProfileBody').innerHTML = `<div class="text-center text-2 p-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</div>`;
         new bootstrap.Modal($('#suProfileModal')).show();
 
-        const ledger = await MF.Api.get('party-ledger.php?type=supplier&id=' + s.id);
-        const { invoices, payments } = ledger.data ?? ledger;
+        /* Wait for the ledger-truth dues before painting. The page's first
+           render carries bootstrap's cached payable, which can still show a
+           bill the Dues endpoint has already cleared (823 billed - 726 paid
+           = 97 cached, while every bill's balance_due is 0). Painting that
+           number into the Outstanding tab is what made the modal claim a due
+           the Make Payment button then correctly refused. */
+        await loadProfile();
+      }
+
+      /* Ledger + dues always land together, and lastLedger is tagged with the
+         id it was fetched for, so a refresh can never paint one supplier's
+         bills under another's name. */
+      async function loadProfile() {
+        const want = currentId;
+        try {
+          const [ledger] = await Promise.all([
+            MF.Api.get('party-ledger.php?type=supplier&id=' + want),
+            syncDues(),
+          ]);
+          lastLedger = (ledger && ledger.data) ? ledger.data : ledger;
+        } catch (e) {
+          MF.toast(e.message || 'Could not load the supplier ledger.', 'danger');
+        }
+        if (currentId !== want) return;
+        ledgerId = want;
+        paintProfile();
+      }
+
+      function paintProfile() {
+        const s = MF.sup(currentId);
+        if (!s) return;
+        const invoices = (lastLedger && lastLedger.invoices) || [];
+        const payments = (lastLedger && lastLedger.payments) || [];
 
         $('#suProfileBody').innerHTML = `
           <div class="tab-pane fade show active" id="suTabOverview">
@@ -223,22 +260,25 @@ require __DIR__ . '/middleware/auth.php';
       }
 
       $('#suPayBtn').addEventListener('click', () => {
-        if (!current) return;
-        if (current.due <= 0) { MF.toast(current.name + ' has no outstanding payables.', 'info', 'No dues'); return; }
-        $('#suPayDueInfo').innerHTML = `<i class="bi bi-info-circle me-1"></i>Payable to <strong>${MF.esc(current.name)}</strong>: ${MF.fmt(current.due)}`;
-        $('#suPayAmt').value = current.due;
+        const cur = MF.sup(currentId);
+        if (!cur) return;
+        if (cur.due <= 0) { MF.toast(cur.name + ' has no outstanding payables.', 'info', 'No dues'); return; }
+        $('#suPayDueInfo').innerHTML = `<i class="bi bi-info-circle me-1"></i>Payable to <strong>${MF.esc(cur.name)}</strong>: ${MF.fmt(cur.due)}`;
+        $('#suPayAmt').value = cur.due;
         new bootstrap.Modal($('#suPayModal')).show();
       });
       $('#suPaySave').addEventListener('click', async () => {
         const amt = parseFloat($('#suPayAmt').value) || 0;
         if (amt <= 0) { MF.toast('Enter a valid amount.', 'warn'); return; }
         try {
-          await MF.Api.post('payments.php', { partyType: 'supplier', partyId: current.id, amount: amt, mode: $('#suPayMode').value });
+          await MF.Api.post('payments.php', { partyType: 'supplier', partyId: MF.sup(currentId).id, amount: amt, mode: $('#suPayMode').value });
           bootstrap.Modal.getInstance($('#suPayModal')).hide();
-          bootstrap.Modal.getInstance($('#suProfileModal')).hide();
-          MF.toast(`${MF.fmt(amt)} paid to ${current.name}.`, 'success', 'Payment recorded');
+          MF.toast(`${MF.fmt(amt)} paid to ${MF.sup(currentId).name}.`, 'success', 'Payment recorded');
           await MF.rehydrate();
-          await syncDues();
+          /* Re-pull the ledger too: the profile stays open, so the new
+             payment must appear in its Payments tab and the Outstanding tab
+             must drop to zero in front of the user. */
+          await loadProfile();
         } catch (err) {
           MF.toast(err.message || 'Could not record payment.', 'danger');
         }
@@ -261,6 +301,11 @@ require __DIR__ . '/middleware/auth.php';
             s.paid = Math.round(Math.max(+r.amount_paid || 0, +r.payments || 0) * 100) / 100;
           });
           renderKpis(); render();
+          /* Dues can settle while a profile is open (payment made from the
+             Dues page, or a refresh landing after the modal painted) — repaint
+             the visible profile so it can never contradict the row behind it. */
+          const prof = document.getElementById('suProfileModal');
+          if (prof && prof.classList.contains('show') && ledgerId === currentId) paintProfile();
         } catch (e) { /* dues endpoint unreachable — local numbers remain */ }
       }
 
