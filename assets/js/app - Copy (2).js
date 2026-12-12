@@ -30,45 +30,25 @@ window.MF = window.MF || {};
      still OPENS (service worker) and shows the REAL last-synced masters — not the
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
-  MF.offline = false; MF.snapAt = 0;
+  MF.offline = false; MF.snapAt = 0; MF.netDown = false;
+  MF.build = 'app-v11.2026-12-12a';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  console.info('[Optms Rx] build', MF.build);
+  /* navigator.onLine only reports "a network interface is up", so a router with no
+     WAN (the common Indian-shop outage) leaves it true and the app would believe
+     itself online. Anything we would rather not send into the void is gated on the
+     verified state, not the browser's. */
+  MF.isOffline = () => navigator.onLine === false || MF.netDown === true;
   const SNAP_DB = 'optms-offline', SNAP_ST = 'snap';
-  function snapOpen() {
-    return new Promise((res, rej) => {
-      if (!('indexedDB' in window)) { rej(new Error('no idb')); return; }
-      const r = indexedDB.open(SNAP_DB, 1);
-      r.onupgradeneeded = () => { r.result.createObjectStore(SNAP_ST); };
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => rej(r.error || new Error('idb open failed'));
-    });
-  }
   MF.snapSave = async (obj) => {
-    try {
-      const db = await snapOpen();
-      await new Promise((res, rej) => {
-        const tx = db.transaction(SNAP_ST, 'readwrite');
-        tx.objectStore(SNAP_ST).put(Object.assign({ at: Date.now() }, obj), 'boot');
-        tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
-      });
-    } catch (_) { /* private mode / quota — offline viewing just won't be rich */ }
+    try { await MF.Off.tx('snap', 'readwrite', (st) => st.put(Object.assign({ at: Date.now() }, obj), 'boot')); }
+    catch (_) { /* private mode / quota — offline viewing just won't be rich */ }
   };
   MF.snapLoad = async () => {
-    try {
-      const db = await snapOpen();
-      return await new Promise((res, rej) => {
-        const q = db.transaction(SNAP_ST).objectStore(SNAP_ST).get('boot');
-        q.onsuccess = () => res(q.result || null); q.onerror = () => rej(q.error);
-      });
-    } catch (_) { return null; }
+    try { const v = await MF.Off.tx('snap', 'readonly', (st) => st.get('boot')); return v || null; }
+    catch (_) { return null; }
   };
   MF.snapClear = async () => {
-    try {
-      const db = await snapOpen();
-      await new Promise((res, rej) => {
-        const tx = db.transaction(SNAP_ST, 'readwrite');
-        tx.objectStore(SNAP_ST).delete('boot');
-        tx.oncomplete = res; tx.onerror = () => rej(tx.error);
-      });
-    } catch (_) { }
+    try { await MF.Off.tx('snap', 'readwrite', (st) => st.delete('boot')); } catch (_) { }
     try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage('purge'); } catch (_) { }
   };
   MF._offlineBanner = function () {
@@ -127,7 +107,7 @@ window.MF = window.MF || {};
     },
     getMeta(k) { return this.tx('meta', 'readonly', (s) => s.get(k)).catch(() => undefined); },
     setMeta(k, v) { return this.tx('meta', 'readwrite', (s) => s.put(v, k)).catch(() => { }); },
-    async deviceId() {
+    async ensureDeviceId() { // NB: name must not clash with the deviceId property (object-literal dup key bug fixed 2026-11-02)
       if (this.deviceId) return this.deviceId;
       let id = await this.getMeta('deviceId');
       if (!id) {
@@ -156,10 +136,10 @@ window.MF = window.MF || {};
     },
     async bootOnline() {
       try {
-        const d = await this.deviceId();
+        const d = await this.ensureDeviceId();
         const res = await MF.Api.get('offline.php?d=' + encodeURIComponent(d));
         const data = (res && res.data) || {};
-        if (data.policy) { D.offlinePolicy = data.policy; }
+        if (data.policy) { D.offlinePolicy = data.policy; await this.setMeta('offlinePolicy', data.policy); }
         this.ticket = data.ticket || null;
         await this.setMeta('ticket', this.ticket || '');
         const rows = await this.rows();
@@ -167,20 +147,40 @@ window.MF = window.MF || {};
       } catch (_) { /* old deploy without the endpoint — offline billing stays off */ }
     },
     async bootOffline() {
-      const pol = D.offlinePolicy;
-      if (!pol || !pol.enabled) return;
+      let pol = D.offlinePolicy || (await this.getMeta('offlinePolicy'));
+      if (pol && !pol.enabled) return this._refuse('policy_off');
       let t = this.ticket;
       if (!t) { t = await this.getMeta('ticket'); }
-      if (!t) return;
+      if (!t) return this._refuse('no_ticket');
       const cl = this.parseTicket(t);
-      if (!cl) return;
-      const d = await this.deviceId().catch(() => '');
-      if (!d || cl.d !== d) return;
-      if (Number(cl.exp) * 1000 < Date.now()) return;
+      if (!cl) return this._refuse('ticket_unreadable');
+      const d = await this.ensureDeviceId().catch(() => '');
+      if (!d) return this._refuse('no_device_id');
+      if (cl.d !== d) return this._refuse('ticket_device_mismatch', 'ticket=' + cl.d + ' this=' + d);
+      if (Number(cl.exp) * 1000 < Date.now()) return this._refuse('ticket_expired', new Date(Number(cl.exp) * 1000).toLocaleString());
       const ageH = MF.snapAt ? (Date.now() - MF.snapAt) / 36e5 : Infinity;
-      if (ageH > (Number(pol.snapMaxH) || 72)) return;
-      this.ticket = t; this.claims = cl; this.armed = true;
+      const maxH = pol ? (Number(pol.snapMaxH) || 72) : 72;
+      if (ageH > maxH) return this._refuse('snapshot_stale', ageH.toFixed(1) + 'h > ' + maxH + 'h');
+      this.ticket = t; this.claims = cl; this.armed = true; this.refused = '';
       this.unlocked = sessionStorage.getItem('mf-off-ok') === '1';
+    },
+    /* Offline arming is deliberately strict, so every refusal is named: a till
+       that cannot bill offline must say exactly why instead of going silent. */
+    _refuse(code, detail) {
+      this.armed = false; this.refused = code; this.refuseDetail = detail || '';
+      try { console.warn('[Optms Rx] offline billing not armed:', code, detail || ''); } catch (_) { }
+      try { this.paint(); } catch (_) { }
+      return false;
+    },
+    refuseMsg() {
+      const m = { policy_off: 'offline billing is switched off by the owner',
+        no_ticket: 'no offline ticket on this machine yet - sign in once with internet',
+        ticket_unreadable: 'offline ticket is unreadable - re-pair this counter',
+        no_device_id: 'device id unavailable - storage blocked (private window?)',
+        ticket_device_mismatch: 'ticket was issued for a different counter - re-pair on this browser',
+        ticket_expired: 'offline ticket expired - sign in once with internet to renew',
+        snapshot_stale: 'last synced data is too old - sign in once with internet to refresh' };
+      return (m[this.refused] || this.refused || 'offline billing unavailable') + (this.refuseDetail ? ' (' + this.refuseDetail + ')' : '');
     },
     async replayJournal() {
       const rows = await this.rows();
@@ -200,6 +200,7 @@ window.MF = window.MF || {};
     },
     async capture(payload) {
       if (!this.armed) return null;
+      if (!MF.isOffline()) throw new Error('Offline capture refused while the server is reachable.');
       if (!this.unlocked && sessionStorage.getItem('mf-off-ok') !== '1') return null;
       let rows, seq, inv;
       try {
@@ -225,7 +226,7 @@ window.MF = window.MF || {};
       if (!rows.length) return;
       this.syncing = true;
       try {
-        const d = await this.deviceId();
+        const d = await this.ensureDeviceId();
         const t = await this.getMeta('ticket') || this.ticket || '';
         const res = await MF.Api.post('offline-sync.php', { device: d, ticket: t, entries: rows.map((e) => ({ clientKey: e.clientKey, kind: e.kind, payload: e.payload, meta: e.meta })) });
         const rs = ((res && res.data) || {}).results || [];
@@ -257,13 +258,15 @@ window.MF = window.MF || {};
       return rows.length ? ' · ' + rows.length + ' queued' : '';
     },
     async paint() {
-      if (navigator.onLine !== false) return;
+      if (!MF.isOffline()) return;
       const label = 'OFFLINE';
       let b = document.getElementById('mf-offline');
       if (!b) { b = document.createElement('div'); b.id = 'mf-offline'; b.setAttribute('style', 'position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:1200;background:#12291F;color:#DFF3EC;border:1px solid #295243;border-radius:12px;padding:9px 16px;font:700 12.5px/1.45 Inter,system-ui,sans-serif;box-shadow:0 12px 30px rgba(8,20,14,.35);display:flex;gap:9px;align-items:center;max-width:92vw'); document.body.appendChild(b); }
       const n = (await this.rows()).length;
       if (!this.armed) {
-        b.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:#F0B429;flex:none"></span><span>OFFLINE · data synced ' + (MF.snapAt ? new Date(MF.snapAt).toLocaleString() : 'an unknown time') + ' · billing &amp; saves disabled</span>';
+        b.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:#F0B429;flex:none"></span><span>OFFLINE \u00b7 ' + MF.esc(this.refuseMsg()) + '</span><button id="mfOffBtn" style="border:1px solid #F0B429;background:transparent;color:#F7DFA5;border-radius:8px;padding:4px 10px;font:inherit;cursor:pointer">Retry</button>';
+        const rb = document.getElementById('mfOffBtn');
+        if (rb) rb.addEventListener('click', () => { Promise.resolve(this.bootOffline()).then(() => this.replayJournal()).then(() => this.paint()); });
         return;
       }
       if (!this.unlocked) {
@@ -273,6 +276,7 @@ window.MF = window.MF || {};
       }
       const btn = document.getElementById('mfOffBtn');
       if (btn) btn.addEventListener('click', () => this.gate());
+      b.insertAdjacentHTML('beforeend', '<span style="opacity:.45;font-size:10px;margin-left:4px">' + (MF.build || '?') + '</span>');
     },
     gate() {
       if (document.getElementById('mf-offgate')) return;
@@ -291,7 +295,7 @@ window.MF = window.MF || {};
       document.body.appendChild(card);
       const inp = card.querySelector('#mfOffPin');
       inp.focus();
-      const done = () => card.remove();
+      const done = () => { card.remove(); try { this.paint(); } catch (_) { } };
       card.querySelector('#mfOffNo').addEventListener('click', done);
       card.addEventListener('click', (e) => { if (e.target === card) done(); });
       const submit = async () => {
@@ -321,7 +325,7 @@ window.MF = window.MF || {};
     base: MF.Config.apiBase || 'api/v1',
     async request(path, method = 'GET', payload = null) {
       if (!this.live) return { ok: true, demo: true, data: null };
-      if (method !== 'GET' && navigator.onLine === false) {
+      if (method !== 'GET' && MF.isOffline()) {
         if (path === 'sales.php' && MF.Off) {
           const jr = await MF.Off.capture(payload);
           if (jr) return jr;
@@ -384,7 +388,26 @@ window.MF = window.MF || {};
     if (!MF._bootP) {
       MF._bootP = MF.Api.get('bootstrap.php')
         .then(async (res) => {
-          Object.assign(window.MF_DATA, res.data);
+          res = res || {};
+          /* A GET that "succeeded" while the browser has no connection can only
+             be the service worker serving bootstrap.php from its API cache. Treat
+             it as offline: throw to the snapshot path so offline arming
+             (bootOffline/paint) always runs during real outages. */
+          if (navigator.onLine === false) throw new Error('sw-cached-boot');
+          /* A service worker sitting in front of the network makes an outage look
+             like a live boot, and a router with no WAN makes it look live to
+             navigator.onLine too. Verify against the real endpoint before
+             believing any cached answer — failure means: go offline properly. */
+          /* A service worker sitting in front of the network makes an outage look
+             like a live boot: its API cache answers GETs even with no internet, so
+             the app never reaches the snapshot/arming path. Detect the controller
+             and verify the endpoint is genuinely live before believing the answer. */
+          try {
+            const live = await fetch('api/v1/bootstrap.php', { cache: 'no-store', headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' });
+            if (!live || !live.ok) throw new Error('probe-unreachable');
+            res = live.json ? await live.json().catch(() => res) : res;
+          } catch (_) { MF.netDown = true; throw new Error('no-live-server'); }
+          Object.assign(window.MF_DATA, (res && res.data) || {});
           try { const wr = await MF.Api.get('whoami.php'); MF._me = (wr && wr.data) || {}; } catch (_) { MF._me = null; }
           try { const pr = await MF.Api.get('role-permissions.php'); MF._prms = (pr && pr.data) || []; } catch (_) { MF._prms = null; }
           try { const nr = await MF.Api.get('nav-state.php'); MF._feats = ((nr && nr.data) || {}).features || null; } catch (_) { MF._feats = null; }
@@ -465,6 +488,21 @@ window.MF = window.MF || {};
     return d ? d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) + ' · '
              + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
   };
+  /* Stored time -> 12-hour clock with seconds ("4:35:12 PM"). Accepts "HH:MM",
+     "HH:MM:SS" or a full datetime; returns '' when there is no time at all, so a
+     date-only column never gets a fabricated midnight. */
+  MF.clock = (v) => {
+    const m = String(v == null ? '' : v).trim()
+      .match(/^(?:\d{4}-\d{2}-\d{2}[ T])?(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if (!m) return '';
+    let h = Number(m[1]);
+    if (!Number.isFinite(h) || h > 23) return '';
+    const ap = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    return h + ':' + m[2] + ':' + (m[3] || '00') + ' ' + ap;
+  };
+  /* Small neutral label, e.g. which book a payment came from. */
+  MF.tag = (txt) => '<span class="badge text-bg-light border" style="font-weight:600">' + MF.esc(String(txt == null ? '' : txt)) + '</span>';
   MF.fmtMonthYear = (v) => {
     const d = MF.parseDate(v);
     return d ? d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '—';
@@ -1207,7 +1245,72 @@ window.MF = window.MF || {};
   }
 
   /* ---------------- Init ---------------- */
+  /* ── payment button feedback ────────────────────────────────────────────────
+     Payment buttons are the only clicks in this app that move money, so they get
+     a deliberate press: the button compresses, a sheen crosses it, and while the
+     request that press started is still in flight it stays locked with a working
+     bar — which also stops a second click posting the same payment twice.
+     Delegated on purpose: page scripts keep owning their click handlers, this
+     only decorates them, and every page is covered at once. Opt a single button
+     out with data-pay-fx="off". */
+  const PAY_TEXT = /(make payment|record payment|receive payment|post payment|save payment|add payment|pay now|pay bill|pay due|collect|settle)/i;
+  function isPayButton(el) {
+    if (!el || !el.classList || !el.classList.contains('btn')) return false;
+    if (el.dataset && el.dataset.payFx === 'off') return false;
+    if (el.disabled) return false;
+    if (/(pay|due|settle|collect|receipt)/i.test(el.id || '')) return true;
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    return text.length <= 30 && PAY_TEXT.test(text);
+  }
+  let lastPayPress = null;
+  function payFX() {
+    if (!document.getElementById('mf-pay-fx')) {
+      const st = document.createElement('style');
+      st.id = 'mf-pay-fx';
+      st.textContent = [
+        '@keyframes mfPayPress{0%{transform:scale(1)}28%{transform:scale(.93)}62%{transform:scale(1.05)}100%{transform:scale(1)}}',
+        '@keyframes mfPaySheen{from{transform:translateX(-130%)}to{transform:translateX(330%)}}',
+        '.btn{transition:transform .12s ease,box-shadow .16s ease,filter .16s ease}',
+        '.mf-press{animation:mfPayPress .44s cubic-bezier(.2,.9,.3,1.2);overflow:hidden;position:relative}',
+        '.mf-press>i,.mf-press>span{position:relative;z-index:2}',
+        '.mf-press::after{content:"";position:absolute;top:0;bottom:0;left:0;width:40%;z-index:1;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.6),rgba(255,255,255,0));animation:mfPaySheen .55s ease-out}',
+        '.mf-busy{cursor:progress;overflow:hidden;position:relative;filter:saturate(.8)}',
+        '.mf-busy::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:35%;background:rgba(255,255,255,.92);animation:mfPaySheen .9s linear infinite;z-index:3}',
+      ].join('');
+      document.head.appendChild(st);
+    }
+    document.addEventListener('pointerdown', (e) => {
+      const el = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (!isPayButton(el)) return;
+      el.classList.remove('mf-press');
+      void el.offsetWidth; /* force a reflow so a repeat press replays the animation */
+      el.classList.add('mf-press');
+      lastPayPress = el;
+    }, true);
+    document.addEventListener('animationend', (e) => {
+      if (e.target && e.target.classList && e.target.classList.contains('mf-press')) e.target.classList.remove('mf-press');
+    });
+    /* Wrap the one request choke point so the lock follows the actual request,
+       not a guessed duration. Only money writes hold a button. */
+    const rawRequest = MF.Api.request.bind(MF.Api);
+    MF.Api.request = function (path, method = 'GET', payload = null) {
+      const btn = method !== 'GET' ? lastPayPress : null;
+      lastPayPress = null;
+      if (!btn || !/payments|due|collect|receipt|settle/i.test(String(path || ''))) {
+        return rawRequest(path, method, payload);
+      }
+      const wasDisabled = btn.disabled;
+      btn.classList.add('mf-busy');
+      btn.disabled = true;
+      return rawRequest(path, method, payload).finally(() => {
+        btn.classList.remove('mf-busy', 'mf-press');
+        if (!wasDisabled) btn.disabled = false;
+      });
+    };
+  }
+
   document.addEventListener('DOMContentLoaded', async () => {
+    payFX();
     try { await MF.boot(); } catch (_) { /* 401 → login redirect already issued */ }
     renderSidebar();
     renderTopbar();
