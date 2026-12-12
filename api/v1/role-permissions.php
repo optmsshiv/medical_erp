@@ -12,7 +12,29 @@ if (!Auth::check()) {
 $pdo = Tenant::db();
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    $rows = $pdo->query('SELECT role, module, allowed FROM role_permissions ORDER BY role, module')->fetchAll();
+    /* Every authenticated page load asks for the permission list in order to draw
+       the sidebar, and it only ever consults the signed-in user's own role
+       (menuAllowed matches one role). Asking for the whole table meant shipping
+       every role x module row to every till. ?mine=1 returns just this user's
+       rows. With no role in the session we deliberately do NOT filter, so an
+       unreadable session can never blank out the menu (fail-open, matching
+       core/MenuGate.php). The unfiltered GET stays as-is: Settings > Role
+       permissions renders the matrix for ALL roles. */
+    $who = null;
+    foreach (['user', 'auth_user'] as $k) {
+        if (is_array($_SESSION[$k] ?? null)) { $who = $_SESSION[$k]; break; }
+    }
+    $mine = strtolower(trim((string) (
+        (is_array($who) ? ($who['role'] ?? '') : '')
+        ?: ($_SESSION['role'] ?? $_SESSION['user_role'] ?? '')
+    )));
+    if ($mine !== '' && isset($_GET['mine'])) {
+        $st = $pdo->prepare('SELECT role, module, allowed FROM role_permissions WHERE role LIKE :role ORDER BY module');
+        $st->execute(['role' => $mine]);
+        $rows = $st->fetchAll();
+    } else {
+        $rows = $pdo->query('SELECT role, module, allowed FROM role_permissions ORDER BY role, module')->fetchAll();
+    }
     Json::ok(['data' => array_map(fn($r) => ['role' => $r['role'], 'module' => $r['module'], 'allowed' => (bool) $r['allowed']], $rows)]);
 }
 

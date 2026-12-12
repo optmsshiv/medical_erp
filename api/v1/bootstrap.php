@@ -77,15 +77,36 @@ $batches = array_map(function ($row) {
     ];
 }, $batchRows);
 
-// --- Suppliers (real data, with real aggregated purchase stats) -----------
+// --- Suppliers (ledger truth: bill balances net of account payments) ----
+// Suppliers: due/paid must net off ACCOUNT payments (the payments table), exactly
+// like api/v1/supplier-dues.php does. This query used to report
+// SUM(purchases.balance_due) alone, which ignores every payment made from
+// Suppliers > Profile, the Supplier Dues ledger or the Payments page — so a
+// supplier who owed 97 and then paid it still showed a payable of 97 here while
+// the ledger said 0. That disagreement is what the profile modal inherited.
+// Pre-aggregating also stops purchases being fanned out across every supplier row.
 $supplierRows = $pdo->query(
-    'SELECT s.*, COALESCE(SUM(p.grand_total), 0) AS total_purchases,
-            COALESCE(SUM(p.amount_paid), 0) AS paid,
-            COALESCE(SUM(p.balance_due), 0) AS due,
-            MAX(p.invoice_date) AS last_purchase
+    'SELECT s.*,
+            COALESCE(b.total_purchases, 0) AS total_purchases,
+            /* Same two books, same rule as outstanding() in api/v1/supplier-dues.php:
+               only the part of the account receipts that the bill balances actually
+               need (LEAST) settles the bill; the rest is an advance. Never add both
+               books in full — that is what showed a supplier as paid twice. */
+            COALESCE(b.paid, 0) + LEAST(COALESCE(b.due, 0), COALESCE(pay.acct, 0)) AS paid,
+            GREATEST(0, COALESCE(b.due, 0) - LEAST(COALESCE(b.due, 0), COALESCE(pay.acct, 0))) AS due,
+            COALESCE(pay.acct, 0) AS account_payments,
+            GREATEST(0, COALESCE(pay.acct, 0) - COALESCE(b.due, 0)) AS advance,
+            b.last_purchase AS last_purchase
      FROM suppliers s
-     LEFT JOIN purchases p ON p.supplier_id = s.id
-     GROUP BY s.id
+     LEFT JOIN (
+       SELECT supplier_id, SUM(grand_total) AS total_purchases, SUM(amount_paid) AS paid,
+              SUM(balance_due) AS due, MAX(invoice_date) AS last_purchase
+       FROM purchases GROUP BY supplier_id
+     ) b ON b.supplier_id = s.id
+     LEFT JOIN (
+       SELECT party_id, SUM(amount) AS acct FROM payments
+       WHERE party_type = \'supplier\' GROUP BY party_id
+     ) pay ON pay.party_id = s.id
      ORDER BY s.name'
 )->fetchAll();
 
@@ -100,26 +121,42 @@ $suppliers = array_map(function ($row) {
         'totalPurchases' => (float) $row['total_purchases'],
         'paid'    => (float) $row['paid'],
         'due'     => (float) $row['due'],
+        'advance' => (float) ($row['advance'] ?? 0),
         'lastPurchase' => $row['last_purchase'],
     ];
 }, $supplierRows);
 
-// --- Customers (real data, with real aggregated sales stats) --------------
+
+// --- Customers (ledger truth, same rule as suppliers) ---------------------
+// Customers: same rule as the supplier block above — the ledger is the single
+// source of truth, so a receipt posted from the Customers profile, the Customer
+// Dues page or the Payments page reduces the displayed due here too. The literal
+// is single-quoted: with ANSI_QUOTES enabled on the tenant's MySQL, "Walk-in
+// Customer" would be parsed as a COLUMN and this whole bootstrap would fail.
 $customers = $pdo->query(
     'SELECT c.id, c.name, c.type, c.phone, c.gstin, c.dl_no, c.address,
-            COALESCE(SUM(s.grand_total), 0) AS total_sales,
-            COALESCE(SUM(s.amount_paid), 0) AS paid,
-            COALESCE(SUM(s.balance_due), 0) AS due,
-            MAX(s.sale_date) AS last_purchase
+            COALESCE(b.total_sales, 0) AS total_sales,
+            COALESCE(b.paid, 0) + LEAST(COALESCE(b.due, 0), COALESCE(rcpt.acct, 0)) AS paid,
+            GREATEST(0, COALESCE(b.due, 0) - LEAST(COALESCE(b.due, 0), COALESCE(rcpt.acct, 0))) AS due,
+            GREATEST(0, COALESCE(rcpt.acct, 0) - COALESCE(b.due, 0)) AS advance,
+            b.last_sale AS last_purchase
      FROM customers c
-     LEFT JOIN sales s ON s.customer_id = c.id
-     GROUP BY c.id
-     ORDER BY (c.name = "Walk-in Customer") DESC, c.name'
+     LEFT JOIN (
+       SELECT customer_id, SUM(grand_total) AS total_sales, SUM(amount_paid) AS paid,
+              SUM(balance_due) AS due, MAX(sale_date) AS last_sale
+       FROM sales GROUP BY customer_id
+     ) b ON b.customer_id = c.id
+     LEFT JOIN (
+       SELECT party_id, SUM(amount) AS acct FROM payments
+       WHERE party_type = \'customer\' GROUP BY party_id
+     ) rcpt ON rcpt.party_id = c.id
+     ORDER BY (c.name = \'Walk-in Customer\') DESC, c.name'
 )->fetchAll();
 $customers = array_map(fn($r) => [
     'id' => (int) $r['id'], 'name' => $r['name'], 'type' => $r['type'], 'phone' => $r['phone'] ?? '',
     'gstin' => $r['gstin'] ?? '', 'dlNo' => $r['dl_no'] ?? '', 'address' => $r['address'] ?? '',
     'totalSales' => (float) $r['total_sales'], 'paid' => (float) $r['paid'], 'due' => (float) $r['due'],
+    'advance' => (float) ($r['advance'] ?? 0),
     'lastPurchase' => $r['last_purchase'],
 ], $customers);
 
@@ -141,11 +178,9 @@ $store = [
 ];
 
 // --- Doctors (real data) -----------------------------------------------------
-$doctors = $pdo->query('SELECT id, name, specialty, phone, reg_no FROM doctors ORDER BY name')->fetchAll();
-$doctors = array_map(fn($r) => [
-    'id' => (int) $r['id'], 'name' => $r['name'], 'specialty' => $r['specialty'] ?? '',
-    'phone' => $r['phone'] ?? '', 'regNo' => $r['reg_no'] ?? '',
-], $doctors);
+/* The doctors list used to be queried here and then discarded — the response
+   hardcodes 'doctors' => [] a little further down, and doctors.php fetches them
+   properly. One fewer query on every single page load. */
 
 
 // --- Categories / manufacturers (plain name lists, for dropdowns etc.) ----

@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.2026-12-12b';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.2026-12-13';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -415,20 +415,32 @@ window.MF = window.MF || {};
           throw new Error('no-live-server');
         }
         Object.assign(window.MF_DATA, (res && res.data) || {});
-        /* whoami + permissions + nav-state + the medicine merge are independent,
-           so they now fly together: one round trip instead of four in series. */
-        const [wr, pr, nr, extra] = await Promise.all([
+        /* whoami + permissions + nav-state fly together: one round trip
+           instead of three in series. */
+        const [wr, pr, nr] = await Promise.all([
           MF.Api.get('whoami.php').catch(() => null),
-          MF.Api.get('role-permissions.php').catch(() => null),
+          MF.Api.get('role-permissions.php?mine=1').catch(() => null),
           MF.Api.get('nav-state.php').catch(() => null),
-          MF.Api.get('medicines.php').catch(() => null),
         ]);
         MF._me = (wr && wr.data) || {};
         MF._prms = (pr && pr.data) || [];
         MF._feats = ((nr && nr.data) || {}).features || null;
-        mergeMedicineCatalog(window.MF_DATA, extra);
         MF.snapSave({ data: window.MF_DATA, feats: MF._feats, prms: MF._prms, me: MF._me });
         navCacheSave();
+        /* The catalogue merge is NOT a gate any more. bootstrap.php already carries
+           medicines, batches and stock; medicines.php only tops up the fields
+           bootstrap omits (form, substitutes, rack, discount columns) plus any row
+           bootstrap filtered out. Every screen reads MF_DATA.medicines live at paint
+           time, so nothing needs re-rendering when it lands: the whole medicine
+           catalogue used to be the largest thing the browser waited for on every
+           single navigation, and it no longer is. */
+        MF.Api.get('medicines.php')
+          .then((extra) => {
+            if (!extra) { return; }
+            mergeMedicineCatalog(window.MF_DATA, extra);
+            return MF.snapSave({ data: window.MF_DATA, feats: MF._feats, prms: MF._prms, me: MF._me });
+          })
+          .catch(() => {});
         MF.Off.bootOnline();
         return window.MF_DATA;
       })()
@@ -1214,7 +1226,7 @@ window.MF = window.MF || {};
           ${thumb('person', 'warning')}
           <div class="flex-grow-1">
             <div class="fw-semibold" style="font-size:.8rem">${MF.esc(c.name)}</div>
-            <div class="text-2 small-xs">${c.type} · ${c.mobile} · Due ${MF.fmt(c.due)}</div>
+            <div class="text-2 small-xs">${c.type || ''} · ${c.phone || c.mobile || ''} · Due ${MF.fmt(Number(c.due) || 0)}</div>
           </div>
           <i class="bi bi-chevron-right text-2"></i>
         </div>`).join('');

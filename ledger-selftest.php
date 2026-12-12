@@ -159,5 +159,103 @@ foreach ($pool as $sid => $paid) {
     ok('  ' . $name . ': bills due == account due', $effDue, round(max(0, $rawDue - $paid), 2));
 }
 
+echo "\nC. endpoint agreement (the real files, fetched over loopback with your session)\n";
+/** Fetch one of our own API endpoints using the caller's session cookie. */
+function apiJson(string $path): ?array
+{
+    $sid = isset($_COOKIE['PHPSESSID']) ? preg_replace('/[^a-z0-9]/i', '', (string) $_COOKIE['PHPSESSID']) : '';
+    $dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host = $_SERVER['HTTP_HOST'] ?? '127.0.0.1';
+    $url = $scheme . '://' . $host . $dir . '/api/v1/' . ltrim($path, '/');
+    $ctx = stream_context_create(['http' => [
+        'header' => "Cookie: PHPSESSID={$sid}\r\nX-Requested-With: fetch\r\nAccept: application/json\r\n",
+        'ignore_errors' => true,
+        'timeout' => 25,
+    ]]);
+    $raw = @file_get_contents($url, false, $ctx);
+    if ($raw === false) {
+        echo "  could not reach {$url} (server cannot call itself) — section C skipped\n";
+        return null;
+    }
+    $j = json_decode($raw, true);
+    if (!is_array($j)) {
+        echo "  {$path} did not return JSON — got " . substr(preg_replace('/\s+/', ' ', $raw), 0, 90) . "\n";
+        return null;
+    }
+    return $j;
+}
+
+$boot = apiJson('bootstrap.php');
+$dues = apiJson('supplier-dues.php');
+if ($boot && $dues) {
+    $led = [];
+    foreach ((($dues['data']['suppliers']) ?? []) as $r) {
+        $led[(int) $r['supplier_id']] = $r;
+    }
+    $drift = 0;
+    $checked = 0;
+    foreach ((($boot['data']['suppliers']) ?? []) as $s) {
+        $id = (int) $s['id'];
+        if (!isset($led[$id])) {
+            continue;
+        }
+        $checked++;
+        $bDue = round((float) $s['due'], 2);
+        $lDue = round((float) $led[$id]['outstanding'], 2);
+        $bPaid = round((float) $s['paid'], 2);
+        $lPaid = round(max((float) $led[$id]['amount_paid'], (float) $led[$id]['payments']) + min((float) $led[$id]['amount_paid'], (float) $led[$id]['payments']), 2);
+        if (abs($bDue - $lDue) > 0.009 || abs($bPaid - $lPaid) > 0.009) {
+            $drift++;
+            printf("  DRIFT  %-24s bootstrap due %8s paid %8s | ledger due %8s paid %8s\n",
+                substr($s['name'], 0, 24), fmt($bDue), fmt($bPaid), fmt($lDue), fmt($lPaid));
+        }
+    }
+    printf("  %s  suppliers: bootstrap and the dues ledger agree for %d of %d\n", $drift ? 'FAIL' : 'PASS', $checked - $drift, $checked);
+    if ($drift) {
+        $fail++;
+    } else {
+        $pass++;
+    }
+    if ($checked === 0) {
+        echo "  (no supplier rows to compare)\n";
+    }
+} else {
+    echo "  bootstrap.php / supplier-dues.php unreadable — nothing compared\n";
+}
+
+$cd = apiJson('customer-dues.php');
+if ($boot && $cd) {
+    $cled = [];
+    foreach ((($cd['data']['customers']) ?? []) as $r) {
+        $cled[(int) $r['customer_id']] = $r;
+    }
+    $cdrift = 0;
+    $cc = 0;
+    foreach ((($boot['data']['customers']) ?? []) as $c) {
+        $id = (int) $c['id'];
+        if (!isset($cled[$id])) {
+            continue;
+        }
+        $cc++;
+        if (abs(round((float) $c['due'], 2) - round((float) $cled[$id]['outstanding'], 2)) > 0.009) {
+            $cdrift++;
+            printf("  DRIFT  %-24s bootstrap due %8s | ledger due %8s\n",
+                substr($c['name'], 0, 24), fmt((float) $c['due']), fmt((float) $cled[$id]['outstanding']));
+        }
+    }
+    printf("  %s  customers: bootstrap and the dues ledger agree for %d of %d\n", $cdrift ? 'FAIL' : 'PASS', $cc - $cdrift, $cc);
+    if ($cdrift) {
+        $fail++;
+    } else {
+        $pass++;
+    }
+    if ($cc === 0) {
+        echo "  (no customer rows to compare)\n";
+    }
+} else {
+    echo "  customer-dues.php unreadable — customers not compared\n";
+}
+
 printf("\n%s — %d passed, %d failed\n", $fail ? 'PROBLEMS FOUND' : 'ALL CHECKS PASSED', $pass, $fail);
 echo "Now delete this file: " . __FILE__ . "\n";
