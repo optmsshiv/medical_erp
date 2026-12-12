@@ -150,6 +150,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       let currentId = null;
       let lastLedger = null;
       let ledgerId = null;   /* which supplier lastLedger belongs to */
+      let ledgerError = '';  /* set when the ledger could not be read at all */
 
       function filtered() {
         const q = $('#suSearch').value.toLowerCase(), due = $('#suDue').value;
@@ -213,42 +214,77 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       async function loadProfile() {
         const want = currentId;
         try {
-          const [ledger] = await Promise.all([
-            MF.Api.get('party-ledger.php?type=supplier&id=' + want),
+          /* ONE book for the whole profile: the Supplier Dues ledger is the same
+             endpoint that decides the Due column behind this modal. party-ledger
+             was a second, thinner source — no paid/due per bill, no time — which
+             is exactly how this modal ended up disagreeing with the list.
+             ?id= returns this supplier's row plus their bills and payments, with
+             account payments already apportioned onto the bills (core/Ledger.php). */
+          const [res] = await Promise.all([
+            MF.Api.get('supplier-dues.php?id=' + want),
             syncDues(),
           ]);
-          lastLedger = (ledger && ledger.data) ? ledger.data : ledger;
+          lastLedger = (res && res.data) ? res.data : res;
+          ledgerError = '';
         } catch (e) {
-          MF.toast(e.message || 'Could not load the supplier ledger.', 'danger');
+          const msg = String((e && e.message) || '');
+          if (/not found/i.test(msg)) {
+            /* The dues ledger only lists suppliers who have bills or payments —
+               a brand-new supplier legitimately has neither. Not an error. */
+            lastLedger = { bills: [], payments: [] };
+            ledgerError = '';
+          } else {
+            lastLedger = null;
+            ledgerError = msg || 'Could not load the supplier ledger.';
+            MF.toast(ledgerError, 'danger');
+          }
         }
         if (currentId !== want) return;
         ledgerId = want;
         paintProfile();
       }
 
+      /* Date plus the time the entry was actually made ("12 Dec 2026 / 4:35 PM").
+         Rows whose table carries no time column show the date alone — never a
+         guessed 12:00 AM. */
+      function whenCell(datePart, timePart) {
+        return `<div class="num">${datePart ? MF.fmtDate(datePart) : '—'}</div>${timePart ? `<div class="text-2" style="font-size:.68rem">${MF.esc(timePart)}</div>` : ''}`;
+      }
+
       function paintProfile() {
         const s = MF.sup(currentId);
         if (!s) return;
-        const invoices = (lastLedger && lastLedger.invoices) || [];
+        const bills = ((lastLedger && lastLedger.bills) || []).slice().sort((a, b) => String(b.invoice_date || '').localeCompare(String(a.invoice_date || '')));
         const payments = (lastLedger && lastLedger.payments) || [];
+        /* Effective per-bill due: bill balance minus what account payments have
+           settled, oldest bill first. A bill cleared from Profile is NOT listed. */
+        const openBills = bills.filter((b) => Number(b.balance_due) > 0.009);
+        const billPaid = bills.reduce((n, b) => n + (Number(b.bill_amount_paid != null ? b.bill_amount_paid : b.amount_paid) || 0), 0);
+        const acctPaid = s.paidViaAccount != null ? Number(s.paidViaAccount) : payments.reduce((n, p) => n + (Number(p.amount) || 0), 0);
 
+        $('#suProfileTitle').textContent = s.name;
         $('#suProfileBody').innerHTML = `
           <div class="tab-pane fade show active" id="suTabOverview">
             <div class="row g-3 mb-3">
               ${[['Phone', s.phone || '—'], ['GSTIN', s.gstin || '—'], ['Drug License', s.dlNo || '—'], ['Address', s.address || '—'],
-                 ['Total Purchases', MF.fmt(s.totalPurchases)], ['Paid', MF.fmt(s.paid)],
-                 ['Payable Due', MF.fmt(s.due)], ['Last Purchase', s.lastPurchase ? MF.fmtDate(s.lastPurchase) : '—']].map(([k, v]) =>
+                 ['Total Purchases', MF.fmt(s.totalPurchases)],
+                 ['Paid on bills', MF.fmt(s.paidOnBills != null ? s.paidOnBills : billPaid)],
+                 ['Paid via account', MF.fmt(acctPaid)],
+                 ['Payable Due', MF.fmt(s.due)],
+                 ['Bills', String(bills.length || '—')],
+                 ['Last Purchase', s.lastPurchase ? MF.fmtDate(s.lastPurchase) : '—']].map(([k, v]) =>
                 `<div class="col-md-3 col-6"><div class="kpi-label">${k}</div><div class="fw-semibold num">${v}</div></div>`).join('')}
             </div>
+            ${ledgerError ? `<div class="alert alert-light border small mb-0"><i class="bi bi-exclamation-triangle text-warning me-1"></i>${MF.esc(ledgerError)} The figures above are the cached ones; bills and payments could not be read.</div>` : ''}
           </div>
           <div class="tab-pane fade" id="suTabPurchases">
-            ${invoices.length ? `<table class="table table-mf border rounded"><thead><tr><th>Invoice</th><th>Date</th><th class="text-end">Amount</th><th>Status</th></tr></thead><tbody>
-              ${invoices.map((i) => `<tr><td class="num td-title">${i.no}</td><td class="num">${MF.fmtDate(i.date)}</td><td class="text-end num">${MF.fmt(i.amount)}</td><td>${MF.statusBadge(i.status)}</td></tr>`).join('')}
-            </tbody></table>` : `<div class="empty-state"><i class="bi bi-bag"></i>No purchases recorded yet.</div>`}
+            ${bills.length ? `<table class="table table-mf border rounded"><thead><tr><th>Invoice</th><th>Date</th><th class="text-end">Amount</th><th class="text-end">Paid</th><th class="text-end">Due</th><th>Status</th></tr></thead><tbody>
+              ${bills.map((b) => `<tr><td class="num td-title">${MF.esc(b.invoice_no || '—')}</td><td>${whenCell(b.invoice_date, b.time)}</td><td class="text-end num">${MF.fmt(b.grand_total)}</td><td class="text-end num">${MF.fmt(b.amount_paid)}${Number(b.paid_by_account) > 0.009 ? `<div class="text-2" style="font-size:.68rem">incl ${MF.fmt(b.paid_by_account)} from account</div>` : ''}</td><td class="text-end num ${Number(b.balance_due) > 0.009 ? 'text-danger' : ''}">${MF.fmt(b.balance_due)}</td><td>${MF.statusBadge(b.status || (Number(b.balance_due) > 0.009 ? 'Due' : 'Paid'))}</td></tr>`).join('')}
+            </tbody></table>` : `<div class="empty-state"><i class="bi bi-bag"></i>${ledgerError ? 'Ledger unavailable — purchases could not be read.' : 'No purchases recorded yet.'}</div>`}
           </div>
           <div class="tab-pane fade" id="suTabPayments">
             ${payments.length ? `<table class="table table-mf border rounded"><thead><tr><th>Date</th><th>Mode</th><th>Note</th><th class="text-end">Amount</th></tr></thead><tbody>
-              ${payments.map((p) => `<tr><td class="num">${MF.fmtDate(p.date)}</td><td>${p.mode}</td><td class="text-2">${MF.esc(p.note || '—')}</td><td class="text-end num">${MF.fmt(p.amount)}</td></tr>`).join('')}
+              ${payments.map((p) => `<tr><td>${whenCell(p.payment_date, p.time)}</td><td>${MF.esc(p.mode || '—')}</td><td class="text-2">${MF.esc(p.note || '—')}</td><td class="text-end num">${MF.fmt(p.amount)}</td></tr>`).join('')}
             </tbody></table>` : `<div class="empty-state"><i class="bi bi-cash-coin"></i>No payments recorded yet.</div>`}
           </div>
           <div class="tab-pane fade" id="suTabOutstanding">
@@ -256,6 +292,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
               <i class="bi bi-wallet2 text-warning"></i>
               <span>Payable of <strong>${MF.fmt(s.due)}</strong> outstanding. Use "Make Payment" to settle.</span></div>` :
               `<div class="empty-state"><i class="bi bi-check-circle"></i>No outstanding payables. Account is settled.</div>`}
+            ${openBills.length ? `<table class="table table-mf border rounded mb-0"><thead><tr><th>Invoice</th><th>Date</th><th class="text-end">Billed</th><th class="text-end">Settled</th><th class="text-end">Due</th></tr></thead><tbody>
+              ${openBills.map((b) => `<tr><td class="num td-title">${MF.esc(b.invoice_no || '—')}</td><td>${whenCell(b.invoice_date, b.time)}</td><td class="text-end num">${MF.fmt(b.grand_total)}</td><td class="text-end num">${MF.fmt(b.amount_paid)}</td><td class="text-end num text-danger">${MF.fmt(b.balance_due)}</td></tr>`).join('')}
+            </tbody></table>` : (bills.length ? `<div class="text-2 small mt-2"><i class="bi bi-check-circle text-success me-1"></i>Every bill on this account is settled.</div>` : '')}
           </div>`;
       }
 
@@ -304,6 +343,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                456 from Profile must read 956 paid — max() reported 500.
                Same addition customers.php already does. */
             s.paid = Math.round(((+r.amount_paid || 0) + (+r.payments || 0)) * 100) / 100;
+            s.paidOnBills = Math.round((+r.amount_paid || 0) * 100) / 100;
+            s.paidViaAccount = Math.round((+r.payments || 0) * 100) / 100;
           });
           renderKpis(); render();
           /* Dues can settle while a profile is open (payment made from the

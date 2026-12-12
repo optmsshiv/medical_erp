@@ -184,6 +184,12 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
 
       /* Advance = receipts beyond what the bills owe, parked on the account.
          Future bills auto-absorb it (outstanding math already counts it). */
+      /* Date plus the time the entry was made. Rows from a table with no time
+         column show the date alone rather than a fabricated 12:00. */
+      function whenCell(datePart, timePart) {
+        return `<div class="num">${datePart ? MF.fmtDate(datePart) : '—'}</div>${timePart ? `<div class="sd-muted">${MF.esc(timePart)}</div>` : ''}`;
+      }
+
       function advOf(r) {
         if (r.advance != null) return Number(r.advance) || 0;
         return Math.max(0, Math.round(((Number(r.payments) || 0) - (Number(r.balance_due) || 0)) * 100) / 100);
@@ -382,16 +388,16 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           <thead><tr><th>Invoice</th><th>Date</th><th>Mode</th><th class="text-end">Total</th><th class="text-end">Paid</th><th class="text-end">Due</th></tr></thead>
           <tbody>${open.map((b) => `<tr>
             <td class="fw-semibold num">${MF.esc(b.invoice_no || '—')}</td>
-            <td class="num">${b.invoice_date ? MF.fmtDate(b.invoice_date) : '—'}${b.age_days != null ? `<span class="sd-muted">${b.age_days} days</span>` : ''}</td>
+            <td>${whenCell(b.invoice_date, b.time)}${b.age_days != null ? `<span class="sd-muted">${b.age_days} days</span>` : ''}</td>
             <td>${MF.esc(b.payment_mode || '—')}</td>
             <td class="text-end num">${MF.fmt(b.grand_total)}</td>
-            <td class="text-end num">${MF.fmt(b.amount_paid)}</td>
+            <td class="text-end num">${MF.fmt(b.amount_paid)}${Number(b.paid_by_account) > 0.009 ? `<span class="sd-muted">incl ${MF.fmt(b.paid_by_account)} from account</span>` : ''}</td>
             <td class="text-end sd-due">${MF.fmt(b.balance_due)}</td>
           </tr>`).join('')}</tbody></table></div>` : '<div class="empty-state py-3"><i class="bi bi-check2-circle"></i>No open purchase bills.</div>';
         const payTable = pays.length ? `<div class="table-responsive mt-3"><table class="table table-mf mb-0">
           <thead><tr><th>Payment date</th><th>Mode</th><th>Note</th><th class="text-end">Amount</th></tr></thead>
           <tbody>${pays.map((p) => `<tr>
-            <td class="num">${p.payment_date ? MF.fmtDate(p.payment_date) : '—'}</td>
+            <td>${whenCell(p.payment_date, p.time)}</td>
             <td>${MF.esc(p.mode || '—')}</td>
             <td>${p.note ? MF.esc(p.note) : '<span class="text-2">—</span>'}</td>
             <td class="text-end num">${MF.fmt(p.amount)}</td>

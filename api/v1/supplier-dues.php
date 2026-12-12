@@ -4,6 +4,7 @@ require dirname(__DIR__, 2) . '/middleware/tenant.php';
 require dirname(__DIR__, 2) . '/core/Auth.php';
 require dirname(__DIR__, 2) . '/core/Json.php';
 require dirname(__DIR__, 2) . '/models/Manufacturer.php';
+require_once dirname(__DIR__, 2) . '/core/Ledger.php';
 
 if (!Auth::check()) {
     Json::error('Not authenticated.', 401);
@@ -81,17 +82,19 @@ function supplierRows(): array
 
 function billRows(): array
 {
-    $sql = 'SELECT id, supplier_id, supplier_name, phone, gstin, invoice_no, invoice_date,
-                   payment_mode, grand_total, amount_paid, balance_due, return_credit
-            FROM v_supplier_due_bills';
-    try {
-        return queryRows($sql);
-    } catch (Throwable $e) {
-        $fallback = 'SELECT p.id AS id, p.supplier_id AS supplier_id, s.name AS supplier_name,
-                COALESCE(s.phone, \'\') AS phone, COALESCE(s.gstin, \'\') AS gstin,
+    /* created_at is what puts a time on the bill's ledger line. The view may
+       predate that column, so each shape is tried in turn and the caller simply
+       gets no time rather than an error page. */
+    $cols = 'id, supplier_id, supplier_name, phone, gstin, invoice_no, invoice_date,
+             payment_mode, grand_total, amount_paid, balance_due, return_credit';
+    $attempts = [
+        "SELECT {$cols}, created_at FROM v_supplier_due_bills",
+        "SELECT p.id AS id, p.supplier_id AS supplier_id, s.name AS supplier_name,
+                COALESCE(s.phone, '') AS phone, COALESCE(s.gstin, '') AS gstin,
                 p.invoice_no AS invoice_no, p.invoice_date AS invoice_date,
                 p.payment_mode AS payment_mode, p.grand_total AS grand_total,
                 p.amount_paid AS amount_paid, p.balance_due AS balance_due,
+                p.created_at AS created_at,
                 COALESCE(r.credit_amount, 0) AS return_credit
              FROM purchases p
              JOIN suppliers s ON s.id = p.supplier_id
@@ -99,16 +102,37 @@ function billRows(): array
                SELECT purchase_id, COALESCE(SUM(credit_amount), 0) AS credit_amount
                FROM purchase_returns
                GROUP BY purchase_id
-             ) r ON r.purchase_id = p.id';
-        return queryRows($fallback);
+             ) r ON r.purchase_id = p.id",
+        "SELECT {$cols} FROM v_supplier_due_bills",
+    ];
+    foreach ($attempts as $sql) {
+        try {
+            return queryRows($sql);
+        } catch (Throwable $e) {
+            continue;
+        }
     }
+    return [];
 }
 
 function paymentRows(): array
 {
-    return queryRows('SELECT id, party_id, amount, mode, payment_date, note
-        FROM payments
-        WHERE party_type = \'supplier\'');
+    $attempts = [
+        "SELECT id, party_id, amount, mode, payment_date, note, created_at
+            FROM payments
+            WHERE party_type = 'supplier'",
+        "SELECT id, party_id, amount, mode, payment_date, note
+            FROM payments
+            WHERE party_type = 'supplier'",
+    ];
+    foreach ($attempts as $sql) {
+        try {
+            return queryRows($sql);
+        } catch (Throwable $e) {
+            continue;
+        }
+    }
+    return [];
 }
 
 function money(array $row, string $key): float
@@ -195,12 +219,20 @@ function shapeBill(array $row): array
         'supplier_name' => (string) ($row['supplier_name'] ?? ''),
         'invoice_no' => (string) ($row['invoice_no'] ?? ''),
         'invoice_date' => $date,
+        'time' => Ledger::time($row['created_at'] ?? ''),
         'age_days' => ageDays($date),
         'payment_mode' => (string) ($row['payment_mode'] ?? ''),
         'grand_total' => money($row, 'grand_total'),
         'amount_paid' => money($row, 'amount_paid'),
         'balance_due' => money($row, 'balance_due'),
         'return_credit' => money($row, 'return_credit'),
+        // bill_amount_paid / bill_balance_due are the raw book values; amount_paid
+        // and balance_due below carry the EFFECTIVE figures once the account
+        // receipts have been apportioned (Ledger::settleBills).
+        'bill_amount_paid' => money($row, 'amount_paid'),
+        'bill_balance_due' => money($row, 'balance_due'),
+        'paid_by_account' => 0.0,
+        'status' => '',
     ];
 }
 
@@ -212,6 +244,7 @@ function shapePayment(array $row): array
         'amount' => money($row, 'amount'),
         'mode' => (string) ($row['mode'] ?? ''),
         'payment_date' => dateOnly($row['payment_date'] ?? ''),
+        'time' => Ledger::time($row['created_at'] ?? ''),
         'note' => (string) ($row['note'] ?? ''),
     ];
 }
@@ -226,6 +259,23 @@ usort($suppliers, function (array $a, array $b): int {
 });
 
 $bills = array_map('shapeBill', billRows());
+
+/* Account payments (Suppliers > Profile, this ledger's Pay action, the Payments
+   page) settle the supplier's ACCOUNT, not a bill row — so a bill whose balance
+   was cleared from Profile used to sit in this list reading "Due" forever.
+   Apportion those receipts onto the bills oldest-first at read time
+   (core/Ledger.php: derived, never written, so deleting a payment instantly
+   reopens the right bill). amount_paid / balance_due become the effective
+   figures; bill_amount_paid / bill_balance_due keep the raw book values. */
+$accountPaid = [];
+foreach ($suppliers as $row) {
+    $accountPaid[(int) $row['supplier_id']] = (float) $row['payments'];
+}
+$bills = Ledger::settleBills($bills, $accountPaid);
+foreach ($bills as $i => $row) {
+    $bills[$i]['status'] = Ledger::billStatus($row);
+}
+
 usort($bills, function (array $a, array $b): int {
     return strcmp($a['invoice_date'], $b['invoice_date']);
 });

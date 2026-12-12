@@ -4,6 +4,7 @@ require dirname(__DIR__, 2) . '/middleware/tenant.php';
 require dirname(__DIR__, 2) . '/core/Auth.php';
 require dirname(__DIR__, 2) . '/core/Json.php';
 require dirname(__DIR__, 2) . '/models/Manufacturer.php';
+require_once dirname(__DIR__, 2) . '/core/Ledger.php';
 
 if (!Auth::check()) {
     Json::error('Not authenticated.', 401);
@@ -144,6 +145,7 @@ function shapeInvoice(array $row): array
         'amount_paid' => money($row, 'amount_paid'),
         'balance_due' => money($row, 'balance_due'),
         'created_at' => (string) ($row['created_at'] ?? ''),
+        'time' => Ledger::time($row['created_at'] ?? ''),
         'item_count' => (int) ($row['item_count'] ?? 0),
         'qty' => (float) ($row['qty'] ?? 0),
         'free_qty' => (float) ($row['free_qty'] ?? 0),
@@ -173,6 +175,28 @@ function shapeItem(array $row): array
         'amount' => money($row, 'amount'),
         'returned_qty' => (float) ($row['returned_qty'] ?? 0),
     ];
+}
+
+/**
+ * Rupees recorded against each supplier in the payments table — the account book
+ * purchases.balance_due knows nothing about. A fresh tenant without the table
+ * must still get a ledger, so this degrades to an empty pool instead of failing.
+ */
+function supplierAccountPayments(): array
+{
+    $pool = [];
+    try {
+        $rows = queryRows("SELECT party_id, COALESCE(SUM(amount), 0) AS paid
+             FROM payments
+             WHERE party_type = 'supplier'
+             GROUP BY party_id");
+    } catch (Throwable $e) {
+        return [];
+    }
+    foreach ($rows as $row) {
+        $pool[(int) ($row['party_id'] ?? 0)] = round((float) ($row['paid'] ?? 0), 2);
+    }
+    return $pool;
 }
 
 function summarize(array $rows): array
@@ -206,6 +230,7 @@ function summarize(array $rows): array
         'invoices' => count($rows),
         'grand_total' => $sum('grand_total'),
         'amount_paid' => $sum('amount_paid'),
+        'paid_by_account' => $sum('paid_by_account'),
         'balance_due' => $sum('balance_due'),
         'credit_amount' => $sum('credit_amount'),
         'paid' => $count('Paid'),
@@ -219,6 +244,17 @@ function summarize(array $rows): array
 }
 
 $rows = array_map('shapeInvoice', invoiceRows());
+/* purchases.balance_due only ever moved with bill-level collections, so a bill
+   whose rest was paid from Suppliers > Profile kept showing "Partial" and a due
+   forever — those receipts sit in the payments table, on the account. Apportion
+   them onto bills oldest-first at read time (core/Ledger.php) and re-derive the
+   status from the effective figures, so the ledger and the supplier's account
+   finally agree. Nothing is written: delete the payment and the bill reopens. */
+$rows = Ledger::settleBills($rows, supplierAccountPayments());
+foreach ($rows as $i => $row) {
+    $rows[$i]['status'] = invoiceStatus($row);
+}
+
 usort($rows, function (array $a, array $b): int {
     $date = strcmp($b['invoice_date'], $a['invoice_date']);
     if ($date !== 0) {

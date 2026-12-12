@@ -2,6 +2,7 @@
 session_start();
 require __DIR__ . '/middleware/tenant.php';
 require __DIR__ . '/middleware/auth.php';
+if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/MenuGate.php'; MenuGate::enforce(); }  // roles matrix + platform kill-switch — typed URLs obey
 ?>
 <!doctype html>
 <html lang="en">
@@ -284,9 +285,13 @@ require __DIR__ . '/middleware/auth.php';
         $('#piBody').innerHTML = slice.map((r) => {
           const phone = formatPhone(r.supplier_phone);
           const dueCls = Number(r.balance_due) > 0.009 ? 'pi-due' : 'num';
+        /* "Paid" now includes receipts recorded against the account (Suppliers >
+           Profile, the Supplier Dues ledger, the Payments page), which is why the
+           bill's own counter settlement is shown underneath when they differ. */
+        const viaAcct = Number(r.paid_by_account) > 0.009;
           return `<tr>
             <td><div class="pi-name num">${MF.esc(r.invoice_no || '—')}</div></td>
-            <td class="num">${r.invoice_date ? MF.fmtDate(r.invoice_date) : '—'}</td>
+            <td><div class="num">${r.invoice_date ? MF.fmtDate(r.invoice_date) : '—'}</div>${r.time ? `<div class="pi-muted">${MF.esc(r.time)}</div>` : ''}</td>
             <td>
               <div class="fw-semibold">${MF.esc(r.supplier_name || 'Supplier')}</div>
               ${phone ? `<span class="pi-muted">${MF.esc(phone)}</span>` : ''}
@@ -294,7 +299,7 @@ require __DIR__ . '/middleware/auth.php';
             <td class="text-end"><div class="num fw-semibold">${MF.num(r.item_count)}</div><div class="text-2 small-xs">${MF.num(r.qty)} qty</div></td>
             <td class="fw-semibold">${MF.esc(r.payment_mode || '—')}</td>
             <td class="text-end num fw-semibold">${MF.fmt(r.grand_total)}</td>
-            <td class="text-end num">${MF.fmt(r.amount_paid)}</td>
+            <td class="text-end num">${MF.fmt(r.amount_paid)}${viaAcct ? `<div class="pi-muted">${MF.fmt(r.paid_by_account)} via account</div>` : ''}</td>
             <td class="text-end ${dueCls}">${MF.fmt(r.balance_due)}</td>
             <td>${statusBadge(r.status)}</td>
             <td class="text-end">
