@@ -298,7 +298,12 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             s.due = Math.round((+r.outstanding || 0) * 100) / 100;
             s.advance = Math.round((+r.advance || 0) * 100) / 100;
             if (r.billed != null) s.totalPurchases = Math.round((+r.billed || 0) * 100) / 100;
-            s.paid = Math.round(Math.max(+r.amount_paid || 0, +r.payments || 0) * 100) / 100;
+            /* The two books are DISJOINT: amount_paid is what the bill settled
+               at the counter, payments is what the payments table recorded after
+               the bill. A partial bill (956 billed / 500 at counter) later paid
+               456 from Profile must read 956 paid — max() reported 500.
+               Same addition customers.php already does. */
+            s.paid = Math.round(((+r.amount_paid || 0) + (+r.payments || 0)) * 100) / 100;
           });
           renderKpis(); render();
           /* Dues can settle while a profile is open (payment made from the

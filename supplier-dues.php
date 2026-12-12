@@ -174,6 +174,14 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         return Math.max(0, Math.round((balance - payments) * 100) / 100);
       }
 
+      /* Total paid across both books: bill-level counter settlement plus the
+         account-level payments table. They never mirror each other, so the
+         column is their sum — showing only amount_paid hid the payments made
+         from Suppliers > Profile (and from this ledger's own Pay action). */
+      function paidOf(r) {
+        return Math.round(((Number(r.amount_paid) || 0) + (Number(r.payments) || 0)) * 100) / 100;
+      }
+
       /* Advance = receipts beyond what the bills owe, parked on the account.
          Future bills auto-absorb it (outstanding math already counts it). */
       function advOf(r) {
@@ -327,7 +335,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           const phone = formatPhone(r.phone);
           const dueCls = Number(r.outstanding) > 0.009 ? 'sd-due' : 'num';
           const rowCls = Number(r.outstanding) > 0.009 ? 'sd-row-overdue' : (r.position === 'Advance' ? 'sd-row-advance' : '');
-          const payPct = Number(r.billed) > 0 ? Math.min(100, Math.round(Math.min(Number(r.billed), Number(r.amount_paid) || 0) / Number(r.billed) * 100)) : null;
+          const paid = paidOf(r);
+          const payPct = Number(r.billed) > 0 ? Math.min(100, Math.round(Math.min(Number(r.billed), paid) / Number(r.billed) * 100)) : null;
           return `<tr${rowCls ? ` class="${rowCls}"` : ''}>
             <td>
               <div class="sd-name">${MF.esc(r.supplier_name || '—')}</div>
@@ -336,7 +345,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <td class="sd-h-lg">${r.gstin ? `<span class="sd-gstin" title="${MF.esc(r.gstin)}">${MF.esc(r.gstin)}</span>` : '<span class="text-2">—</span>'}</td>
             <td class="text-end num sd-h-md">${MF.num(r.open_bills)}</td>
             <td class="text-end sd-num">${MF.fmt(r.billed)}</td>
-            <td class="text-end sd-num">${MF.fmt(r.amount_paid)}${payPct != null ? `<div class="sd-bar"><i style="width:${payPct}%"></i></div>` : ''}</td>
+            <td class="text-end sd-num">${MF.fmt(paid)}${payPct != null ? `<div class="sd-bar"><i style="width:${payPct}%"></i></div>` : ''}</td>
             <td class="text-end ${dueCls}">${MF.fmt(r.outstanding)}</td>
             <td>${oldestCell(r)}</td>
             <td>${statusBadge(r.position)}${r.position === 'Advance' && advOf(r) > 0 ? `<span class="sd-adv-sub">ADV +₹${MF.fmt(advOf(r))}</span>` : ''}</td>
@@ -397,9 +406,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div>${statusBadge(row.position)}</div>
           </div>
           <div class="row g-2 mb-3">
-            <div class="col-4"><div class="text-2 small-xs">Billed</div><div class="fw-semibold num">${MF.fmt(row.billed)}</div></div>
-            <div class="col-4"><div class="text-2 small-xs">Paid on bills</div><div class="fw-semibold num">${MF.fmt(row.amount_paid)}</div></div>
-            <div class="col-4"><div class="text-2 small-xs">Still due</div><div class="fw-semibold num">${MF.fmt(row.outstanding)}</div></div>
+            <div class="col-3"><div class="text-2 small-xs">Billed</div><div class="fw-semibold num">${MF.fmt(row.billed)}</div></div>
+            <div class="col-3"><div class="text-2 small-xs">Paid on bills</div><div class="fw-semibold num">${MF.fmt(row.amount_paid)}</div></div>
+            <div class="col-3"><div class="text-2 small-xs">Paid via account</div><div class="fw-semibold num">${MF.fmt(row.payments)}</div></div>
+            <div class="col-3"><div class="text-2 small-xs">Still due</div><div class="fw-semibold num">${MF.fmt(row.outstanding)}</div></div>
           </div>
           <div class="sd-name mb-2">Open bills</div>
           ${billTable}
@@ -412,7 +422,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         const list = filtered();
         MF.exportCSV('supplier-dues.csv',
           ['Supplier', 'Phone', 'GSTIN', 'Open bills', 'Billed', 'Paid', 'Due', 'Oldest open', 'Position'],
-          list.map((r) => [r.supplier_name, formatPhone(r.phone), r.gstin, r.open_bills, r.billed, r.amount_paid, r.outstanding, r.oldest_open, r.position]));
+          list.map((r) => [r.supplier_name, formatPhone(r.phone), r.gstin, r.open_bills, r.billed, paidOf(r), r.outstanding, r.oldest_open, r.position]));
       }
 
       document.addEventListener('DOMContentLoaded', async () => {
