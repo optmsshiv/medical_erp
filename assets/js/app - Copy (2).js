@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.2026-12-12a';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.2026-12-13';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -386,39 +386,64 @@ window.MF = window.MF || {};
   MF.boot = function () {
     if (!MF.Api.live) return Promise.resolve(window.MF_DATA);
     if (!MF._bootP) {
-      MF._bootP = MF.Api.get('bootstrap.php')
-        .then(async (res) => {
-          res = res || {};
-          /* A GET that "succeeded" while the browser has no connection can only
-             be the service worker serving bootstrap.php from its API cache. Treat
-             it as offline: throw to the snapshot path so offline arming
-             (bootOffline/paint) always runs during real outages. */
-          if (navigator.onLine === false) throw new Error('sw-cached-boot');
-          /* A service worker sitting in front of the network makes an outage look
-             like a live boot, and a router with no WAN makes it look live to
-             navigator.onLine too. Verify against the real endpoint before
-             believing any cached answer — failure means: go offline properly. */
-          /* A service worker sitting in front of the network makes an outage look
-             like a live boot: its API cache answers GETs even with no internet, so
-             the app never reaches the snapshot/arming path. Detect the controller
-             and verify the endpoint is genuinely live before believing the answer. */
-          try {
-            const live = await fetch('api/v1/bootstrap.php', { cache: 'no-store', headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' });
-            if (!live || !live.ok) throw new Error('probe-unreachable');
-            res = live.json ? await live.json().catch(() => res) : res;
-          } catch (_) { MF.netDown = true; throw new Error('no-live-server'); }
-          Object.assign(window.MF_DATA, (res && res.data) || {});
-          try { const wr = await MF.Api.get('whoami.php'); MF._me = (wr && wr.data) || {}; } catch (_) { MF._me = null; }
-          try { const pr = await MF.Api.get('role-permissions.php'); MF._prms = (pr && pr.data) || []; } catch (_) { MF._prms = null; }
-          try { const nr = await MF.Api.get('nav-state.php'); MF._feats = ((nr && nr.data) || {}).features || null; } catch (_) { MF._feats = null; }
-          try {
-            const extra = await MF.Api.get('medicines.php');
+      MF._bootP = (async () => {
+        /* navigator.onLine only says "an interface is up", so a router with no
+           WAN still reports true: the no-store read below is the real test. */
+        if (navigator.onLine === false) throw new Error('sw-cached-boot');
+        /* ONE no-store bootstrap read. It is both the payload and the proof that
+           the server is genuinely there. It used to be fetched twice — once
+           through the service worker's API cache and then again with no-store to
+           verify — which put the entire catalogue on the critical path twice
+           before the menu could paint. */
+        let res;
+        try {
+          const live = await fetch(MF.Api.base + '/bootstrap.php', {
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            credentials: 'same-origin',
+          });
+          if (live && live.status === 401) {
+            navCacheClear();
+            if (!location.pathname.endsWith('login.php')) location.replace('login.php');
+            throw new Error('Session expired');
+          }
+          if (!live || !live.ok) throw new Error('probe-unreachable');
+          res = await live.json();
+        } catch (e) {
+          if (e && e.message === 'Session expired') throw e;
+          MF.netDown = true;
+          throw new Error('no-live-server');
+        }
+        Object.assign(window.MF_DATA, (res && res.data) || {});
+        /* whoami + permissions + nav-state fly together: one round trip
+           instead of three in series. */
+        const [wr, pr, nr] = await Promise.all([
+          MF.Api.get('whoami.php').catch(() => null),
+          MF.Api.get('role-permissions.php?mine=1').catch(() => null),
+          MF.Api.get('nav-state.php').catch(() => null),
+        ]);
+        MF._me = (wr && wr.data) || {};
+        MF._prms = (pr && pr.data) || [];
+        MF._feats = ((nr && nr.data) || {}).features || null;
+        MF.snapSave({ data: window.MF_DATA, feats: MF._feats, prms: MF._prms, me: MF._me });
+        navCacheSave();
+        /* The catalogue merge is NOT a gate any more. bootstrap.php already carries
+           medicines, batches and stock; medicines.php only tops up the fields
+           bootstrap omits (form, substitutes, rack, discount columns) plus any row
+           bootstrap filtered out. Every screen reads MF_DATA.medicines live at paint
+           time, so nothing needs re-rendering when it lands: the whole medicine
+           catalogue used to be the largest thing the browser waited for on every
+           single navigation, and it no longer is. */
+        MF.Api.get('medicines.php')
+          .then((extra) => {
+            if (!extra) { return; }
             mergeMedicineCatalog(window.MF_DATA, extra);
-          } catch (_) { /* bootstrap remains usable if the medicine endpoint is not deployed yet */ }
-          MF.snapSave({ data: window.MF_DATA, feats: MF._feats, prms: MF._prms, me: MF._me });
-          MF.Off.bootOnline();
-          return window.MF_DATA;
-        })
+            return MF.snapSave({ data: window.MF_DATA, feats: MF._feats, prms: MF._prms, me: MF._me });
+          })
+          .catch(() => {});
+        MF.Off.bootOnline();
+        return window.MF_DATA;
+      })()
         .catch(async (e) => {
           MF._bootP = null;
           if (e.message === 'Session expired') throw e; // redirect already issued
@@ -848,6 +873,75 @@ window.MF = window.MF || {};
       <i class="bi bi-${it.icon}"></i>${it.label}</a>`;
   }
 
+  /* ── navigation speed ───────────────────────────────────────────────────────
+     The menu used to appear only after boot() finished. Boot was: a bootstrap
+     read, then a SECOND no-store bootstrap read to prove the server was alive
+     (the whole catalogue, twice), then whoami, role-permissions, nav-state and
+     medicines fetched one after the other — six sequential trips before the
+     sidebar could paint. On a shop's connection that is a second or two of
+     blank navigation on every menu click, which is the "menu disappears then
+     comes back" you were seeing.
+
+     Fix: the menu's only server dependency is its permission inputs (feature
+     kill-switch, role row, my identity), so those three small objects are cached
+     locally and the chrome is painted from them immediately, then corrected in
+     place when the network answers. No shop data is cached here, and the cache
+     is dropped on sign-out, an expired session, or when it is over a day old. */
+  const NAV_CACHE = 'mf.navcache.v1';
+  function navCacheSave() {
+    try {
+      localStorage.setItem(NAV_CACHE, JSON.stringify({
+        f: MF._feats || null, p: MF._prms || null, m: MF._me || null, at: Date.now(),
+      }));
+    } catch (_) { /* private mode or quota — all that is lost is the head start */ }
+  }
+  function navCacheLoad() {
+    try {
+      const o = JSON.parse(localStorage.getItem(NAV_CACHE) || 'null');
+      if (!o || typeof o !== 'object') return null;
+      if (Date.now() - Number(o.at || 0) > 86400000) return null;
+      return o;
+    } catch (_) { return null; }
+  }
+  function navCacheClear() { try { localStorage.removeItem(NAV_CACHE); } catch (_) { /* nothing stored */ } }
+  function navCacheRestore() {
+    const o = navCacheLoad();
+    if (!o) return false;
+    MF._feats = o.f || null;
+    MF._prms = Array.isArray(o.p) ? o.p : null;
+    MF._me = o.m || null;
+    return true;
+  }
+  let lastNavHtml = '';
+  let lastTopHtml = '';
+
+  /* Hovering a menu item is ~200 ms of free time the browser can spend fetching
+     the page it is about to load. Harmlessly ignored where prefetch is not
+     allowed, and capped so a mouse sweep cannot flood the queue. */
+  const navWarm = new Set();
+  function navSpeed() {
+    const warm = (a) => {
+      if (!a || !a.getAttribute) return;
+      const href = a.getAttribute('href') || '';
+      if (!/\.php/.test(href) || href.charAt(0) === '#' || /^javascript:/i.test(href)) return;
+      if (navWarm.size > 24 || navWarm.has(href)) return;
+      navWarm.add(href);
+      const l = document.createElement('link');
+      l.rel = 'prefetch';
+      l.href = href;
+      document.head.appendChild(l);
+    };
+    document.addEventListener('pointerover', (e) => {
+      const a = e.target && e.target.closest ? e.target.closest('.mf-nav-link, .dropdown-item') : null;
+      if (a) warm(a);
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab') return;
+      const a = document.activeElement;
+      if (a && a.closest) warm(a.closest('.mf-nav-link, .dropdown-item'));
+    });
+  }
+
   function renderSidebar() {
     const el = document.getElementById('mf-sidebar');
     if (!el) return;
@@ -867,6 +961,10 @@ window.MF = window.MF || {};
         html += navLinkHtml(sec, page, hrefActiveHere);
         return;
       }
+      /* The parent is gated too: switching "Reports" off in the portal must hide
+         the whole group, not just a leaf that happens to share the name. (A
+         missing MenuGate row still means allow, so untracked groups are safe.) */
+      if (!MF.menuAllowed(sec.label)) return;
       const visItems = sec.items.filter((it) => MF.menuAllowed(it.label));
       if (!visItems.length) return;
       const hasActive = visItems.some((it) => itemActive(it, page, hrefActiveHere));
@@ -883,6 +981,10 @@ window.MF = window.MF || {};
         <span><i class="bi bi-shop me-1"></i>Main Store · Madhepura</span>
         <span class="badge badge-soft-primary">v1.0</span>
       </div>`;
+    /* Identical menu? Then leave the DOM alone. Rewriting it closes whatever
+       submenu the user just opened — that churn is the "menu blinks" itself. */
+    if (html === lastNavHtml && el.firstElementChild) return;
+    lastNavHtml = html;
     el.innerHTML = html;
 
     el.querySelectorAll('.mf-nav-parent').forEach((btn) => btn.addEventListener('click', () => {
@@ -912,7 +1014,7 @@ window.MF = window.MF || {};
         </div>
       </a>`).join('');
 
-    el.innerHTML = `
+    const topHtml = `
       <div class="mf-topbar-inner">
         <button class="mf-icon-btn d-lg-none" id="mfSidebarToggle" aria-label="Menu"><i class="bi bi-list"></i></button>
         <div class="mf-search-trigger" id="mfSearchTrigger" role="button" tabindex="0">
@@ -969,6 +1071,10 @@ window.MF = window.MF || {};
         </div>
       </div>`;
 
+    if (topHtml === lastTopHtml && el.firstElementChild) return;
+    lastTopHtml = topHtml;
+    el.innerHTML = topHtml;
+
     el.querySelector('#mfSidebarToggle').addEventListener('click', () =>
       document.querySelector('.mf-layout')?.classList.toggle('sidebar-open'));
     el.querySelector('#mfSearchTrigger').addEventListener('click', openSearch);
@@ -987,6 +1093,7 @@ window.MF = window.MF || {};
       if (MF.Api.live) {
         try { await MF.Api.post('auth/logout.php'); } catch (_) { /* session already gone */ }
         MF.snapClear();
+        navCacheClear();
         location.replace('login.php');
       } else {
         MF.toast('Signed out (demo). Session management ships with the PHP backend.', 'info', 'Demo mode');
@@ -1000,15 +1107,22 @@ window.MF = window.MF || {};
   function hydrateUserChip() {
     try {
       if (!MF.Api.live) return;
-      MF.Api.get('whoami.php').then((r) => {
-        const u = (r && r.data) || {};
-        const nm = String(u.name || '').trim();
-        const role = String(u.role || '').trim();
+      const paint = (u) => {
+        const nm = String((u && u.name) || '').trim();
+        const role = String((u && u.role) || '').trim();
         if (!nm) return;   // session silent → leave placeholders
         const ini = nm.split(/\s+/).map((x) => x[0] || '').join('').slice(0, 2).toUpperCase();
         const i = document.getElementById('mfUserIni'); if (i) i.textContent = ini;
         const n = document.getElementById('mfUserName'); if (n) n.textContent = nm;
         const rl = document.getElementById('mfUserRole'); if (rl && role) rl.textContent = role.charAt(0).toUpperCase() + role.slice(1);
+      };
+      /* boot() already asked whoami, and the nav cache usually carries the answer
+         from the previous page — so in the normal case this costs nothing. */
+      if (MF._me && MF._me.name) { paint(MF._me); return; }
+      MF.Api.get('whoami.php').then((r) => {
+        const u = (r && r.data) || {};
+        if (u.name) MF._me = u;
+        paint(u);
       }).catch(() => {});
     } catch (e) { }
   }
@@ -1112,7 +1226,7 @@ window.MF = window.MF || {};
           ${thumb('person', 'warning')}
           <div class="flex-grow-1">
             <div class="fw-semibold" style="font-size:.8rem">${MF.esc(c.name)}</div>
-            <div class="text-2 small-xs">${c.type} · ${c.mobile} · Due ${MF.fmt(c.due)}</div>
+            <div class="text-2 small-xs">${c.type || ''} · ${c.phone || c.mobile || ''} · Due ${MF.fmt(Number(c.due) || 0)}</div>
           </div>
           <i class="bi bi-chevron-right text-2"></i>
         </div>`).join('');
@@ -1311,6 +1425,19 @@ window.MF = window.MF || {};
 
   document.addEventListener('DOMContentLoaded', async () => {
     payFX();
+    navSpeed();
+    /* Navigation first, network second: paint the menu and topbar from the last
+       known permission state so nothing ever blanks, then let boot() correct
+       them in place (a repaint is skipped when the markup has not changed). */
+    /* Restore the cache FIRST: renderTopbar hydrates the user chip from MF._me,
+       and painting it before the restore costs an extra whoami round trip.
+       The topbar holds no permission-dependent content, so it always goes up
+       immediately. The sidebar only goes up early when a cache exists: on the
+       very first load after sign-in there is nothing to guess from, and painting
+       the ungated menu would flash items this role must not see. */
+    const warm = navCacheRestore();
+    renderTopbar();
+    if (warm) renderSidebar();
     try { await MF.boot(); } catch (_) { /* 401 → login redirect already issued */ }
     renderSidebar();
     renderTopbar();

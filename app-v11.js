@@ -30,45 +30,25 @@ window.MF = window.MF || {};
      still OPENS (service worker) and shows the REAL last-synced masters — not the
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
-  MF.offline = false; MF.snapAt = 0;
+  MF.offline = false; MF.snapAt = 0; MF.netDown = false;
+  MF.build = 'app-v11.2026-12-13';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  console.info('[Optms Rx] build', MF.build);
+  /* navigator.onLine only reports "a network interface is up", so a router with no
+     WAN (the common Indian-shop outage) leaves it true and the app would believe
+     itself online. Anything we would rather not send into the void is gated on the
+     verified state, not the browser's. */
+  MF.isOffline = () => navigator.onLine === false || MF.netDown === true;
   const SNAP_DB = 'optms-offline', SNAP_ST = 'snap';
-  function snapOpen() {
-    return new Promise((res, rej) => {
-      if (!('indexedDB' in window)) { rej(new Error('no idb')); return; }
-      const r = indexedDB.open(SNAP_DB, 1);
-      r.onupgradeneeded = () => { r.result.createObjectStore(SNAP_ST); };
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => rej(r.error || new Error('idb open failed'));
-    });
-  }
   MF.snapSave = async (obj) => {
-    try {
-      const db = await snapOpen();
-      await new Promise((res, rej) => {
-        const tx = db.transaction(SNAP_ST, 'readwrite');
-        tx.objectStore(SNAP_ST).put(Object.assign({ at: Date.now() }, obj), 'boot');
-        tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
-      });
-    } catch (_) { /* private mode / quota — offline viewing just won't be rich */ }
+    try { await MF.Off.tx('snap', 'readwrite', (st) => st.put(Object.assign({ at: Date.now() }, obj), 'boot')); }
+    catch (_) { /* private mode / quota — offline viewing just won't be rich */ }
   };
   MF.snapLoad = async () => {
-    try {
-      const db = await snapOpen();
-      return await new Promise((res, rej) => {
-        const q = db.transaction(SNAP_ST).objectStore(SNAP_ST).get('boot');
-        q.onsuccess = () => res(q.result || null); q.onerror = () => rej(q.error);
-      });
-    } catch (_) { return null; }
+    try { const v = await MF.Off.tx('snap', 'readonly', (st) => st.get('boot')); return v || null; }
+    catch (_) { return null; }
   };
   MF.snapClear = async () => {
-    try {
-      const db = await snapOpen();
-      await new Promise((res, rej) => {
-        const tx = db.transaction(SNAP_ST, 'readwrite');
-        tx.objectStore(SNAP_ST).delete('boot');
-        tx.oncomplete = res; tx.onerror = () => rej(tx.error);
-      });
-    } catch (_) { }
+    try { await MF.Off.tx('snap', 'readwrite', (st) => st.delete('boot')); } catch (_) { }
     try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage('purge'); } catch (_) { }
   };
   MF._offlineBanner = function () {
@@ -168,19 +148,39 @@ window.MF = window.MF || {};
     },
     async bootOffline() {
       let pol = D.offlinePolicy || (await this.getMeta('offlinePolicy'));
-      if (pol && !pol.enabled) return;
+      if (pol && !pol.enabled) return this._refuse('policy_off');
       let t = this.ticket;
       if (!t) { t = await this.getMeta('ticket'); }
-      if (!t) return;
+      if (!t) return this._refuse('no_ticket');
       const cl = this.parseTicket(t);
-      if (!cl) return;
+      if (!cl) return this._refuse('ticket_unreadable');
       const d = await this.ensureDeviceId().catch(() => '');
-      if (!d || cl.d !== d) return;
-      if (Number(cl.exp) * 1000 < Date.now()) return;
+      if (!d) return this._refuse('no_device_id');
+      if (cl.d !== d) return this._refuse('ticket_device_mismatch', 'ticket=' + cl.d + ' this=' + d);
+      if (Number(cl.exp) * 1000 < Date.now()) return this._refuse('ticket_expired', new Date(Number(cl.exp) * 1000).toLocaleString());
       const ageH = MF.snapAt ? (Date.now() - MF.snapAt) / 36e5 : Infinity;
-      if (ageH > (pol ? (Number(pol.snapMaxH) || 72) : 72)) return;
-      this.ticket = t; this.claims = cl; this.armed = true;
+      const maxH = pol ? (Number(pol.snapMaxH) || 72) : 72;
+      if (ageH > maxH) return this._refuse('snapshot_stale', ageH.toFixed(1) + 'h > ' + maxH + 'h');
+      this.ticket = t; this.claims = cl; this.armed = true; this.refused = '';
       this.unlocked = sessionStorage.getItem('mf-off-ok') === '1';
+    },
+    /* Offline arming is deliberately strict, so every refusal is named: a till
+       that cannot bill offline must say exactly why instead of going silent. */
+    _refuse(code, detail) {
+      this.armed = false; this.refused = code; this.refuseDetail = detail || '';
+      try { console.warn('[Optms Rx] offline billing not armed:', code, detail || ''); } catch (_) { }
+      try { this.paint(); } catch (_) { }
+      return false;
+    },
+    refuseMsg() {
+      const m = { policy_off: 'offline billing is switched off by the owner',
+        no_ticket: 'no offline ticket on this machine yet - sign in once with internet',
+        ticket_unreadable: 'offline ticket is unreadable - re-pair this counter',
+        no_device_id: 'device id unavailable - storage blocked (private window?)',
+        ticket_device_mismatch: 'ticket was issued for a different counter - re-pair on this browser',
+        ticket_expired: 'offline ticket expired - sign in once with internet to renew',
+        snapshot_stale: 'last synced data is too old - sign in once with internet to refresh' };
+      return (m[this.refused] || this.refused || 'offline billing unavailable') + (this.refuseDetail ? ' (' + this.refuseDetail + ')' : '');
     },
     async replayJournal() {
       const rows = await this.rows();
@@ -200,6 +200,7 @@ window.MF = window.MF || {};
     },
     async capture(payload) {
       if (!this.armed) return null;
+      if (!MF.isOffline()) throw new Error('Offline capture refused while the server is reachable.');
       if (!this.unlocked && sessionStorage.getItem('mf-off-ok') !== '1') return null;
       let rows, seq, inv;
       try {
@@ -257,13 +258,15 @@ window.MF = window.MF || {};
       return rows.length ? ' · ' + rows.length + ' queued' : '';
     },
     async paint() {
-      if (navigator.onLine !== false) return;
+      if (!MF.isOffline()) return;
       const label = 'OFFLINE';
       let b = document.getElementById('mf-offline');
       if (!b) { b = document.createElement('div'); b.id = 'mf-offline'; b.setAttribute('style', 'position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:1200;background:#12291F;color:#DFF3EC;border:1px solid #295243;border-radius:12px;padding:9px 16px;font:700 12.5px/1.45 Inter,system-ui,sans-serif;box-shadow:0 12px 30px rgba(8,20,14,.35);display:flex;gap:9px;align-items:center;max-width:92vw'); document.body.appendChild(b); }
       const n = (await this.rows()).length;
       if (!this.armed) {
-        b.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:#F0B429;flex:none"></span><span>OFFLINE · data synced ' + (MF.snapAt ? new Date(MF.snapAt).toLocaleString() : 'an unknown time') + ' · billing &amp; saves disabled — one online sign-in on this till arms offline mode</span>';
+        b.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:#F0B429;flex:none"></span><span>OFFLINE \u00b7 ' + MF.esc(this.refuseMsg()) + '</span><button id="mfOffBtn" style="border:1px solid #F0B429;background:transparent;color:#F7DFA5;border-radius:8px;padding:4px 10px;font:inherit;cursor:pointer">Retry</button>';
+        const rb = document.getElementById('mfOffBtn');
+        if (rb) rb.addEventListener('click', () => { Promise.resolve(this.bootOffline()).then(() => this.replayJournal()).then(() => this.paint()); });
         return;
       }
       if (!this.unlocked) {
@@ -273,6 +276,7 @@ window.MF = window.MF || {};
       }
       const btn = document.getElementById('mfOffBtn');
       if (btn) btn.addEventListener('click', () => this.gate());
+      b.insertAdjacentHTML('beforeend', '<span style="opacity:.45;font-size:10px;margin-left:4px">' + (MF.build || '?') + '</span>');
     },
     gate() {
       if (document.getElementById('mf-offgate')) return;
@@ -291,7 +295,7 @@ window.MF = window.MF || {};
       document.body.appendChild(card);
       const inp = card.querySelector('#mfOffPin');
       inp.focus();
-      const done = () => card.remove();
+      const done = () => { card.remove(); try { this.paint(); } catch (_) { } };
       card.querySelector('#mfOffNo').addEventListener('click', done);
       card.addEventListener('click', (e) => { if (e.target === card) done(); });
       const submit = async () => {
@@ -321,7 +325,7 @@ window.MF = window.MF || {};
     base: MF.Config.apiBase || 'api/v1',
     async request(path, method = 'GET', payload = null) {
       if (!this.live) return { ok: true, demo: true, data: null };
-      if (method !== 'GET' && navigator.onLine === false) {
+      if (method !== 'GET' && MF.isOffline()) {
         if (path === 'sales.php' && MF.Off) {
           const jr = await MF.Off.capture(payload);
           if (jr) return jr;
@@ -382,25 +386,64 @@ window.MF = window.MF || {};
   MF.boot = function () {
     if (!MF.Api.live) return Promise.resolve(window.MF_DATA);
     if (!MF._bootP) {
-      MF._bootP = MF.Api.get('bootstrap.php')
-        .then(async (res) => {
-          /* A GET that "succeeded" while the browser has no connection can only
-             be the service worker serving bootstrap.php from its API cache. Treat
-             it as offline: throw to the snapshot path so offline arming
-             (bootOffline/paint) always runs during real outages. */
-          if (navigator.onLine === false) throw new Error('sw-cached-boot');
-          Object.assign(window.MF_DATA, res.data);
-          try { const wr = await MF.Api.get('whoami.php'); MF._me = (wr && wr.data) || {}; } catch (_) { MF._me = null; }
-          try { const pr = await MF.Api.get('role-permissions.php'); MF._prms = (pr && pr.data) || []; } catch (_) { MF._prms = null; }
-          try { const nr = await MF.Api.get('nav-state.php'); MF._feats = ((nr && nr.data) || {}).features || null; } catch (_) { MF._feats = null; }
-          try {
-            const extra = await MF.Api.get('medicines.php');
+      MF._bootP = (async () => {
+        /* navigator.onLine only says "an interface is up", so a router with no
+           WAN still reports true: the no-store read below is the real test. */
+        if (navigator.onLine === false) throw new Error('sw-cached-boot');
+        /* ONE no-store bootstrap read. It is both the payload and the proof that
+           the server is genuinely there. It used to be fetched twice — once
+           through the service worker's API cache and then again with no-store to
+           verify — which put the entire catalogue on the critical path twice
+           before the menu could paint. */
+        let res;
+        try {
+          const live = await fetch(MF.Api.base + '/bootstrap.php', {
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            credentials: 'same-origin',
+          });
+          if (live && live.status === 401) {
+            navCacheClear();
+            if (!location.pathname.endsWith('login.php')) location.replace('login.php');
+            throw new Error('Session expired');
+          }
+          if (!live || !live.ok) throw new Error('probe-unreachable');
+          res = await live.json();
+        } catch (e) {
+          if (e && e.message === 'Session expired') throw e;
+          MF.netDown = true;
+          throw new Error('no-live-server');
+        }
+        Object.assign(window.MF_DATA, (res && res.data) || {});
+        /* whoami + permissions + nav-state fly together: one round trip
+           instead of three in series. */
+        const [wr, pr, nr] = await Promise.all([
+          MF.Api.get('whoami.php').catch(() => null),
+          MF.Api.get('role-permissions.php?mine=1').catch(() => null),
+          MF.Api.get('nav-state.php').catch(() => null),
+        ]);
+        MF._me = (wr && wr.data) || {};
+        MF._prms = (pr && pr.data) || [];
+        MF._feats = ((nr && nr.data) || {}).features || null;
+        MF.snapSave({ data: window.MF_DATA, feats: MF._feats, prms: MF._prms, me: MF._me });
+        navCacheSave();
+        /* The catalogue merge is NOT a gate any more. bootstrap.php already carries
+           medicines, batches and stock; medicines.php only tops up the fields
+           bootstrap omits (form, substitutes, rack, discount columns) plus any row
+           bootstrap filtered out. Every screen reads MF_DATA.medicines live at paint
+           time, so nothing needs re-rendering when it lands: the whole medicine
+           catalogue used to be the largest thing the browser waited for on every
+           single navigation, and it no longer is. */
+        MF.Api.get('medicines.php')
+          .then((extra) => {
+            if (!extra) { return; }
             mergeMedicineCatalog(window.MF_DATA, extra);
-          } catch (_) { /* bootstrap remains usable if the medicine endpoint is not deployed yet */ }
-          MF.snapSave({ data: window.MF_DATA, feats: MF._feats, prms: MF._prms, me: MF._me });
-          MF.Off.bootOnline();
-          return window.MF_DATA;
-        })
+            return MF.snapSave({ data: window.MF_DATA, feats: MF._feats, prms: MF._prms, me: MF._me });
+          })
+          .catch(() => {});
+        MF.Off.bootOnline();
+        return window.MF_DATA;
+      })()
         .catch(async (e) => {
           MF._bootP = null;
           if (e.message === 'Session expired') throw e; // redirect already issued
@@ -470,6 +513,21 @@ window.MF = window.MF || {};
     return d ? d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) + ' · '
              + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
   };
+  /* Stored time -> 12-hour clock with seconds ("4:35:12 PM"). Accepts "HH:MM",
+     "HH:MM:SS" or a full datetime; returns '' when there is no time at all, so a
+     date-only column never gets a fabricated midnight. */
+  MF.clock = (v) => {
+    const m = String(v == null ? '' : v).trim()
+      .match(/^(?:\d{4}-\d{2}-\d{2}[ T])?(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if (!m) return '';
+    let h = Number(m[1]);
+    if (!Number.isFinite(h) || h > 23) return '';
+    const ap = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    return h + ':' + m[2] + ':' + (m[3] || '00') + ' ' + ap;
+  };
+  /* Small neutral label, e.g. which book a payment came from. */
+  MF.tag = (txt) => '<span class="badge text-bg-light border" style="font-weight:600">' + MF.esc(String(txt == null ? '' : txt)) + '</span>';
   MF.fmtMonthYear = (v) => {
     const d = MF.parseDate(v);
     return d ? d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '—';
@@ -815,6 +873,75 @@ window.MF = window.MF || {};
       <i class="bi bi-${it.icon}"></i>${it.label}</a>`;
   }
 
+  /* ── navigation speed ───────────────────────────────────────────────────────
+     The menu used to appear only after boot() finished. Boot was: a bootstrap
+     read, then a SECOND no-store bootstrap read to prove the server was alive
+     (the whole catalogue, twice), then whoami, role-permissions, nav-state and
+     medicines fetched one after the other — six sequential trips before the
+     sidebar could paint. On a shop's connection that is a second or two of
+     blank navigation on every menu click, which is the "menu disappears then
+     comes back" you were seeing.
+
+     Fix: the menu's only server dependency is its permission inputs (feature
+     kill-switch, role row, my identity), so those three small objects are cached
+     locally and the chrome is painted from them immediately, then corrected in
+     place when the network answers. No shop data is cached here, and the cache
+     is dropped on sign-out, an expired session, or when it is over a day old. */
+  const NAV_CACHE = 'mf.navcache.v1';
+  function navCacheSave() {
+    try {
+      localStorage.setItem(NAV_CACHE, JSON.stringify({
+        f: MF._feats || null, p: MF._prms || null, m: MF._me || null, at: Date.now(),
+      }));
+    } catch (_) { /* private mode or quota — all that is lost is the head start */ }
+  }
+  function navCacheLoad() {
+    try {
+      const o = JSON.parse(localStorage.getItem(NAV_CACHE) || 'null');
+      if (!o || typeof o !== 'object') return null;
+      if (Date.now() - Number(o.at || 0) > 86400000) return null;
+      return o;
+    } catch (_) { return null; }
+  }
+  function navCacheClear() { try { localStorage.removeItem(NAV_CACHE); } catch (_) { /* nothing stored */ } }
+  function navCacheRestore() {
+    const o = navCacheLoad();
+    if (!o) return false;
+    MF._feats = o.f || null;
+    MF._prms = Array.isArray(o.p) ? o.p : null;
+    MF._me = o.m || null;
+    return true;
+  }
+  let lastNavHtml = '';
+  let lastTopHtml = '';
+
+  /* Hovering a menu item is ~200 ms of free time the browser can spend fetching
+     the page it is about to load. Harmlessly ignored where prefetch is not
+     allowed, and capped so a mouse sweep cannot flood the queue. */
+  const navWarm = new Set();
+  function navSpeed() {
+    const warm = (a) => {
+      if (!a || !a.getAttribute) return;
+      const href = a.getAttribute('href') || '';
+      if (!/\.php/.test(href) || href.charAt(0) === '#' || /^javascript:/i.test(href)) return;
+      if (navWarm.size > 24 || navWarm.has(href)) return;
+      navWarm.add(href);
+      const l = document.createElement('link');
+      l.rel = 'prefetch';
+      l.href = href;
+      document.head.appendChild(l);
+    };
+    document.addEventListener('pointerover', (e) => {
+      const a = e.target && e.target.closest ? e.target.closest('.mf-nav-link, .dropdown-item') : null;
+      if (a) warm(a);
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab') return;
+      const a = document.activeElement;
+      if (a && a.closest) warm(a.closest('.mf-nav-link, .dropdown-item'));
+    });
+  }
+
   function renderSidebar() {
     const el = document.getElementById('mf-sidebar');
     if (!el) return;
@@ -834,6 +961,10 @@ window.MF = window.MF || {};
         html += navLinkHtml(sec, page, hrefActiveHere);
         return;
       }
+      /* The parent is gated too: switching "Reports" off in the portal must hide
+         the whole group, not just a leaf that happens to share the name. (A
+         missing MenuGate row still means allow, so untracked groups are safe.) */
+      if (!MF.menuAllowed(sec.label)) return;
       const visItems = sec.items.filter((it) => MF.menuAllowed(it.label));
       if (!visItems.length) return;
       const hasActive = visItems.some((it) => itemActive(it, page, hrefActiveHere));
@@ -850,6 +981,10 @@ window.MF = window.MF || {};
         <span><i class="bi bi-shop me-1"></i>Main Store · Madhepura</span>
         <span class="badge badge-soft-primary">v1.0</span>
       </div>`;
+    /* Identical menu? Then leave the DOM alone. Rewriting it closes whatever
+       submenu the user just opened — that churn is the "menu blinks" itself. */
+    if (html === lastNavHtml && el.firstElementChild) return;
+    lastNavHtml = html;
     el.innerHTML = html;
 
     el.querySelectorAll('.mf-nav-parent').forEach((btn) => btn.addEventListener('click', () => {
@@ -879,7 +1014,7 @@ window.MF = window.MF || {};
         </div>
       </a>`).join('');
 
-    el.innerHTML = `
+    const topHtml = `
       <div class="mf-topbar-inner">
         <button class="mf-icon-btn d-lg-none" id="mfSidebarToggle" aria-label="Menu"><i class="bi bi-list"></i></button>
         <div class="mf-search-trigger" id="mfSearchTrigger" role="button" tabindex="0">
@@ -936,6 +1071,10 @@ window.MF = window.MF || {};
         </div>
       </div>`;
 
+    if (topHtml === lastTopHtml && el.firstElementChild) return;
+    lastTopHtml = topHtml;
+    el.innerHTML = topHtml;
+
     el.querySelector('#mfSidebarToggle').addEventListener('click', () =>
       document.querySelector('.mf-layout')?.classList.toggle('sidebar-open'));
     el.querySelector('#mfSearchTrigger').addEventListener('click', openSearch);
@@ -954,6 +1093,7 @@ window.MF = window.MF || {};
       if (MF.Api.live) {
         try { await MF.Api.post('auth/logout.php'); } catch (_) { /* session already gone */ }
         MF.snapClear();
+        navCacheClear();
         location.replace('login.php');
       } else {
         MF.toast('Signed out (demo). Session management ships with the PHP backend.', 'info', 'Demo mode');
@@ -967,15 +1107,22 @@ window.MF = window.MF || {};
   function hydrateUserChip() {
     try {
       if (!MF.Api.live) return;
-      MF.Api.get('whoami.php').then((r) => {
-        const u = (r && r.data) || {};
-        const nm = String(u.name || '').trim();
-        const role = String(u.role || '').trim();
+      const paint = (u) => {
+        const nm = String((u && u.name) || '').trim();
+        const role = String((u && u.role) || '').trim();
         if (!nm) return;   // session silent → leave placeholders
         const ini = nm.split(/\s+/).map((x) => x[0] || '').join('').slice(0, 2).toUpperCase();
         const i = document.getElementById('mfUserIni'); if (i) i.textContent = ini;
         const n = document.getElementById('mfUserName'); if (n) n.textContent = nm;
         const rl = document.getElementById('mfUserRole'); if (rl && role) rl.textContent = role.charAt(0).toUpperCase() + role.slice(1);
+      };
+      /* boot() already asked whoami, and the nav cache usually carries the answer
+         from the previous page — so in the normal case this costs nothing. */
+      if (MF._me && MF._me.name) { paint(MF._me); return; }
+      MF.Api.get('whoami.php').then((r) => {
+        const u = (r && r.data) || {};
+        if (u.name) MF._me = u;
+        paint(u);
       }).catch(() => {});
     } catch (e) { }
   }
@@ -1079,7 +1226,7 @@ window.MF = window.MF || {};
           ${thumb('person', 'warning')}
           <div class="flex-grow-1">
             <div class="fw-semibold" style="font-size:.8rem">${MF.esc(c.name)}</div>
-            <div class="text-2 small-xs">${c.type} · ${c.mobile} · Due ${MF.fmt(c.due)}</div>
+            <div class="text-2 small-xs">${c.type || ''} · ${c.phone || c.mobile || ''} · Due ${MF.fmt(Number(c.due) || 0)}</div>
           </div>
           <i class="bi bi-chevron-right text-2"></i>
         </div>`).join('');
@@ -1212,7 +1359,85 @@ window.MF = window.MF || {};
   }
 
   /* ---------------- Init ---------------- */
+  /* ── payment button feedback ────────────────────────────────────────────────
+     Payment buttons are the only clicks in this app that move money, so they get
+     a deliberate press: the button compresses, a sheen crosses it, and while the
+     request that press started is still in flight it stays locked with a working
+     bar — which also stops a second click posting the same payment twice.
+     Delegated on purpose: page scripts keep owning their click handlers, this
+     only decorates them, and every page is covered at once. Opt a single button
+     out with data-pay-fx="off". */
+  const PAY_TEXT = /(make payment|record payment|receive payment|post payment|save payment|add payment|pay now|pay bill|pay due|collect|settle)/i;
+  function isPayButton(el) {
+    if (!el || !el.classList || !el.classList.contains('btn')) return false;
+    if (el.dataset && el.dataset.payFx === 'off') return false;
+    if (el.disabled) return false;
+    if (/(pay|due|settle|collect|receipt)/i.test(el.id || '')) return true;
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    return text.length <= 30 && PAY_TEXT.test(text);
+  }
+  let lastPayPress = null;
+  function payFX() {
+    if (!document.getElementById('mf-pay-fx')) {
+      const st = document.createElement('style');
+      st.id = 'mf-pay-fx';
+      st.textContent = [
+        '@keyframes mfPayPress{0%{transform:scale(1)}28%{transform:scale(.93)}62%{transform:scale(1.05)}100%{transform:scale(1)}}',
+        '@keyframes mfPaySheen{from{transform:translateX(-130%)}to{transform:translateX(330%)}}',
+        '.btn{transition:transform .12s ease,box-shadow .16s ease,filter .16s ease}',
+        '.mf-press{animation:mfPayPress .44s cubic-bezier(.2,.9,.3,1.2);overflow:hidden;position:relative}',
+        '.mf-press>i,.mf-press>span{position:relative;z-index:2}',
+        '.mf-press::after{content:"";position:absolute;top:0;bottom:0;left:0;width:40%;z-index:1;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.6),rgba(255,255,255,0));animation:mfPaySheen .55s ease-out}',
+        '.mf-busy{cursor:progress;overflow:hidden;position:relative;filter:saturate(.8)}',
+        '.mf-busy::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:35%;background:rgba(255,255,255,.92);animation:mfPaySheen .9s linear infinite;z-index:3}',
+      ].join('');
+      document.head.appendChild(st);
+    }
+    document.addEventListener('pointerdown', (e) => {
+      const el = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (!isPayButton(el)) return;
+      el.classList.remove('mf-press');
+      void el.offsetWidth; /* force a reflow so a repeat press replays the animation */
+      el.classList.add('mf-press');
+      lastPayPress = el;
+    }, true);
+    document.addEventListener('animationend', (e) => {
+      if (e.target && e.target.classList && e.target.classList.contains('mf-press')) e.target.classList.remove('mf-press');
+    });
+    /* Wrap the one request choke point so the lock follows the actual request,
+       not a guessed duration. Only money writes hold a button. */
+    const rawRequest = MF.Api.request.bind(MF.Api);
+    MF.Api.request = function (path, method = 'GET', payload = null) {
+      const btn = method !== 'GET' ? lastPayPress : null;
+      lastPayPress = null;
+      if (!btn || !/payments|due|collect|receipt|settle/i.test(String(path || ''))) {
+        return rawRequest(path, method, payload);
+      }
+      const wasDisabled = btn.disabled;
+      btn.classList.add('mf-busy');
+      btn.disabled = true;
+      return rawRequest(path, method, payload).finally(() => {
+        btn.classList.remove('mf-busy', 'mf-press');
+        if (!wasDisabled) btn.disabled = false;
+      });
+    };
+  }
+
   document.addEventListener('DOMContentLoaded', async () => {
+    payFX();
+    navSpeed();
+    /* Navigation first, network second: paint the menu and topbar from the last
+       known permission state so nothing ever blanks, then let boot() correct
+       them in place (a repaint is skipped when the markup has not changed). */
+    /* Restore the cache FIRST: renderTopbar hydrates the user chip from MF._me,
+       and painting it before the restore costs an extra whoami round trip.
+       The topbar holds no permission-dependent content, so it always goes up
+       immediately. The sidebar only goes up early when a cache exists: on the
+       very first load after sign-in there is nothing to guess from, and painting
+       the ungated menu would flash items this role must not see. */
+    const warm = navCacheRestore();
+    renderTopbar();
+    if (warm) renderSidebar();
     try { await MF.boot(); } catch (_) { /* 401 → login redirect already issued */ }
     renderSidebar();
     renderTopbar();

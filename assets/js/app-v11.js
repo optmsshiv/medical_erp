@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.2026-12-13';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.2026-12-14';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -51,7 +51,7 @@ window.MF = window.MF || {};
     try { await MF.Off.tx('snap', 'readwrite', (st) => st.delete('boot')); } catch (_) { }
     try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage('purge'); } catch (_) { }
   };
-  MF._offlineBanner = function () {
+  MF._offlineBanner = function (fresh) {
     let b = document.getElementById('mf-offline');
     if (!b) {
       b = document.createElement('div');
@@ -60,8 +60,10 @@ window.MF = window.MF || {};
       document.body.appendChild(b);
     }
     const t = MF.snapAt ? new Date(MF.snapAt).toLocaleString() : 'an unknown time';
-    b.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:#F0B429;flex:none"></span>'
-      + '<span>OFFLINE \u00b7 data synced ' + t + ' \u00b7 billing &amp; saves disabled until the connection returns</span>';
+    b.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:' + (fresh ? '#E5484D' : '#F0B429') + ';flex:none"></span>'
+      + '<span>' + (fresh
+        ? 'OFFLINE \u00b7 no synced data on this device \u00b7 nothing can be billed until the connection returns'
+        : 'OFFLINE \u00b7 data synced ' + t + ' \u00b7 billing &amp; saves disabled until the connection returns') + '</span>';
   };
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     window.addEventListener('load', () => {
@@ -380,6 +382,48 @@ window.MF = window.MF || {};
   }
   MF.mergeMedicineCatalog = mergeMedicineCatalog;
 
+  /* Which catalog groups a page can actually change. MF.rehydrate(scope) uses
+     this so that adding a supplier at the till does not re-download every
+     medicine in the shop. Unknown page = full refresh, never a guess. */
+  const REHYDRATE_GROUPS = {
+    'customers.php': ['customers'], 'customer-dues.php': ['customers'],
+    'suppliers.php': ['suppliers'], 'supplier-dues.php': ['suppliers'],
+    /* purchase.php:360/460 rehydrate only after the inline "add supplier" box. */
+    'purchase.php': ['suppliers'],
+    'purchase-invoices.php': ['suppliers'],
+    'doctors.php': ['doctors'],
+    'categories.php': ['categories'], 'manufacturers.php': ['manufacturers'],
+    /* retail-pos.php:813/841 rehydrate after capturing a doctor or a walk-in
+       patient mid-sale. Neither touches the medicine master, so the catalog and
+       the batches must NOT be re-read at the counter. */
+    'retail-pos.php': ['customers'],
+    'wholesale-billing.php': ['customers', 'medicines', 'batches'],
+    'sales-return.php': ['customers'], 'payments.php': ['customers', 'suppliers'],
+    'cash-book.php': ['store'], 'settings.php': ['store'],
+  };
+
+  /* data.js is the Stage-1 demo catalog (Dolo, Paracetamol, fake customers). It
+     is still loaded by every page on purpose, so offline demo mode keeps working.
+     But in backend mode it must never be mistaken for the shop's real stock: a
+     till that booted with no server AND no synced snapshot used to sit there with
+     26 fake medicines in the picker and MF.offline still false, so the offline
+     guards never armed and the sale looked completely normal. */
+  const DEMO_KEYS = ['medicines', 'batches', 'customers', 'suppliers', 'doctors', 'categories',
+    'manufacturers', 'users', 'salesInvoices', 'purchaseInvoices', 'notifications', 'auditLogs'];
+  function stripDemoCatalog(reason) {
+    if (!MF.Config || !MF.Config.backend) return false;   // demo mode: leave it alone
+    let had = false;
+    DEMO_KEYS.forEach(function (k) {
+      const v = D[k];
+      if (Array.isArray(v) && v.length) had = true;
+      D[k] = Array.isArray(v) ? [] : v;
+    });
+    if (had) {
+      console.warn('[Optms Rx] demo catalog cleared (' + reason + ') — nothing is billable until the server or a synced snapshot answers.');
+    }
+    return had;
+  }
+
   /* Hydrate MF_DATA from the backend once (shape-compatible with data.js).
      Every page awaits MF.boot() before rendering; call MF.rehydrate() after
      any mutation to pull fresh server state. */
@@ -456,6 +500,14 @@ window.MF = window.MF || {};
             if (snap.me) MF._me = snap.me;
             MF._offlineBanner();
             Promise.resolve(MF.Off.bootOffline()).then(() => MF.Off.replayJournal()).then(() => MF.Off.paint()).catch(() => { });
+          } else if (MF.Config && MF.Config.backend) {
+            /* No snapshot to fall back on. Say so and make it true: offline,
+               nothing synced, nothing billable, and the demo catalog gone. */
+            MF.offline = true; MF.netDown = true; MF.snapAt = 0;
+            stripDemoCatalog('no server, no snapshot');
+            D.dashboard = { stockValue: 0 };
+            MF._offlineBanner(true);
+            Promise.resolve(MF.Off.bootOffline()).catch(() => { });
           }
           console.warn('[Optms Rx] Backend unreachable —', (snap && snap.data) ? 'serving last synced data (offline).' : 'offline with no snapshot; demo data only.', e.message);
           return window.MF_DATA;
@@ -463,7 +515,39 @@ window.MF = window.MF || {};
     }
     return MF._bootP;
   };
-  MF.rehydrate = function () { MF._bootP = null; return MF.boot(); };
+  /* MF.rehydrate(scope) — refresh after a write.
+     No scope (or true): the original full boot refetch, exactly as before.
+     A group list, or nothing given on a page that REHYDRATE_GROUPS knows: only
+     those groups are re-read, through api/v1/refresh.php. The refresh is always
+     AWAITED and still comes from the server, so a page that renders right after
+     it still gets real server ids and any cascade a delete caused — the only
+     thing that stops is re-downloading the entire medicine catalog to learn that
+     one supplier was added. */
+  MF.rehydrate = function (scope) {
+    const groups = scope === true ? null
+      : Array.isArray(scope) ? scope
+        : (scope && typeof scope === 'object') ? Object.keys(scope)
+          : REHYDRATE_GROUPS[(location.pathname.split('/').pop() || '')] || null;
+    if (!groups || !MF._bootP) { MF._bootP = null; return MF.boot(); }
+    if (MF.offline) { return MF._bootP.then(function () { return window.MF_DATA; }); }
+    MF._bootP = MF._bootP
+      .then(function () {
+        return MF.Api.get('refresh.php?groups=' + encodeURIComponent(groups.join(',')));
+      })
+      .then(function (res) {
+        const d = (res && res.data) || null;
+        if (!d || !Array.isArray(d.refreshedGroups) || !d.refreshedGroups.length) {
+          MF._bootP = null; return MF.boot();
+        }
+        d.refreshedGroups.forEach(function (k) { if (k !== 'refreshedGroups') window.MF_DATA[k] = d[k]; });
+        /* Awaited: an offline load reads this snapshot, and a save that raced past
+           it could leave the till with the previous catalog. */
+        return MF.snapSave({ data: window.MF_DATA, feats: MF._feats, prms: MF._prms, me: MF._me })
+          .then(function () { return window.MF_DATA; });
+      })
+      .catch(function () { MF._bootP = null; return MF.boot(); });
+    return MF._bootP;
+  };
 
   /* Platform feature key for a sidebar label — must equal MenuGate::featKey()
      and the CLIENT_FEATURE_GROUPS slugs: lowercase, non-alphanumerics → '_'. */
