@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.2026-12-15';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.2026-12-16';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1110,7 +1110,7 @@ window.MF = window.MF || {};
     html += `</nav>
       <div class="mf-sidebar-foot d-flex align-items-center justify-content-between">
         <span><i class="bi bi-shop me-1"></i>Main Store · Madhepura</span>
-        <span class="badge badge-soft-primary">v1.0</span>
+        <span class="badge badge-soft-primary">build ${String(MF.build).replace(/^app-v11\./, '')}</span>
       </div>`;
     /* Identical menu? Then leave the DOM alone. Rewriting it closes whatever
        submenu the user just opened — that churn is the "menu blinks" itself. */
