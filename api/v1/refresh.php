@@ -11,22 +11,24 @@ if (!Auth::check()) {
 /**
  * Partial catalog refresh — GET /api/v1/refresh.php?groups=suppliers,medicines
  *
- * bootstrap.php is the full snapshot and every page still needs it once. But
- * pages also used to call MF.rehydrate() after a save, which re-fetched that
- * ENTIRE snapshot — all medicines and all batches — just so one new supplier
- * or customer would appear in a dropdown. On a shop with a big catalog that is
- * the single largest waste in the app.
+ * bootstrap.php is the full snapshot and every page still needs it once. But pages
+ * also call MF.rehydrate() after a save, which used to re-fetch that ENTIRE snapshot —
+ * all medicines and all batches — merely so one new supplier would appear in a
+ * dropdown. On a shop with a big catalog that is the largest avoidable cost in the app.
  *
- * This endpoint runs ONLY the queries for the groups you name. The mapping code
- * is copied verbatim from bootstrap.php so a group returned here is byte-for-byte
- * the same shape the page already expects from bootstrap — no second definition
- * of a row to fall out of sync. Ask for nothing, or for an unknown group, and
- * you get bootstrap's full payload: a client bug can never produce an empty screen.
+ * This endpoint runs ONLY the queries for the groups you name. Each block publishes
+ * its own result inside its own guard, so a group can never be published from another
+ * group's variable. The mapping code is copied verbatim from bootstrap.php, so a row
+ * returned here is the same shape the page already gets from bootstrap — there is no
+ * second definition of a medicine or supplier to drift out of sync.
+ *
+ * Ask for nothing, or for an unknown group, and you get bootstrap's full payload: a
+ * client bug can never produce an empty screen.
  */
 
 $pdo = Tenant::db();
 
-$ALL = ['medicines', 'batches', 'customers', 'suppliers', 'categories', 'manufacturers', 'doctors', 'store'];
+$ALL = ['medicines', 'batches', 'customers', 'suppliers', 'categories', 'manufacturers', 'store'];
 $want = array_values(array_intersect($ALL, array_map('trim',
     preg_split('/[,\s]+/', (string) ($_GET['groups'] ?? ''), -1, PREG_SPLIT_NO_EMPTY))));
 if (!$want) {
@@ -36,8 +38,8 @@ $has = function (string $g) use ($want): bool { return in_array($g, $want, true)
 
 $data = [];
 
-// --- Medicines ---------------------------------------------------------------
-/* The heavy one: every medicine joined to its category and manufacturer. */
+// --- Medicines -------------------------------------------------------------
+/* The heavy one — every medicine joined to its category and manufacturer. Skipped unless asked for. */
 if ($has('medicines')) {
     // --- Medicines (real data, joined to category/manufacturer names) ---------
     $mStmt = $pdo->query(
@@ -84,13 +86,15 @@ if ($has('medicines')) {
             'status'        => ucfirst($row['status']),
         ];
     }, $medicineRows);
+    $data['medicines'] = $medicines;
+
 }
 
 // --- Batches ---------------------------------------------------------------
-/* Also feeds stockValue below, so it is only run when needed. */
+/* Also feeds stockValue, so it is only run when needed. */
 if ($has('batches')) {
     // --- Batches (real data) ---------------------------------------------------
-    $bStmt = $pdo->query('SELECT * FROM batches ORDER BY expiry_date ASC');
+    $mStmt = $pdo->query('SELECT * FROM batches ORDER BY expiry_date ASC');
     $batchRows = $bStmt->fetchAll();
 
     $batches = array_map(function ($row) {
@@ -107,12 +111,12 @@ if ($has('batches')) {
             'reserved'     => (int) $row['reserved'],
         ];
     }, $batchRows);
-    $data['medicines'] = $medicines;
+    $data['batches'] = $batches;
+
 }
 
-
-// --- Suppliers ---------------------------------------------------------------
-/* Ledger truth — bill balances netted against the payments table, same rule as api/v1/supplier-dues.php. */
+// --- Suppliers -------------------------------------------------------------
+/* Ledger truth: bill balances netted against the payments table, same rule as api/v1/supplier-dues.php. */
 if ($has('suppliers')) {
     // --- Suppliers (ledger truth: bill balances net of account payments) ----
     // Suppliers: due/paid must net off ACCOUNT payments (the payments table), exactly
@@ -162,11 +166,11 @@ if ($has('suppliers')) {
             'lastPurchase' => $row['last_purchase'],
         ];
     }, $supplierRows);
-    $data['batches'] = $batches;
+    $data['suppliers'] = $suppliers;
+
 }
 
-
-// --- Customers ---------------------------------------------------------------
+// --- Customers -------------------------------------------------------------
 /* Same settlement rule as suppliers. */
 if ($has('customers')) {
     // --- Customers (ledger truth, same rule as suppliers) ---------------------
@@ -201,11 +205,11 @@ if ($has('customers')) {
         'advance' => (float) ($r['advance'] ?? 0),
         'lastPurchase' => $r['last_purchase'],
     ], $customers);
-    $data['suppliers'] = $suppliers;
+    $data['customers'] = $customers;
+
 }
 
-
-// --- Store settings ---------------------------------------------------------------
+// --- Store settings --------------------------------------------------------
 /* Receipt footer details: name, GSTIN, PAN, DL 20B/21B. */
 if ($has('store')) {
     // --- Store settings (real, with sensible fallback to the client's name) ---
@@ -224,34 +228,32 @@ if ($has('store')) {
         'dl21b'   => $settingsFlat['store_dl21b'] ?? '',
         'email'   => $settingsFlat['store_email'] ?? '',
     ];
-    $data['customers'] = $customers;
+    $data['store'] = $store;
+
 }
 
-
-// --- Categories and manufacturers ---------------------------------------------------------------
-/* Plain name lists for dropdowns; one request covers both. */
+// --- Categories and manufacturers ------------------------------------------
+/* Plain name lists for dropdowns; one query pair, both published. */
 if ($has('categories')) {
     // --- Categories / manufacturers (plain name lists, for dropdowns etc.) ----
     $categories    = $pdo->query('SELECT name FROM categories ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
     $manufacturers = $pdo->query('SELECT name FROM manufacturers ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
-    $data['store'] = $store;
-}
-
-
-// --- Doctors --------------------------------------------------------------
-/* bootstrap.php answers 'doctors' => [] (doctors.php owns that list), so this
-   returns the same empty array rather than inventing a second, different one. */
-if ($has('doctors')) {
-    $data['doctors'] = [];
     $data['categories'] = $categories;
     $data['manufacturers'] = $manufacturers;
+
 }
 
+// --- Doctors --------------------------------------------------------------
+/* bootstrap.php answers 'doctors' => [] (doctors.php owns the real list), so the same
+   empty array is returned here rather than inventing a second, different one. */
+if ($has('doctors')) {
+    $data['doctors'] = [];
+}
 
 // --- Stock value ----------------------------------------------------------
-/* Needs batches. When batches were not requested the dashboard is omitted
-   entirely, so the client keeps the copy it already has instead of being told
-   the shop's stock is worth zero. */
+/* Needs batches. When batches were not requested the dashboard is OMITTED entirely,
+   so the client keeps the copy it already has instead of being told the stock is
+   worth zero. */
 if ($has('batches')) {
     $stockValue = 0.0;
     foreach ($batchRows as $b) {

@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.2026-12-14';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.2026-12-15';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -382,6 +382,20 @@ window.MF = window.MF || {};
   }
   MF.mergeMedicineCatalog = mergeMedicineCatalog;
 
+  /* Repair pass, run after every data source writes MF_DATA. chrome and pos.js read
+     D.notifications / D.batches / D.medicines directly, without a guard, so an absent
+     list must be impossible rather than a page-wide crash. */
+  const REQUIRED_LISTS = ['medicines', 'batches', 'customers', 'suppliers', 'notifications',
+    'salesInvoices', 'purchaseInvoices', 'categories', 'manufacturers', 'doctors', 'users', 'prescriptions'];
+  function ensureLists() {
+    REQUIRED_LISTS.forEach(function (k) { if (!Array.isArray(D[k])) D[k] = []; });
+  }
+  MF.ensureLists = ensureLists;
+  /* Immediately, not only after boot: renderTopbar()/renderSidebar() run on
+     DOMContentLoaded, which is BEFORE the first API reply. If a list was missing
+     from MF_DATA at that moment, the whole shell died before it ever drew. */
+  ensureLists();
+
   /* Which catalog groups a page can actually change. MF.rehydrate(scope) uses
      this so that adding a supplier at the till does not re-download every
      medicine in the shop. Unknown page = full refresh, never a guess. */
@@ -389,17 +403,31 @@ window.MF = window.MF || {};
     'customers.php': ['customers'], 'customer-dues.php': ['customers'],
     'suppliers.php': ['suppliers'], 'supplier-dues.php': ['suppliers'],
     /* purchase.php:360/460 rehydrate only after the inline "add supplier" box. */
-    'purchase.php': ['suppliers'],
-    'purchase-invoices.php': ['suppliers'],
+    /* purchase.php:572 posts a purchase — its own toast says "stock updated for N
+       batch(es)" — so batches and supplier dues both move. :460 is the inline
+       "add supplier" box. */
+    'purchase.php': ['suppliers', 'batches', 'medicines'],
+    'purchase-invoices.php': ['suppliers', 'batches'],
     'doctors.php': ['doctors'],
     'categories.php': ['categories'], 'manufacturers.php': ['manufacturers'],
     /* retail-pos.php:813/841 rehydrate after capturing a doctor or a walk-in
        patient mid-sale. Neither touches the medicine master, so the catalog and
        the batches must NOT be re-read at the counter. */
-    'retail-pos.php': ['customers'],
-    'wholesale-billing.php': ['customers', 'medicines', 'batches'],
+    /* retail-pos.php posts the sale through pos.js, and pos.js:3026 awaits rehydrate
+       with the comment "refresh D.batches so stock levels are current". Stock MUST come
+       back from this call, so batches and medicines belong here even though the capture
+       modals (813/841) only needed doctors/customers. Still much lighter than a full
+       bootstrap: no suppliers, no purchase/sale aggregates, no settings. */
+    'retail-pos.php': ['medicines', 'batches', 'customers'],
+    /* wholesale-billing.php:513 adds a dealer, :1051 posts the whole invoice and then
+       render()s — so stock has to be re-read here too. */
+    'wholesale-billing.php': ['medicines', 'batches', 'customers'],
     'sales-return.php': ['customers'], 'payments.php': ['customers', 'suppliers'],
     'cash-book.php': ['store'], 'settings.php': ['store'],
+    /* medicine-master.php saves a medicine (1986/2315), edits batches (2279/2539/2678)
+       and deletes a medicine (2315) — categories and manufacturers are what a new
+       medicine can auto-create. Deliberately NOT doctors/suppliers/store. */
+    'medicine-master.php': ['medicines', 'batches', 'categories', 'manufacturers'],
   };
 
   /* data.js is the Stage-1 demo catalog (Dolo, Paracetamol, fake customers). It
@@ -459,6 +487,7 @@ window.MF = window.MF || {};
           throw new Error('no-live-server');
         }
         Object.assign(window.MF_DATA, (res && res.data) || {});
+        ensureLists();
         /* whoami + permissions + nav-state fly together: one round trip
            instead of three in series. */
         const [wr, pr, nr] = await Promise.all([
@@ -495,6 +524,7 @@ window.MF = window.MF || {};
           if (snap && snap.data) {
             MF.offline = true; MF.snapAt = Number(snap.at) || 0;
             Object.assign(window.MF_DATA, snap.data);
+            ensureLists();
             if (snap.feats !== undefined) MF._feats = snap.feats;
             if (snap.prms) MF._prms = snap.prms;
             if (snap.me) MF._me = snap.me;
@@ -505,6 +535,7 @@ window.MF = window.MF || {};
                nothing synced, nothing billable, and the demo catalog gone. */
             MF.offline = true; MF.netDown = true; MF.snapAt = 0;
             stripDemoCatalog('no server, no snapshot');
+            ensureLists();
             D.dashboard = { stockValue: 0 };
             MF._offlineBanner(true);
             Promise.resolve(MF.Off.bootOffline()).catch(() => { });
@@ -539,7 +570,19 @@ window.MF = window.MF || {};
         if (!d || !Array.isArray(d.refreshedGroups) || !d.refreshedGroups.length) {
           MF._bootP = null; return MF.boot();
         }
-        d.refreshedGroups.forEach(function (k) { if (k !== 'refreshedGroups') window.MF_DATA[k] = d[k]; });
+        /* Only overwrite a list the server ACTUALLY sent. If a group is missing from
+           the reply, assigning undefined here would blank the POS mid-sale and blow up
+           on the very next D.batches.find(...) — far worse than a stale list. */
+        d.refreshedGroups.forEach(function (k) {
+          if (k === 'refreshedGroups' || !Object.prototype.hasOwnProperty.call(d, k)) return;
+          if (Array.isArray(window.MF_DATA[k]) && !Array.isArray(d[k])) {
+            console.warn('[Optms Rx] refresh skipped "' + k + '": server sent ' + d[k]);
+            return;
+          }
+          if (d[k] === undefined || d[k] === null) return;
+          window.MF_DATA[k] = d[k];
+        });
+        ensureLists();
         /* Awaited: an offline load reads this snapshot, and a save that raced past
            it could leave the till with the previous catalog. */
         return MF.snapSave({ data: window.MF_DATA, feats: MF._feats, prms: MF._prms, me: MF._me })
@@ -627,10 +670,14 @@ window.MF = window.MF || {};
   // dataset attributes are always strings ("5"), but real IDs from the
   // database are numbers (5). Strict equality would silently fail to
   // match them, breaking every page that reads an ID off the DOM.
-  MF.med = (id) => D.medicines.find((m) => m.id == id);
-  MF.cust = (id) => D.customers.find((c) => c.id == id);
-  MF.sup = (id) => D.suppliers.find((s) => s.id == id);
-  MF.batchesOf = (medId) => D.batches.filter((b) => b.medId == medId);
+  /* These four are the app's most-called data reads, and every one of them used to
+     assume its list existed. One malformed API reply could therefore take out the
+     sidebar, the notification bell and the sale button at once with
+     "Cannot read properties of undefined (reading 'find')". */
+  MF.med = (id) => (D.medicines || []).find((m) => m.id == id);
+  MF.cust = (id) => (D.customers || []).find((c) => c.id == id);
+  MF.sup = (id) => (D.suppliers || []).find((s) => s.id == id);
+  MF.batchesOf = (medId) => (D.batches || []).filter((b) => b.medId == medId);
   MF.stockOf = (medId) => MF.batchesOf(medId).reduce((s, b) => s + b.qty, 0);
 
   /* Loose Sale: total sub-units sellable right now — loose stock already broken
