@@ -94,7 +94,7 @@ if ($has('medicines')) {
 /* Also feeds stockValue, so it is only run when needed. */
 if ($has('batches')) {
     // --- Batches (real data) ---------------------------------------------------
-    $mStmt = $pdo->query('SELECT * FROM batches ORDER BY expiry_date ASC');
+    $bStmt = $pdo->query('SELECT * FROM batches ORDER BY expiry_date ASC');
     $batchRows = $bStmt->fetchAll();
 
     $batches = array_map(function ($row) {
