@@ -81,7 +81,13 @@ final class MenuGate
             $why = 'role';
         }
         if (!$anyAlive) { $why = 'platform'; }
-        self::deny(implode(' / ', $labels), $why);
+        /* $privileged is deliberately threaded through: an OWNER who lands here has been
+           stopped by the super-admin kill-switch, which is the only denial an owner can
+           legitimately see, and that person needs to know WHICH module. A non-owner gets
+           no name at all — telling a clerk "Users / Roles & Permissions / Invoice
+           Settings / Tax Settings / Audit Logs" (the old behaviour, from line 51) advertises
+           the whole admin tree on a page whose entire purpose is to say "not for you". */
+        self::deny($labels, $why, $privileged, $role);
     }
 
     /** 'menu_<slug>' — identical derivation to MF._featKey() / CLIENT_FEATURE_GROUPS. */
@@ -138,24 +144,78 @@ final class MenuGate
         return true;
     }
 
-    private static function deny(string $labels, string $why): void
+    /**
+     * The access-restricted screen. Two rules:
+     *   1. never name a module the viewer is not allowed to see;
+     *   2. never look like a crash — it is a normal, branded destination.
+     * Indigo only, to match the portal chrome.
+     */
+    private static function deny(array $labels, string $why, bool $privileged = false, string $role = ''): void
     {
         $wantsJson = (strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'fetch')
             || strpos((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json') !== false;
-        $msg = $why === 'platform'
-            ? 'This module (' . $labels . ') is not part of your current OPTMS-RX plan. Contact your provider to enable it.'
-            : 'Your role is not allowed to open ' . $labels . '. The owner can enable it under Settings ▸ Roles & Permissions.';
+
+        /* The safe public wording — no paths, no module names, no admin tree. */
+        $planLine  = 'This area is not included in your current OPTMS-RX plan. Your provider can enable it.';
+        $roleLine  = 'Your account doesn\'t have access to this area. Ask your owner if you need it.';
+        $publicMsg = $why === 'platform' ? $planLine : $roleLine;
+
+        /* An owner IS the audience that can fix a kill-switch, so for them the name is
+           useful rather than a leak. Also used in the page title. */
+        $forOwner = $privileged ? ('This area (' . implode(', ', $labels) . ') is switched off for your plan. '
+            . 'Enable it under Settings ▸ Roles & Permissions, or from the OPTMS-RX portal.') : '';
+
         http_response_code(403);
+
         if ($wantsJson) {
             header('Content-Type: application/json');
-            exit(json_encode(['ok' => false, 'error' => $msg]));
+            exit(json_encode([
+                'ok'     => false,
+                'error'  => $forOwner !== '' ? $forOwner : $publicMsg,
+                'reason' => $why,
+            ]));
         }
-        exit('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Access restricted</title></head>'
-            . '<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F4F5F9;font-family:-apple-system,Segoe UI,Roboto,sans-serif">'
-            . '<div style="background:#fff;border:1px solid #E5E7F0;border-radius:18px;padding:38px 36px;max-width:460px;text-align:center;box-shadow:0 20px 50px rgba(36,30,110,.10)">'
-            . '<div style="font-size:18px;font-weight:750;color:#1A1D27;margin-bottom:8px">Access restricted</div>'
-            . '<p style="margin:0 0 18px;font-size:13.5px;line-height:1.6;color:#5B6270">' . htmlspecialchars($msg) . '</p>'
-            . '<a href="index.php" style="display:inline-block;padding:9px 18px;border-radius:10px;background:#176B5B;color:#fff;text-decoration:none;font-size:13.5px;font-weight:600">Back to dashboard</a>'
+
+        $heading   = 'Access restricted';
+        $subline   = $forOwner !== '' ? $forOwner : $publicMsg;
+        $roleChip  = $role !== '' ? htmlspecialchars($role, ENT_QUOTES) : 'guest';
+        $brand     = 'OPTMS-RX';
+
+        exit('<!doctype html><html><head><meta charset="utf-8">'
+            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<title>' . $heading . ' · ' . $brand . '</title></head>'
+            . '<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
+            . 'padding:24px;box-sizing:border-box;background:#F4F5FB;'
+            . 'font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;">'
+            . '<div style="width:100%;max-width:440px;background:#fff;border:1px solid #E6E8F4;border-radius:20px;'
+            . 'padding:40px 34px 30px;text-align:center;box-shadow:0 24px 60px -20px rgba(43,38,117,.28);">'
+
+            /* lock tile */
+            . '<div style="width:66px;height:66px;margin:0 auto 20px;border-radius:20px;'
+            . 'background:linear-gradient(160deg,#EEF0FE,#DEE2FC);display:flex;align-items:center;justify-content:center;">'
+            . '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#4F46E5" stroke-width="1.9"'
+            . ' stroke-linecap="round" stroke-linejoin="round">'
+            . '<rect x="4" y="10.5" width="16" height="10.5" rx="2.6"/>'
+            . '<path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/><circle cx="12" cy="15.7" r="1.5" fill="#4F46E5" stroke="none"/>'
+            . '<path d="M12 17.2v1.4"/></svg></div>'
+
+            . '<div style="font-size:19px;font-weight:700;letter-spacing:-.2px;color:#191A2E;margin-bottom:9px;">' . $heading . '</div>'
+            . '<p style="margin:0 auto 22px;font-size:13.5px;line-height:1.65;color:#5C6178;max-width:330px;">'
+            . htmlspecialchars($subline, ENT_QUOTES) . '</p>'
+
+            /* primary action */
+            . '<a href="index.php" style="display:block;padding:12px 18px;border-radius:12px;'
+            . 'background:linear-gradient(180deg,#5B54EA,#4F46E5);color:#fff;text-decoration:none;'
+            . 'font-size:14px;font-weight:600;box-shadow:0 8px 20px -8px rgba(79,70,229,.6);">'
+            . 'Return to dashboard</a>'
+
+            /* footer: brand + who is affected (helps the owner troubleshoot, reveals nothing) */
+            . '<div style="margin-top:22px;padding-top:16px;border-top:1px solid #F0F1F8;'
+            . 'display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:#9AA0B4;">'
+            . '<span>' . $brand . '</span>'
+            . '<span style="display:inline-flex;align-items:center;gap:6px;">signed in as <b style='
+            . '"font-weight:600;color:#6B7089;">' . $roleChip . '</b></span></div>'
+
             . '</div></body></html>');
     }
 }
