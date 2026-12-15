@@ -35,9 +35,23 @@ if ($role === '') {
     $role = strtolower(trim((string) ($_SESSION['role'] ?? $_SESSION['user_role'] ?? '')));
 }
 
-// Unknown/empty role is treated as admin (fail-open): the cashier-bashing the
-// counter today is the owner on a single-user install until roles are used.
-$privileged = !in_array($role, ['staff', 'cashier'], true);
+/* IMPORTANT — this rule used to be an ALLOW-LIST:
+     $privileged = !in_array($role, ['staff', 'cashier'], true);
+   Every page-load in the app asks this file who the user is, and that one line
+   declared any role whose name was not exactly 'staff' or 'cashier' to be an
+   owner. Real roles such as 'billing clerk' and 'pharmacist' therefore arrived
+   flagged privileged, which (a) made app.js skip the Roles & Permissions matrix
+   entirely, so a saved DENIAL never hid its menu item, and (b) left
+   pos.js DISC_CAP_STAFF (10% per line) unenforced for exactly the counter staff
+   it was written for — a clerk could discount an invoice to zero.
+
+   It is now the same DENY-LIST core/MenuGate.php has always used, so the menu
+   the browser draws and the page the server blocks are decided identically.
+   Fail-open is preserved for the single-user install: an empty role, or one
+   containing 'owner'/'admin', is still fully privileged and cannot be locked out
+   by an unticked row.
+*/
+$privileged = ($role === '' || strpos($role, 'owner') !== false || strpos($role, 'admin') !== false);
 
 Json::ok(['data' => [
     'id' => $id,
