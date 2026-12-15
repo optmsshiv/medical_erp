@@ -42,17 +42,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $input = json_decode(file_get_contents('php://input'), true) ?? [];
     $rows = $input['rows'] ?? [];
 
+    /* This loop used to read $r['role'] / $r['module'] unconditionally. A caller that
+       omitted either key (as the Settings matrix did via the Owner column) made PDO bind
+       NULL into a NOT NULL column, MySQL threw, and the uncaught PDOException became an
+       opaque HTTP 500 — the user saw "Could not save permissions" with no reason, and
+       because it died on the very first bad row NONE of the real changes were written. */
+    if (!is_array($rows)) {
+        Json::error('Expected "rows" to be a list of {role, module, allowed}.', 422);
+    }
+
     $stmt = $pdo->prepare(
         'INSERT INTO role_permissions (role, module, allowed) VALUES (:role, :module, :allowed)
          ON DUPLICATE KEY UPDATE allowed = :allowed2'
     );
-    foreach ($rows as $r) {
-        $allowed = !empty($r['allowed']) ? 1 : 0;
-        $stmt->execute(['role' => $r['role'], 'module' => $r['module'], 'allowed' => $allowed, 'allowed2' => $allowed]);
+
+    $saved = 0;
+    $skipped = 0;
+    $pdo->beginTransaction();
+    try {
+        foreach ($rows as $r) {
+            $role   = is_array($r) ? trim((string) ($r['role'] ?? '')) : '';
+            $module = is_array($r) ? trim((string) ($r['module'] ?? '')) : '';
+            if ($role === '' || $module === '') {
+                $skipped++;          /* an identity-less row is not a permission: ignore it */
+                continue;
+            }
+            $allowed = !empty($r['allowed']) ? 1 : 0;
+            $stmt->execute([
+                'role'     => mb_substr($role, 0, 50),
+                'module'   => mb_substr($module, 0, 50),
+                'allowed'  => $allowed,
+                'allowed2' => $allowed,
+            ]);
+            $saved++;
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        error_log('role-permissions.php POST: ' . $e->getMessage());
+        Json::error('Could not save permissions: ' . $e->getMessage(), 500);
     }
 
-    Audit::log('PERMISSIONS_UPDATE', count($rows) . ' permission entries saved');
-    Json::ok();
+    /* Auditing must never undo a committed save: if the audit write itself fails the
+       permissions are still correct, so this is deliberately non-fatal. */
+    try {
+        Audit::log('PERMISSIONS_UPDATE', $saved . ' permission entries saved (' . $skipped . ' skipped)');
+    } catch (Throwable $e) {
+        error_log('role-permissions.php audit: ' . $e->getMessage());
+    }
+
+    Json::ok(['saved' => $saved, 'skipped' => $skipped]);
 }
 
 Json::error('Method not allowed.', 405);

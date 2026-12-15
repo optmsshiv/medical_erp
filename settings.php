@@ -878,7 +878,21 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       }
       $('#stRolesFilter').addEventListener('change', applyRoleFilter);
       $('#stRolesSave').addEventListener('click', async () => {
-        const rows = [...document.querySelectorAll('.perm-check')].map((c) => ({ role: c.dataset.role, module: c.dataset.module, allowed: c.checked }));
+        /* The Owner column is rendered as a permanently-checked DISABLED box with no
+           data-role/data-module, because owners can never be locked out. This selector
+           used to grab those boxes too, producing rows shaped {"allowed":true} with no
+           role and no module. The API bound NULL into role_permissions.role, which is
+           NOT NULL, so MySQL threw and EVERY SAVE returned 500 having written nothing.
+           Skipping them is also correct semantically: an owner row should never be
+           stored. Anything left malformed is reported rather than silently dropped. */
+        const boxes = [...document.querySelectorAll('.perm-check')];
+        const rows = boxes.filter((c) => c.dataset.role && c.dataset.module)
+          .map((c) => ({ role: c.dataset.role, module: c.dataset.module, allowed: c.checked }));
+        const skipped = boxes.length - rows.length;
+        if (rows.length === 0 && boxes.length > 0) {
+          MF.toast('The permission list has no assignable roles, so nothing was saved.', 'warn', 'Settings');
+          return;
+        }
         try {
           await MF.Api.post('role-permissions.php', { rows });
           MF.toast('Role permissions saved.', 'success', 'Settings saved');
