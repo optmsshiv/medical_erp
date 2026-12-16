@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot13';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot14';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1191,7 +1191,12 @@ window.MF = window.MF || {};
        against its real file: chips present, one topbar, no duplicate ids, no script errors.
        settings/prescriptions/medicine-master stay OUT: deferred deliberately, not forgotten. */
     'cash-book.php', 'payments.php', 'schedules.php', 'subscription.php', 'whatsapp.php',
-    'sales-return.php', 'compliance-reports.php', 'offline-admin.php'];
+    'sales-return.php', 'compliance-reports.php', 'offline-admin.php',
+    /* batch 3 (2026-09): the last two shell pages that audit clean. prescriptions.php is still
+       OUT — it appends #mf-print-root straight to document.body at :993-996 (after navCollect
+       has snapshotted, so it survives every later swap) and jumps with location.href at :802. */
+    'settings.php', 'medicine-master.php'];
+  MF.navInitTimeout = 2500;   /* ms to wait for a page's own init before calling the swap done */
   MF.navGuards = [];                     /* fn({to,from}) -> reason to veto   */
   /* A page script that never finishes loading must not freeze the rest of the page.
      Without this guard a dead CDN or a blocked subresource leaves the swap awaiting an
@@ -1206,6 +1211,14 @@ window.MF = window.MF || {};
   let navPageNodes = [];   /* nodes belonging to the page currently displayed */
   let navPageHooks = [];   /* window/document listeners that page added       */
   let navPageTimers = [];  /* intervals that page started                     */
+  /* Deferred page inits, one promise per page. THE RACE THIS FIXES: the shim below runs a
+     page's DOMContentLoaded init in a microtask and, until now, the swap never waited for it.
+     A second click landing while that init was still awaiting MF.boot() let the FIRST page's
+     continuation touch DOM the SECOND swap had already replaced — reproduced as
+     sales-invoices.php:710 `$('#siSearch').addEventListener` throwing on null while another
+     page was on screen. Awaiting here makes a swap mean "the page is live", not "the HTML is
+     pasted". Bounded by MF.navInitTimeout so a slow page can never cause a dead click. */
+  let navPageInits = [];
   let navStyleNodes = [];  /* <style>/<link> that page shipped in its <head>   */
   /* Page-owned <script src> nodes we appended. They MUST leave with the page:
      navScripts() skips anything still present in the live document, so a script that
@@ -1401,6 +1414,23 @@ window.MF = window.MF || {};
     if (typeof wireRxChips === 'function') wireRxChips(false);
   }
 
+  /* Let the page currently on screen FINISH its own init before anything tears it down.
+     Awaiting at the END of a swap is not enough: a second click runs concurrently, and the
+     first page's `await MF.boot()` continuation then lands on DOM the second swap replaced.
+     Bounded by MF.navInitTimeout — a page that hangs must never become a dead click. */
+  function navDrain() {
+    if (!navPageInits.length) return Promise.resolve();
+    /* Snapshot, do NOT splice: my first version emptied the list here, so an init that was
+       still running dropped off the books and a second click draining concurrently waited
+       for nothing. Measured as __SAW="GONE". Entries retire when they settle instead. */
+    const pend = navPageInits.slice();
+    const cap = Math.max(0, Number(MF.navInitTimeout) || 2500);
+    return Promise.race([
+      Promise.allSettled(pend),
+      new Promise(function (r) { setTimeout(r, cap); }),
+    ]);
+  }
+
   function navTeardown(keep) {
     navAttributing = false;
     if (navHoldT) { clearTimeout(navHoldT); navHoldT = 0; }
@@ -1491,18 +1521,21 @@ window.MF = window.MF || {};
              customers.php was on screen. Skipping a stale init is correct; a browser never
              replays DOMContentLoaded for a page that has already been replaced. */
           const atSeq = navSeq;
-          Promise.resolve().then(function () {
-            if (atSeq !== navSeq) return;
-            navAttributingRun(function () {
+          const p11 = Promise.resolve().then(function () {
+            if (atSeq !== navSeq) return;   /* superseded while the microtask was queued */
+            return navAttributingRun(function () {
               try {
-                /* the RETURN is load-bearing: a page's init is `async`, and attribution
-                   has to survive its awaits. Without it navPageHooks stayed empty and
-                   every page listener leaked — measured, not guessed. */
+                /* the RETURN is load-bearing twice: a page's init is `async`, so attribution
+                   has to survive its awaits, AND the caller has to be able to await it. */
                 if (typeof fn === 'function') return fn.call(document, { type: type, target: document });
                 if (fn && fn.handleEvent) return fn.handleEvent({ type: type, target: document });
               } catch (e) { console.error('[nav] page init failed', e); }
             });
           });
+          navPageInits.push(p11);
+          /* retire when settled, not when awaited */
+          p11.then(function () { const i = navPageInits.indexOf(p11); if (i > -1) navPageInits.splice(i, 1); },
+                  function () { const i = navPageInits.indexOf(p11); if (i > -1) navPageInits.splice(i, 1); });
           return;
         }
         navPageHooks.push([this, type, fn, opt]);
@@ -1627,6 +1660,7 @@ window.MF = window.MF || {};
     const liveMain = document.querySelector('main.mf-main');
     const newMain = doc.querySelector('main.mf-main');
 
+    await navDrain();          /* previous page's init first, while its DOM is still there */
     navTeardown(liveMain);
 
     /* replaceWith keeps <main> inside its real wrapper (.mf-layout etc), so the
@@ -1694,6 +1728,9 @@ window.MF = window.MF || {};
       console.error('[nav] page script error', e);
       if (MF.toast) { try { MF.toast('This page reported an error: ' + e.message, 'err'); } catch (x) {} }
     }
+    /* Await this page's init (see navPageInits). Skipped when a newer click has already
+       superseded this one, and capped so a page that never settles cannot hang the nav. */
+    await navDrain();
     /* The chips are always-on chrome, but wireRxChips() runs once at boot and the POS branch
        returns early without injecting them. Re-wire after each swap — cheap, idempotent, and
        it refuses to double up: if the slot already holds buttons (adopted or global) we leave
