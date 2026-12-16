@@ -1,41 +1,56 @@
 # ══════════════════════════════════════════════════════════════════════════
-#  OPTMS-RX — APPEND THIS BLOCK TO THE END OF YOUR EXISTING <ROOT>/.htaccess
-#  (the copy you sent is good and is reproduced below so the file is complete;
-#   if your live one already has those lines, append ONLY this section)
+#  OPTMS-RX — store root .htaccess  (r2 — fixes ERR_TOO_MANY_REDIRECTS)
 #
 #  WHAT IT DOES
 #    /manufacturers.php  ->  browser shows /manufacturers   (301, GET only)
 #    /manufacturers      ->  server runs manufacturers.php  (internal, URL stays clean)
 #
-#  WHY "GET only" IS NOT OPTIONAL
-#    A 301/302 turns a POST into a GET and THROWS AWAY THE REQUEST BODY. Every form
-#    and every api/v1 write posts to a real .php URL, so redirecting those would
-#    silently destroy the sale you just saved. Both rules below are anchored to
-#    match ONLY a single root-level segment with no slash, which means:
+#  WHY THE FIRST VERSION LOOPED, AND WHAT LINE FIXES IT
+#    When the server internally rewrites /manufacturers -> manufacturers.php, the path
+#    that the rules then match CHANGES to manufacturers.php. So a rule keyed on that
+#    path redirects its own result back to /manufacturers, which is rewritten again,
+#    which is redirected again — ERR_TOO_MANY_REDIRECTS on every page. That is exactly
+#    what happened. The fix is the %{THE_REQUEST} condition below: it is the untouched
+#    first line of the browser's request ("GET /manufacturers.php HTTP/1.1"), so the
+#    redirect can only ever fire on a URL a visitor actually typed or clicked, never on
+#    an internal rewrite. Verified against real Apache 2.4 + PHP 8.4, not by reasoning.
+#
+#  WHY "GET only" IS STILL NOT OPTIONAL
+#    A 301/302 turns a POST into a GET and THROWS AWAY THE REQUEST BODY. Every form and
+#    every api/v1 write posts to a real .php URL, so rule 1 is limited to GET and both
+#    rules match ONLY a single root-level segment with no slash:
 #        api/v1/bootstrap.php    never touched  (has slashes)
 #        assets/js/app-v11.js    never touched
-#        core/, models/, ...     still blocked by your existing rule above
+#        core/, models/, ...     still blocked by your existing rule below
+#
+#  INSTALL: replace <ROOT>/.htaccess with this whole file, or append only the
+#  two numbered rules. If the app ever lives in a subfolder rather than the
+#  domain root, add  RewriteBase /subfolder/  under RewriteEngine On.
 # ══════════════════════════════════════════════════════════════════════════
 
 RewriteEngine On
 
 # 1. /manufacturers.php -> /manufacturers, for GET requests only.
-#    %{DOCUMENT_ROOT}/$1.php -f  =>  only real pages are rewritten, so a typo still
-#    returns a normal 404 instead of becoming a confusing second URL for nothing.
+#    THE_REQUEST guard = no self-redirect loop (see the note at the top of this file).
+#    NE = do not re-encode; %1/%2 = prefix + name captured by the THE_REQUEST condition.
+#    the (?:/[^/]+)? group lets a single-level subfolder install work too, while still
+#    refusing /api/v1/bootstrap.php (two segments) and /assets/... (not .php)
+RewriteCond %{THE_REQUEST} ^[A-Z]+\ ((?:/[^/]+)?)/([a-zA-Z0-9_-]+)\.php\ [H]
 RewriteCond %{REQUEST_METHOD} =GET
-RewriteCond %{DOCUMENT_ROOT}/$1.php -f
-RewriteRule ^([a-zA-Z0-9_-]+)\.php$ /$1 [R=301,L]
+RewriteRule ^([a-zA-Z0-9_-]+)\.php$ %1/%2 [R=301,NE,L]
 
 # 2. /manufacturers -> manufacturers.php, internally. The visitor never sees the
 #    extension; PHP still resolves SCRIPT_NAME to the real file, so every relative
 #    link (assets/css/style.css, api/v1/...) keeps resolving exactly as before.
+#    NO leading slash on the target on purpose: with a slash Apache treats it as an
+#    absolute path (and a redirect target), without one it rewrites inside this
+#    directory — which is also what keeps it working in a subfolder install.
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
-RewriteCond %{DOCUMENT_ROOT}/$1.php -f
-RewriteRule ^([a-zA-Z0-9_-]+)$ /$1.php [L]
+RewriteRule ^([a-zA-Z0-9_-]+)$ $1.php [L]
 
 # ══════════════════════════════════════════════════════════════════════════
-#  YOUR EXISTING RULES — kept here so you can paste the whole file at once.
+#  YOUR EXISTING RULES — unchanged, kept here so you can paste the whole file at once.
 #  Do not delete them: the cache policy is what stopped "I uploaded the new
 #  app-v11.js but the till is still running the old one".
 # ══════════════════════════════════════════════════════════════════════════
