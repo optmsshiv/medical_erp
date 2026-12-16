@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot14';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot16';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1195,7 +1195,15 @@ window.MF = window.MF || {};
     /* batch 3 (2026-09): the last two shell pages that audit clean. prescriptions.php is still
        OUT — it appends #mf-print-root straight to document.body at :993-996 (after navCollect
        has snapshotted, so it survives every later swap) and jumps with location.href at :802. */
-    'settings.php', 'medicine-master.php'];
+    'settings.php', 'medicine-master.php',
+    /* batch 4 (2026-09): the six menu pages whose files the user sent. Audited by
+       tools/phpparse/allowlist.cjs against the same rules, then swapped into by
+       tools/phpparse/pages.cjs using these very files. NOTE they arrived as SAVED HTML
+       (uploads/*.html), i.e. server OUTPUT — good for structure, but a PHP conditional that
+       renders different markup in another state would not show here.
+       reports.php also serves 7 other menu links as reports.php?tab=... */
+    'purchase-return.php', 'batch-management.php', 'expiry-management.php',
+    'stock-adjustment.php', 'stock-transfer.php', 'reports.php'];
   MF.navInitTimeout = 2500;   /* ms to wait for a page's own init before calling the swap done */
   MF.navGuards = [];                     /* fn({to,from}) -> reason to veto   */
   /* A page script that never finishes loading must not freeze the rest of the page.
