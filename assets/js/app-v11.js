@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot2';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot3';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1000,7 +1000,10 @@ window.MF = window.MF || {};
   function navLinkHtml(it, page, hrefActiveHere) {
     const active = itemActive(it, page, hrefActiveHere) ? ' active' : '';
     const href = it.stub ? '#' : it.href;
-    return `<a class="mf-nav-link${active}" href="${href}" ${it.stub ? `data-stub="${MF.esc(it.label)}"` : ''}>
+    /* data-mf-page: after an intercepted swap there is no item object to consult, only
+       the DOM — so each link carries the page name it stands for. Without it the second
+       half of itemActive() (line 996) cannot be reproduced. */
+    return `<a class="mf-nav-link${active}" href="${href}" ${it.stub ? `data-stub="${MF.esc(it.label)}"` : ''}${it.page ? ` data-mf-page="${MF.esc(it.page)}"` : ''}>
       <i class="bi bi-${it.icon}"></i>${it.label}</a>`;
   }
 
@@ -1308,16 +1311,54 @@ window.MF = window.MF || {};
     }
   })();
 
-  function navMarkActive(href) {
-    /* Class only. renderSidebar() would rebuild the list and take the scroll
-       position and the open/closed state of every group with it. */
-    const clean = String(href).replace(/^\.\//, '');
+  function navMarkActive() {
+    /* Rule-for-rule the same decision a full page load makes (itemActive, line 994):
+       1. hrefMatches() — the app's OWN matcher, which compares the current URL's
+          BASENAME against the item path and then compares query parameters.
+       2. failing that, item.page === body.dataset.page — needed because
+          DEFAULT_TAB (line 980) appends tab=sales / tab=store to the current params
+          for reports.php and settings.php, so a plain href="settings.php" can never
+          match by rule 1 even though it is the right item.
+
+       The first version here compared location.pathname ('/manufacturers.php') against
+       a relative href ('manufacturers.php') with ===. Those strings are never equal, so
+       every item was toggled off and the sidebar showed no selection at all.
+       Must be called AFTER pushState — it reads window.location. */
+    const page = document.body.dataset.page || '';
+    let hit = null;
     document.querySelectorAll('.mf-nav-link').forEach(function (a) {
-      let h = a.getAttribute('href') || '';
-      h = h.replace(/^\.\//, '');
-      const same = h.split('?')[0] === clean.split('?')[0] && h === clean;
-      a.classList.toggle('active', same);
-      if (same) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      const href = a.getAttribute('href') || '';
+      let on = false;
+      if (href.indexOf('.php') > -1) {
+        try { on = hrefMatches(href); } catch (e) { on = false; }
+      }
+      if (on && !hit) hit = a;
+      a.classList.toggle('active', on);
+      a.setAttribute('aria-current', on ? 'page' : 'false');
+      a.dataset.mfHit = on ? '1' : '';
+    });
+    if (!hit && page) {
+      const same = [];
+      document.querySelectorAll('.mf-nav-link[data-mf-page]').forEach(function (a) {
+        if (a.dataset.mfPage === page) same.push(a);
+      });
+      if (same.length === 1) { hit = same[0]; hit.classList.add('active'); hit.setAttribute('aria-current', 'page'); }
+      else if (same.length > 1) { hit = same[0]; hit.classList.add('active'); }
+      /* more than one item sharing a page name (e.g. two deep links into the same file):
+         the first wins, which is what hrefActiveHere would have produced anyway */
+    }
+    if (!hit) return;   /* unknown page: leave the menu exactly as the user left it */
+    /* renderSidebar derives THREE classes from hasActive (lines 1483-1485): the leaf,
+       .open on the group, and .has-active + aria-expanded on the section button. Marking
+       only the leaf leaves the section header dim and its group collapsed, which is what
+       reads as "the side menu is not highlighting". */
+    document.querySelectorAll('.mf-nav-group').forEach(function (g) {
+      const on = g.contains(hit);
+      g.classList.toggle('open', on);
+      const btn = g.querySelector('.mf-nav-parent');
+      if (!btn) return;
+      btn.classList.toggle('has-active', on);
+      btn.setAttribute('aria-expanded', on ? 'true' : 'false');
     });
   }
 
@@ -1383,8 +1424,8 @@ window.MF = window.MF || {};
 
     if (doc.title) document.title = doc.title;
     try { document.body.dataset.page = navBase(url.href).replace(/\.php$/, ''); } catch (e) {}
-    navMarkActive(url.pathname + (url.search || ''));
     if (doPush) { try { history.pushState({ mfNav: url.href }, '', url.href); } catch (e) {} }
+    navMarkActive();   /* AFTER pushState: the matcher reads window.location */
     try { window.scrollTo(0, 0); } catch (e) {}
 
     try {
