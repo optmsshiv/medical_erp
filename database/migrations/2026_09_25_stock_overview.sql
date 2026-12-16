@@ -17,8 +17,7 @@ SET @sql = (
       SELECT 1 FROM information_schema.STATISTICS
       WHERE TABLE_SCHEMA = @db AND TABLE_NAME = 'batches' AND INDEX_NAME = 'idx_batches_medicine_qty'
     ),
-    'SELECT 1',
-    'ALTER TABLE batches ADD INDEX idx_batches_medicine_qty (medicine_id, qty)'
+    'SE    'ALTER TABLE batches ADD INDEX idx_batches_medicine_qty (medicine_id, quantity)'
   )
 );
 PREPARE stmt FROM @sql;
