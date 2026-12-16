@@ -177,9 +177,7 @@ switch ($method) {
         /* User management is an owner/admin privilege — the same trust the
            Settings ▸ Users tab assumes. The password/OTP actions handled
            above stay open to every signed-in user (they are self-service). */
-        $meU = Auth::user();
-        $roleU = strtolower(trim((string) ($meU['role'] ?? $_SESSION['role'] ?? $_SESSION['user_role'] ?? '')));
-        if (!($roleU === '' || strpos($roleU, 'owner') !== false || strpos($roleU, 'admin') !== false)) {
+        if (!MenuGate::isPrivileged()) {   // R78: a blank role is no longer an owner (core/MenuGate.php)
             Json::error('User management is restricted to Owner / Admin.', 403);
         }
         $name = trim($input['name'] ?? '');
@@ -229,9 +227,11 @@ switch ($method) {
             Json::error('User not found.', 404);
         }
         /* Non-owners may touch exactly one thing: their own profile photo. */
+        /* $meP is still needed below for the self-service id, so it stays even though the role test
+           moved into MenuGate. (Deleting it was my own regression at first pass: php -l cannot see an
+           undefined variable, only a test of the self-avatar path can.) */
         $meP = Auth::user();
-        $roleP = strtolower(trim((string) ($meP['role'] ?? $_SESSION['role'] ?? $_SESSION['user_role'] ?? '')));
-        if (!($roleP === '' || strpos($roleP, 'owner') !== false || strpos($roleP, 'admin') !== false)) {
+        if (!MenuGate::isPrivileged()) {   // R78: same rule as the create gate above
             $selfId = (int) ($meP['id'] ?? $_SESSION['user_id'] ?? 0);
             $ownOnly = ((int) $id === $selfId) && !array_diff(array_keys($input), ['id', 'avatar']);
             if (!$ownOnly) {

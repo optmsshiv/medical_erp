@@ -3,6 +3,7 @@ session_start();
 require dirname(__DIR__, 2) . '/middleware/tenant.php';
 require dirname(__DIR__, 2) . '/core/Auth.php';
 require dirname(__DIR__, 2) . '/core/Json.php';
+require_once dirname(__DIR__, 2) . '/core/MenuGate.php';   // R78: one privilege rule, shared with every page
 
 if (!Auth::check()) {
     Json::error('Not authenticated.', 401);
@@ -47,15 +48,22 @@ if ($role === '') {
 
    It is now the same DENY-LIST core/MenuGate.php has always used, so the menu
    the browser draws and the page the server blocks are decided identically.
-   Fail-open is preserved for the single-user install: an empty role, or one
-   containing 'owner'/'admin', is still fully privileged and cannot be locked out
-   by an unticked row.
+   R78 CHANGED THE FAIL-OPEN. An empty role used to be privileged unconditionally, so a legacy row
+   whose role column is '' (or an old import) was an OWNER everywhere. Both tenant schemas declare
+   `role VARCHAR(50) NOT NULL DEFAULT 'staff'`, so '' is never a normal state. It is now privileged
+   only while the tenant has saved NO permission rows -- which is precisely the single-user install
+   this used to protect, and nothing is denied there because there is no intent to deny yet. Once
+   the first row exists, '' is treated as 'staff'.
+   app.js:686 tests /owner|admin/i against the `role` string below as well as reading this flag, so
+   the OLD OUTPUT WAS ITSELF THE ESCALATION: a blank role was reported to the browser as 'admin'.
+   Both values now come from core/MenuGate.php, never from a local copy of the test.
 */
-$privileged = ($role === '' || strpos($role, 'owner') !== false || strpos($role, 'admin') !== false);
+$signed = MenuGate::signedIn();
+$privileged = $signed['privileged'];
 
 Json::ok(['data' => [
     'id' => $id,
     'name' => $name,
-    'role' => $role !== '' ? $role : 'admin',
+    'role' => $signed['effective'],   // never 'admin' for a blank role (see the block above)
     'privileged' => $privileged,
 ]]);

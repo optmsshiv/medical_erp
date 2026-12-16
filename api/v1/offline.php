@@ -3,6 +3,7 @@ session_start();
 require dirname(__DIR__, 2) . '/middleware/tenant.php';
 require dirname(__DIR__, 2) . '/core/Auth.php';
 require dirname(__DIR__, 2) . '/core/Json.php';
+require_once dirname(__DIR__, 2) . '/core/MenuGate.php';   // R78: isPrivileged(), the one rule
 if (!is_file(dirname(__DIR__, 2) . '/core/OfflineEngine.php')) {
     Json::error('Deploy core/OfflineEngine.php alongside this file.', 500);
 }
@@ -35,7 +36,7 @@ oeTables($pdo);
 $method = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $me = function_exists('Auth::user') ? (array) (Auth::user() ?: []) : [];
 $role = strtolower((string) ($me['role'] ?? ''));
-$isPriv = ($role === '' || $me['privileged'] === true || preg_match('/owner|admin/', $role));
+$isPriv = MenuGate::isPrivileged();   // was: '' counted as privileged, same hole as whoami/users
 
 function oePolicy(PDO $pdo): array
 {
@@ -127,7 +128,7 @@ if ($method === 'POST') {
                                  VALUES (?, ?, ?, ?, ?, NOW())
                                  ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), role = VALUES(role),
                                      salt = VALUES(salt), pin_hash = VALUES(pin_hash), revoked_at = NULL');
-            $st->execute([$deviceId, (int) ($me['id'] ?? 0), $role !== '' ? substr($role, 0, 24) : 'owner', $salt, $hash]);
+            $st->execute([$deviceId, (int) ($me['id'] ?? $me['user_id'] ?? 0), $role !== '' ? substr($role, 0, 24) : 'owner', $salt, $hash]);
             oeAudit('OFFLINE_PAIR', 'Device paired: ' . $label . ' (' . $deviceId . ')');
             Json::ok(['data' => ['paired' => true, 'deviceId' => $deviceId]]);
         }

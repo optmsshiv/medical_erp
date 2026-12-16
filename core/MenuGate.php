@@ -264,11 +264,32 @@ final class MenuGate
         if (class_exists('Auth')) { try { $user = Auth::user(); } catch (Throwable $e) { $user = null; } }
         if (!is_array($user)) { $user = isset($_SESSION['user']) && is_array($_SESSION['user']) ? $_SESSION['user'] : []; }
         $role = strtolower(trim((string) (($user['role'] ?? $_SESSION['role'] ?? $_SESSION['user_role'] ?? ''))));
+        /* THE BLANK-ROLE HOLE (R78). An empty role column used to mean PRIVILEGED: a row written
+           before the role column existed, or by an old import, got owner powers everywhere -- app.js
+           skipped the matrix, Settings > Users / Roles & Permissions opened, and api/v1/users.php let
+           that account create other accounts. Both tenant schemas declare `role VARCHAR(50) NOT NULL
+           DEFAULT 'staff'` (verified in uploads/edrppymy_sumati.sql and uploads/edrppymy_test.sql), so
+           an empty value is not a normal state -- it is only ever a legacy accident.
+           It is now privileged ONLY while the tenant has no permission rows at all, which is the
+           single-user install the old fail-open was protecting: with nothing configured the owner has
+           expressed no intent to deny. Once the first row is saved, a blank role resolves to
+           'staff' -- the schema's own default -- and stops being an owner. */
         return $cached = [
-            'role'       => $role,
-            'privileged' => ($role === '' || strpos($role, 'owner') !== false || strpos($role, 'admin') !== false),
+            'role'      => $role,
+            'effective' => ($role === '' ? 'staff' : $role),
+            'privileged' => ($role === '' ? !self::matrixConfigured()
+                                          : (strpos($role, 'owner') !== false || strpos($role, 'admin') !== false)),
         ];
     }
+
+    /** One rule for "is this an owner". Every endpoint asks this instead of re-typing the test. */
+    public static function isPrivileged(): bool { return self::signedIn()['privileged']; }
+
+    /** The role used for permission lookups; a blank/legacy value resolves to the schema default. */
+    public static function effectiveRole(): string { return self::signedIn()['effective']; }
+
+    /** True once this tenant has saved at least one permission row. */
+    public static function matrixConfigured(): bool { return (bool) self::matrixRows(); }
 
     /** Kill-switch, then privilege, then the tenant matrix. Mirrors enforce()'s decision. */
     public static function allowed(string $label): bool
@@ -278,7 +299,7 @@ final class MenuGate
         $fk = self::featKey($label);
         if (array_key_exists($fk, $features) && !$features[$fk]) { return false; }   // platform off
         if ($signed['privileged']) { return true; }
-        return self::roleAllows($signed['role'], $label);
+        return self::roleAllows($signed['effective'], $label);   // R78: a blank role is judged as 'staff'
     }
 
     /** For endpoints: 403 as JSON, never the HTML deny page. Allowed by ANY listed label. */
@@ -323,35 +344,43 @@ final class MenuGate
         return $f;
     }
 
+    /* The tenant's permission rows, loaded once per request. Extracted from roleAllows() (R78)
+       because isPrivileged() now has to ask the same question -- "has this tenant configured
+       anything yet?" -- and an endpoint must never answer that with a second, drifting copy. */
+    private static function matrixRows(): array
+    {
+        static $rows = null;
+        if ($rows !== null) { return $rows; }
+        $rows = [];
+        try {
+            if (class_exists('Tenant') && method_exists('Tenant', 'db')) {
+                $pdo = Tenant::db();
+                /* role_id only exists after the role-identity migration; asking for it on an
+                   un-migrated tenant would throw and, caught below, fall through to the
+                   menu_permissions name — i.e. silently read the WRONG table. Detect it. */
+                $cols = 'role, module, allowed';
+                try {
+                    $has = $pdo->query("SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'role_permissions'
+                          AND COLUMN_NAME = 'role_id'");
+                    $h = is_object($has) ? $has->fetch(PDO::FETCH_ASSOC) : null;
+                    if (is_array($h) && (int) ($h['n'] ?? ($h[0] ?? 0)) > 0) { $cols .= ', role_id'; }
+                } catch (Throwable $e) { /* original shape */ }
+                foreach (['role_permissions', 'menu_permissions'] as $tbl) {
+                    try {
+                        $rows = $pdo->query("SELECT {$cols} FROM {$tbl}")->fetchAll(PDO::FETCH_ASSOC);
+                        break;                                            // first existing table wins (even if empty)
+                    } catch (Throwable $e) { /* try the fallback name */ }
+                }
+            }
+        } catch (Throwable $e) { $rows = []; }
+        return $rows;
+    }
+
     /** Explicit unticked row in the tenant matrix → false. Missing row/table → true. */
     private static function roleAllows(string $role, string $label): bool
     {
-        static $rows = null;
-        if ($rows === null) {
-            $rows = [];
-            try {
-                if (class_exists('Tenant') && method_exists('Tenant', 'db')) {
-                    $pdo = Tenant::db();
-                    /* role_id only exists after the role-identity migration; asking for it on an
-                       un-migrated tenant would throw and, caught below, fall through to the
-                       menu_permissions name — i.e. silently read the WRONG table. Detect it. */
-                    $cols = 'role, module, allowed';
-                    try {
-                        $has = $pdo->query("SELECT COUNT(*) AS n FROM information_schema.COLUMNS
-                            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'role_permissions'
-                              AND COLUMN_NAME = 'role_id'");
-                        $h = is_object($has) ? $has->fetch(PDO::FETCH_ASSOC) : null;
-                        if (is_array($h) && (int) ($h['n'] ?? ($h[0] ?? 0)) > 0) { $cols .= ', role_id'; }
-                    } catch (Throwable $e) { /* original shape */ }
-                    foreach (['role_permissions', 'menu_permissions'] as $tbl) {
-                        try {
-                            $rows = $pdo->query("SELECT {$cols} FROM {$tbl}")->fetchAll(PDO::FETCH_ASSOC);
-                            break;                                            // first existing table wins (even if empty)
-                        } catch (Throwable $e) { /* try the fallback name */ }
-                    }
-                }
-            } catch (Throwable $e) { $rows = []; }
-        }
+        $rows = self::matrixRows();
         /* A — DENY BY DEFAULT, but only once this tenant has actually configured the matrix.
            Both tenant databases hold ZERO rows in role_permissions today, so an unguarded flip
            would have emptied every clerk's sidebar the moment this file uploaded. With no matrix

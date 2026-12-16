@@ -45,14 +45,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
        unreadable session can never blank out the menu (fail-open, matching
        core/MenuGate.php). The unfiltered GET stays as-is: Settings > Role
        permissions renders the matrix for ALL roles. */
-    $who = null;
-    foreach (['user', 'auth_user'] as $k) {
-        if (is_array($_SESSION[$k] ?? null)) { $who = $_SESSION[$k]; break; }
-    }
-    $mine = strtolower(trim((string) (
-        (is_array($who) ? ($who['role'] ?? '') : '')
-        ?: ($_SESSION['role'] ?? $_SESSION['user_role'] ?? '')
-    )));
+    /* One rule (R78): the role used to filter this read is the SAME value MenuGate uses to decide
+       permissions, not a fourth private copy of "read the session, trim it, lowercase it". The old
+       code skipped filtering entirely when the session role was empty -- so a legacy blank-role
+       account, which used to be an owner anyway, was handed EVERY role's configuration. It is now
+       treated as 'staff' and gets staff's rows only. */
+    $mine = MenuGate::effectiveRole();
     if ($mine !== '' && isset($_GET['mine'])) {
         /* The stored value may be the label (before this change) or the slug (after). Match both,
            or a migrated tenant would silently see "no permissions" and the till would go blank. */
