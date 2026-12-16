@@ -9,7 +9,7 @@
 -- payments, expenses — add these as those modules get built.
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS users (,
+CREATE TABLE IF NOT EXISTS users (
     id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name          VARCHAR(150) NOT NULL,
     email         VARCHAR(150) NOT NULL UNIQUE,
@@ -32,12 +32,41 @@ CREATE TABLE IF NOT EXISTS settings (
 -- Role permission matrix. NOTE: this is configuration storage only —
 -- no page or API endpoint currently checks these values before allowing
 -- an action. Wiring up real enforcement is a separate, larger task.
+-- ---------------------------------------------------------------------------
+-- ROLE IDENTITY (R72/R78), now built in rather than migrated in.
+-- A brand-new client used to be born with role_permissions keyed on the DISPLAY LABEL and no
+-- `roles` table, so every fresh tenant needed role-identity.sql run against it by hand — and until
+-- that happened, a renamed role label silently re-granted everything, because a label that matches
+-- no row falls through to "allow". roles.slug is the key; label is presentation only.
+-- No COLLATE is declared anywhere in this file: every object inherits the database default, so
+-- roles.slug and role_permissions.role cannot be in different collations (that mismatch was #1267,
+-- which my revision-1 migration caused by hardcoding utf8mb4_unicode_ci).
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS roles (
+    id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    slug       VARCHAR(50)  NOT NULL,
+    label      VARCHAR(100) NOT NULL,
+    system     TINYINT(1)   NOT NULL DEFAULT 0,
+    created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_roles_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO roles (slug, label, system) VALUES
+    ('owner_admin', 'Owner / Admin', 1),
+    ('pharmacist', 'Pharmacist', 0),
+    ('billing_clerk', 'Billing Clerk', 0),
+    ('purchase_manager', 'Purchase Manager', 0),
+    ('staff', 'Staff', 0)
+ON DUPLICATE KEY UPDATE label = VALUES(label);
+
 CREATE TABLE IF NOT EXISTS role_permissions (
     id      INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    role    VARCHAR(50) NOT NULL,
-    module  VARCHAR(50) NOT NULL,
+    role    VARCHAR(50) NOT NULL,                    -- roles.slug, not the label
+    module  VARCHAR(50) NOT NULL,                    -- a label core/MenuGate.php actually enforces
     allowed TINYINT(1) NOT NULL DEFAULT 0,
-    UNIQUE KEY uniq_role_module (role, module)
+    role_id INT UNSIGNED NULL,                       -- denormalised from roles.slug, backfilled below
+    UNIQUE KEY uniq_role_module (role, module),
+    KEY idx_rp_role_id (role_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS audit_logs (
@@ -55,7 +84,7 @@ CREATE TABLE IF NOT EXISTS categories (
     UNIQUE KEY uniq_category_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS manufacturers (,
+CREATE TABLE IF NOT EXISTS manufacturers (
     id    INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name  VARCHAR(150) NOT NULL,
     `contact_person` varchar(120) DEFAULT NULL,
@@ -67,7 +96,7 @@ CREATE TABLE IF NOT EXISTS manufacturers (,
     UNIQUE KEY uniq_manufacturer_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS medicines (,
+CREATE TABLE IF NOT EXISTS medicines (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name            VARCHAR(200) NOT NULL,
     generic_name    VARCHAR(200) NULL,
@@ -113,7 +142,7 @@ CREATE TABLE IF NOT EXISTS medicines (,
     FOREIGN KEY (manufacturer_id) REFERENCES manufacturers(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS batches (,
+CREATE TABLE IF NOT EXISTS batches (
     id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     medicine_id    INT UNSIGNED NOT NULL,
     batch_no       VARCHAR(50) NOT NULL,
@@ -131,7 +160,7 @@ CREATE TABLE IF NOT EXISTS batches (,
 -- Add: doctors, prescriptions, sales_returns, payments, expenses,
 -- audit_log, etc. as those modules get built.
 
-CREATE TABLE IF NOT EXISTS customers (,
+CREATE TABLE IF NOT EXISTS customers (
     id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name       VARCHAR(150) NOT NULL,
     type       ENUM('retail','wholesale') NOT NULL DEFAULT 'retail',
@@ -147,7 +176,7 @@ CREATE TABLE IF NOT EXISTS customers (,
     `whatsapp` varchar(20) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS sales (,
+CREATE TABLE IF NOT EXISTS sales (
     id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     customer_id   INT UNSIGNED NOT NULL,
     channel       ENUM('retail','wholesale') NOT NULL DEFAULT 'retail',
@@ -174,7 +203,7 @@ CREATE TABLE IF NOT EXISTS sales (,
     FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS sale_items (,
+CREATE TABLE IF NOT EXISTS sale_items (
     id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     sale_id      INT UNSIGNED NOT NULL,
     medicine_id  INT UNSIGNED NOT NULL,
@@ -193,9 +222,9 @@ CREATE TABLE IF NOT EXISTS sale_items (,
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Every client needs at least one customer to bill against from day one.
-INSERT INTO customers (name, type) VALUES ('Walk-in Customer', 'retail');
+INSERT IGNORE INTO customers (name, type) VALUES ('Walk-in Customer', 'retail');
 
-CREATE TABLE IF NOT EXISTS payments (,
+CREATE TABLE IF NOT EXISTS payments (
     id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     party_type   ENUM('customer','supplier') NOT NULL,
     party_id     INT UNSIGNED NOT NULL,
@@ -209,7 +238,7 @@ CREATE TABLE IF NOT EXISTS payments (,
     INDEX idx_party (party_type, party_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS stock_adjustments (,
+CREATE TABLE IF NOT EXISTS stock_adjustments (
     id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     medicine_id      INT UNSIGNED NOT NULL,
     batch_id         INT UNSIGNED NOT NULL,
@@ -273,7 +302,7 @@ CREATE TABLE IF NOT EXISTS purchase_items (
     FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS sales_returns (,
+CREATE TABLE IF NOT EXISTS sales_returns (
     id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     sale_id       INT UNSIGNED NOT NULL,
     return_no     VARCHAR(30)  NOT NULL,
@@ -333,37 +362,272 @@ CREATE TABLE IF NOT EXISTS purchase_return_items (
 -- aren't empty on day one. Every client can edit/expand this list
 -- later — these are just a sensible common Indian-pharmacy default.
 -- ------------------------------------------------------------
-INSERT INTO manufacturers (name) VALUES
+INSERT IGNORE INTO manufacturers (name) VALUES
     ('Sun Pharma'), ('Cipla'), ('Dr. Reddy''s'), ('Mankind'), ('Abbott'),
     ('Alkem'), ('Lupin'), ('Zydus'), ('Glenmark'), ('Torrent'), ('USV'),
     ('GSK Pharma'), ('Alembic'), ('Micro Labs'), ('Pfizer'), ('Bayer'),
     ('Sanofi'), ('FDC Ltd'), ('J&J');
 
-INSERT INTO categories (name) VALUES
+INSERT IGNORE INTO categories (name) VALUES
     ('Analgesic & Antipyretic'), ('Antibiotic'), ('Antacid & PPI'),
     ('Cardiovascular'), ('Antidiabetic'), ('Antihistamine'), ('Respiratory'),
     ('Nutraceutical'), ('Rehydration (ORS)'), ('Antiemetic'),
     ('Hormones & Insulin'), ('Topical & Dermatology');
 
--- Default role permission matrix (display/config only — see note above).
-INSERT INTO role_permissions (role, module, allowed) VALUES
-    ('Owner / Admin','Retail POS',1),('Owner / Admin','Wholesale Billing',1),('Owner / Admin','Purchase',1),
-    ('Owner / Admin','Inventory',1),('Owner / Admin','Expiry',1),('Owner / Admin','Reports',1),
-    ('Owner / Admin','Payments',1),('Owner / Admin','Administration',1),
-    ('Pharmacist','Retail POS',1),('Pharmacist','Wholesale Billing',1),('Pharmacist','Purchase',0),
-    ('Pharmacist','Inventory',1),('Pharmacist','Expiry',1),('Pharmacist','Reports',1),
-    ('Pharmacist','Payments',1),('Pharmacist','Administration',0),
-    ('Billing Clerk','Retail POS',1),('Billing Clerk','Wholesale Billing',1),('Billing Clerk','Purchase',0),
-    ('Billing Clerk','Inventory',0),('Billing Clerk','Expiry',0),('Billing Clerk','Reports',0),
-    ('Billing Clerk','Payments',1),('Billing Clerk','Administration',0),
-    ('Purchase Manager','Retail POS',0),('Purchase Manager','Wholesale Billing',0),('Purchase Manager','Purchase',1),
-    ('Purchase Manager','Inventory',1),('Purchase Manager','Expiry',1),('Purchase Manager','Reports',1),
-    ('Purchase Manager','Payments',0),('Purchase Manager','Administration',0);
+-- Default role permission matrix for a NEW client. Generated from the app's own two lists —
+-- settings.php MATRIX_MENUS (the checkboxes the owner sees) and core/MenuGate.php's enforced labels
+-- (the ones that actually gate a page) — so a fresh tenant cannot be born with a checkbox that
+-- enforces nothing. 220 rows: 5 roles x 44 modules. Modules are MenuGate labels, roles are slugs.
+/* INSERT IGNORE, not a bare INSERT: this template is applied once per new client, but it is also
+   the file people re-run after editing. With UNIQUE KEY (role, module) a plain INSERT would abort the
+   load on the second run, and a partial load is what produced the broken databases in the first
+   place. Seeded rows are defaults, so leaving an owner's edited row untouched is the correct merge. */
+INSERT IGNORE INTO role_permissions (role, module, allowed) VALUES
+
+-- owner_admin (Owner / Admin)
+    ('owner_admin', 'Dashboard', 1),
+    ('owner_admin', 'Retail POS', 1),
+    ('owner_admin', 'Wholesale Billing', 1),
+    ('owner_admin', 'Sales Invoices', 1),
+    ('owner_admin', 'Sales Returns', 1),
+    ('owner_admin', 'Customers', 1),
+    ('owner_admin', 'Customer Dues', 1),
+    ('owner_admin', 'New Purchase', 1),
+    ('owner_admin', 'Purchase Invoices', 1),
+    ('owner_admin', 'Purchase Returns', 1),
+    ('owner_admin', 'Suppliers', 1),
+    ('owner_admin', 'Supplier Dues', 1),
+    ('owner_admin', 'Products / Medicines', 1),
+    ('owner_admin', 'Stock Overview', 1),
+    ('owner_admin', 'Medicine Ledger', 1),
+    ('owner_admin', 'Batch Management', 1),
+    ('owner_admin', 'Expiry Management', 1),
+    ('owner_admin', 'Low Stock', 1),
+    ('owner_admin', 'Stock Adjustment', 1),
+    ('owner_admin', 'Stock Transfer', 1),
+    ('owner_admin', 'Prescriptions', 1),
+    ('owner_admin', 'Doctors', 1),
+    ('owner_admin', 'Manufacturers', 1),
+    ('owner_admin', 'Medicine Categories', 1),
+    ('owner_admin', 'Schedule / Class', 1),
+    ('owner_admin', 'Compliance Register', 1),
+    ('owner_admin', 'Payments', 1),
+    ('owner_admin', 'Expenses', 1),
+    ('owner_admin', 'Cash Book', 1),
+    ('owner_admin', 'GST', 1),
+    ('owner_admin', 'Sales Reports', 1),
+    ('owner_admin', 'Purchase Reports', 1),
+    ('owner_admin', 'Stock Reports', 1),
+    ('owner_admin', 'Expiry Reports', 1),
+    ('owner_admin', 'Profit Reports', 1),
+    ('owner_admin', 'GST Reports', 1),
+    ('owner_admin', 'Due Reports', 1),
+    ('owner_admin', 'Users', 1),
+    ('owner_admin', 'Roles & Permissions', 1),
+    ('owner_admin', 'Store Settings', 1),
+    ('owner_admin', 'Invoice Settings', 1),
+    ('owner_admin', 'Tax Settings', 1),
+    ('owner_admin', 'Audit Logs', 1),
+    ('owner_admin', 'My Subscription', 1),
+
+-- pharmacist (Pharmacist)
+    ('pharmacist', 'Dashboard', 1),
+    ('pharmacist', 'Retail POS', 1),
+    ('pharmacist', 'Wholesale Billing', 1),
+    ('pharmacist', 'Sales Invoices', 1),
+    ('pharmacist', 'Sales Returns', 1),
+    ('pharmacist', 'Customers', 1),
+    ('pharmacist', 'Customer Dues', 1),
+    ('pharmacist', 'New Purchase', 0),
+    ('pharmacist', 'Purchase Invoices', 0),
+    ('pharmacist', 'Purchase Returns', 0),
+    ('pharmacist', 'Suppliers', 0),
+    ('pharmacist', 'Supplier Dues', 0),
+    ('pharmacist', 'Products / Medicines', 1),
+    ('pharmacist', 'Stock Overview', 1),
+    ('pharmacist', 'Medicine Ledger', 1),
+    ('pharmacist', 'Batch Management', 1),
+    ('pharmacist', 'Expiry Management', 1),
+    ('pharmacist', 'Low Stock', 1),
+    ('pharmacist', 'Stock Adjustment', 1),
+    ('pharmacist', 'Stock Transfer', 1),
+    ('pharmacist', 'Prescriptions', 1),
+    ('pharmacist', 'Doctors', 1),
+    ('pharmacist', 'Manufacturers', 1),
+    ('pharmacist', 'Medicine Categories', 1),
+    ('pharmacist', 'Schedule / Class', 1),
+    ('pharmacist', 'Compliance Register', 1),
+    ('pharmacist', 'Payments', 1),
+    ('pharmacist', 'Expenses', 1),
+    ('pharmacist', 'Cash Book', 1),
+    ('pharmacist', 'GST', 1),
+    ('pharmacist', 'Sales Reports', 1),
+    ('pharmacist', 'Purchase Reports', 1),
+    ('pharmacist', 'Stock Reports', 1),
+    ('pharmacist', 'Expiry Reports', 1),
+    ('pharmacist', 'Profit Reports', 1),
+    ('pharmacist', 'GST Reports', 1),
+    ('pharmacist', 'Due Reports', 1),
+    ('pharmacist', 'Users', 0),
+    ('pharmacist', 'Roles & Permissions', 0),
+    ('pharmacist', 'Store Settings', 0),
+    ('pharmacist', 'Invoice Settings', 0),
+    ('pharmacist', 'Tax Settings', 0),
+    ('pharmacist', 'Audit Logs', 0),
+    ('pharmacist', 'My Subscription', 0),
+
+-- billing_clerk (Billing Clerk)
+    ('billing_clerk', 'Dashboard', 1),
+    ('billing_clerk', 'Retail POS', 1),
+    ('billing_clerk', 'Wholesale Billing', 1),
+    ('billing_clerk', 'Sales Invoices', 1),
+    ('billing_clerk', 'Sales Returns', 1),
+    ('billing_clerk', 'Customers', 1),
+    ('billing_clerk', 'Customer Dues', 1),
+    ('billing_clerk', 'New Purchase', 0),
+    ('billing_clerk', 'Purchase Invoices', 0),
+    ('billing_clerk', 'Purchase Returns', 0),
+    ('billing_clerk', 'Suppliers', 0),
+    ('billing_clerk', 'Supplier Dues', 0),
+    ('billing_clerk', 'Products / Medicines', 0),
+    ('billing_clerk', 'Stock Overview', 0),
+    ('billing_clerk', 'Medicine Ledger', 0),
+    ('billing_clerk', 'Batch Management', 0),
+    ('billing_clerk', 'Expiry Management', 0),
+    ('billing_clerk', 'Low Stock', 0),
+    ('billing_clerk', 'Stock Adjustment', 0),
+    ('billing_clerk', 'Stock Transfer', 0),
+    ('billing_clerk', 'Prescriptions', 1),
+    ('billing_clerk', 'Doctors', 1),
+    ('billing_clerk', 'Manufacturers', 1),
+    ('billing_clerk', 'Medicine Categories', 1),
+    ('billing_clerk', 'Schedule / Class', 1),
+    ('billing_clerk', 'Compliance Register', 1),
+    ('billing_clerk', 'Payments', 1),
+    ('billing_clerk', 'Expenses', 1),
+    ('billing_clerk', 'Cash Book', 1),
+    ('billing_clerk', 'GST', 1),
+    ('billing_clerk', 'Sales Reports', 1),
+    ('billing_clerk', 'Purchase Reports', 1),
+    ('billing_clerk', 'Stock Reports', 1),
+    ('billing_clerk', 'Expiry Reports', 1),
+    ('billing_clerk', 'Profit Reports', 1),
+    ('billing_clerk', 'GST Reports', 1),
+    ('billing_clerk', 'Due Reports', 1),
+    ('billing_clerk', 'Users', 0),
+    ('billing_clerk', 'Roles & Permissions', 0),
+    ('billing_clerk', 'Store Settings', 0),
+    ('billing_clerk', 'Invoice Settings', 0),
+    ('billing_clerk', 'Tax Settings', 0),
+    ('billing_clerk', 'Audit Logs', 0),
+    ('billing_clerk', 'My Subscription', 0),
+
+-- purchase_manager (Purchase Manager)
+    ('purchase_manager', 'Dashboard', 1),
+    ('purchase_manager', 'Retail POS', 0),
+    ('purchase_manager', 'Wholesale Billing', 0),
+    ('purchase_manager', 'Sales Invoices', 0),
+    ('purchase_manager', 'Sales Returns', 0),
+    ('purchase_manager', 'Customers', 0),
+    ('purchase_manager', 'Customer Dues', 0),
+    ('purchase_manager', 'New Purchase', 1),
+    ('purchase_manager', 'Purchase Invoices', 1),
+    ('purchase_manager', 'Purchase Returns', 1),
+    ('purchase_manager', 'Suppliers', 1),
+    ('purchase_manager', 'Supplier Dues', 1),
+    ('purchase_manager', 'Products / Medicines', 1),
+    ('purchase_manager', 'Stock Overview', 1),
+    ('purchase_manager', 'Medicine Ledger', 1),
+    ('purchase_manager', 'Batch Management', 1),
+    ('purchase_manager', 'Expiry Management', 1),
+    ('purchase_manager', 'Low Stock', 1),
+    ('purchase_manager', 'Stock Adjustment', 1),
+    ('purchase_manager', 'Stock Transfer', 1),
+    ('purchase_manager', 'Prescriptions', 0),
+    ('purchase_manager', 'Doctors', 0),
+    ('purchase_manager', 'Manufacturers', 0),
+    ('purchase_manager', 'Medicine Categories', 0),
+    ('purchase_manager', 'Schedule / Class', 0),
+    ('purchase_manager', 'Compliance Register', 0),
+    ('purchase_manager', 'Payments', 0),
+    ('purchase_manager', 'Expenses', 0),
+    ('purchase_manager', 'Cash Book', 0),
+    ('purchase_manager', 'GST', 0),
+    ('purchase_manager', 'Sales Reports', 1),
+    ('purchase_manager', 'Purchase Reports', 1),
+    ('purchase_manager', 'Stock Reports', 1),
+    ('purchase_manager', 'Expiry Reports', 1),
+    ('purchase_manager', 'Profit Reports', 1),
+    ('purchase_manager', 'GST Reports', 1),
+    ('purchase_manager', 'Due Reports', 1),
+    ('purchase_manager', 'Users', 0),
+    ('purchase_manager', 'Roles & Permissions', 0),
+    ('purchase_manager', 'Store Settings', 0),
+    ('purchase_manager', 'Invoice Settings', 0),
+    ('purchase_manager', 'Tax Settings', 0),
+    ('purchase_manager', 'Audit Logs', 0),
+    ('purchase_manager', 'My Subscription', 0),
+
+-- staff (Staff)
+    ('staff', 'Dashboard', 1),
+    ('staff', 'Retail POS', 1),
+    ('staff', 'Wholesale Billing', 0),
+    ('staff', 'Sales Invoices', 0),
+    ('staff', 'Sales Returns', 0),
+    ('staff', 'Customers', 0),
+    ('staff', 'Customer Dues', 0),
+    ('staff', 'New Purchase', 0),
+    ('staff', 'Purchase Invoices', 0),
+    ('staff', 'Purchase Returns', 0),
+    ('staff', 'Suppliers', 0),
+    ('staff', 'Supplier Dues', 0),
+    ('staff', 'Products / Medicines', 0),
+    ('staff', 'Stock Overview', 0),
+    ('staff', 'Medicine Ledger', 0),
+    ('staff', 'Batch Management', 0),
+    ('staff', 'Expiry Management', 0),
+    ('staff', 'Low Stock', 0),
+    ('staff', 'Stock Adjustment', 0),
+    ('staff', 'Stock Transfer', 0),
+    ('staff', 'Prescriptions', 0),
+    ('staff', 'Doctors', 0),
+    ('staff', 'Manufacturers', 0),
+    ('staff', 'Medicine Categories', 0),
+    ('staff', 'Schedule / Class', 0),
+    ('staff', 'Compliance Register', 0),
+    ('staff', 'Payments', 0),
+    ('staff', 'Expenses', 0),
+    ('staff', 'Cash Book', 0),
+    ('staff', 'GST', 0),
+    ('staff', 'Sales Reports', 0),
+    ('staff', 'Purchase Reports', 0),
+    ('staff', 'Stock Reports', 0),
+    ('staff', 'Expiry Reports', 0),
+    ('staff', 'Profit Reports', 0),
+    ('staff', 'GST Reports', 0),
+    ('staff', 'Due Reports', 0),
+    ('staff', 'Users', 0),
+    ('staff', 'Roles & Permissions', 0),
+    ('staff', 'Store Settings', 0),
+    ('staff', 'Invoice Settings', 0),
+    ('staff', 'Tax Settings', 0),
+    ('staff', 'Audit Logs', 0),
+    ('staff', 'My Subscription', 0);
+
+-- Fill the denormalised key. Written as a JOIN rather than hard-coded ids because roles.id depends
+-- on insertion order.
+UPDATE role_permissions rp JOIN roles r ON r.slug = rp.role SET rp.role_id = r.id WHERE rp.role_id IS NULL;
+
+-- Belt and braces for a tenant whose role_permissions predates this file (provisioning ran an older
+-- schema): convert any label-spelled rows and fill role_id. Harmless when there are none.
+UPDATE role_permissions rp JOIN roles r ON LOWER(rp.role) = LOWER(r.label) SET rp.role = r.slug
+    WHERE LOWER(rp.role) <> LOWER(r.slug);
+UPDATE role_permissions rp JOIN roles r ON r.slug = rp.role SET rp.role_id = r.id WHERE rp.role_id IS NULL;
 
 -- ------------------------------------------------------------
 -- Doctors & Prescriptions
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS doctors (,
+CREATE TABLE IF NOT EXISTS doctors (
     id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name       VARCHAR(150) NOT NULL,
     specialty  VARCHAR(100) NULL,
@@ -376,8 +640,19 @@ CREATE TABLE IF NOT EXISTS doctors (,
     `status` varchar(16) NOT NULL DEFAULT 'Active'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-ALTER TABLE sales ADD COLUMN doctor_id INT UNSIGNED NULL AFTER customer_id,
-    ADD FOREIGN KEY (doctor_id) REFERENCES doctors(id) ON DELETE SET NULL;
+/* doctor_id is declared inside CREATE TABLE sales above — this template was regenerated from a live
+   tenant that had already run the statement, and leaving the ADD COLUMN here made MySQL abort the
+   whole load with 1060 Duplicate column name 'doctor_id', so every table and view after this point
+   was never created. Only the constraint is added now. Found by actually loading the file into a
+   server, which none of my earlier text-only checks could do. */
+/* Guarded so re-running this template is safe (MySQL has no ADD CONSTRAINT IF NOT EXISTS; errno 121
+   was what a second run hit). Same PREPARE pattern role-identity.sql uses. */
+SET @hasfk = (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sales' AND CONSTRAINT_NAME = 'fk_sales_doctor');
+SET @sql = IF(@hasfk = 0,
+    'ALTER TABLE sales ADD CONSTRAINT fk_sales_doctor FOREIGN KEY (doctor_id) REFERENCES doctors(id) ON DELETE SET NULL',
+    'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
 
 -- ------------------------------------------------------------
 -- Expenses
@@ -387,7 +662,7 @@ CREATE TABLE IF NOT EXISTS expense_categories (
     name VARCHAR(100) NOT NULL UNIQUE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS expenses (,
+CREATE TABLE IF NOT EXISTS expenses (
     id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     category_id   INT UNSIGNED NOT NULL,
     amount        DECIMAL(12,2) NOT NULL,
@@ -399,7 +674,7 @@ CREATE TABLE IF NOT EXISTS expenses (,
     FOREIGN KEY (category_id) REFERENCES expense_categories(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-INSERT INTO expense_categories (name) VALUES
+INSERT IGNORE INTO expense_categories (name) VALUES
     ('Rent'), ('Electricity'), ('Staff Salaries'), ('Transport & Delivery'),
     ('Equipment & Maintenance'), ('Marketing'), ('Licenses & Compliance'), ('Miscellaneous');
 
