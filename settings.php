@@ -207,7 +207,6 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                   <span class="badge badge-soft-success" id="stRolesCount"></span>
                 </div>
               </div>
-              <div class="alert alert-light border small m-3 mb-0"><i class="bi bi-info-circle me-1"></i>Saving applies the matrix to each role's <b>sidebar on their next page load</b> — unticked menus disappear. <b>Owner / Admin</b> always retains full access. Use the <b>section dropdown</b> to view one menu group at a time — <b>Save always applies the complete matrix</b>, hidden rows included. Enforcement now spans both layers: the browser hides the menu, and every gated page re-checks the matrix <b>on the server</b> — typed URLs and scripted fetches included (<code>core/MenuGate.php</code>).</div>
               <div class="table-scroll" style="max-height:none">
                 <table class="table table-mf">
                   <thead id="stRolesHead"></thead>
@@ -858,7 +857,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         { group: 'Pharmacy',       items: ['Prescriptions', 'Doctors', 'Manufacturers', 'Medicine Categories', 'Schedule / Class', 'Compliance Register'] },
         { group: 'Accounts',       items: ['Payments', 'Expenses', 'Cash Book', 'GST'] },
         { group: 'Reports',        items: ['Sales Reports', 'Purchase Reports', 'Stock Reports', 'Expiry Reports', 'Profit Reports', 'GST Reports', 'Due Reports'] },
-        { group: 'Administration', items: ['Users', 'Roles & Permissions', 'Store Settings', 'Invoice Settings', 'Tax Settings', 'Audit Logs', 'My Subscription'] },
+        { group: 'Administration', items: ['Users', 'Roles & Permissions', 'WhatsApp', 'Offline Billing', 'Store Settings', 'Invoice Settings', 'Tax Settings', 'Audit Logs', 'My Subscription'] },
       ];
       async function loadRoles() {
         try { const res = await MF.Api.get('role-permissions.php'); rolePerms = res.data ?? res ?? []; }
