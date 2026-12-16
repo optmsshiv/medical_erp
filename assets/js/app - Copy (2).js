@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot10';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot12';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1128,9 +1128,13 @@ window.MF = window.MF || {};
   MF.intercept = ['manufacturers.php', 'stock-overview.php', 'supplier-dues.php',
     'purchase-invoices.php', 'medicine-ledger.php', 'categories.php', 'doctors.php',
     'expenses.php', 'suppliers.php', 'customers.php', 'sales-invoices.php', 'customer-dues.php',
-    'dashboard.php'];   /* audited 2026-09 from the user's own source: main.mf-main ok, 1 id'd
-    modal, 0 top-level const/let, DCL-gated init, no location APIs, 2 head <style> migrated
-    by navStyles; charts.js needs the re-entry fix that shipped in the same build */
+    'dashboard.php',
+    /* batch 2 (2026-09): audited with the SAME rules that qualified the 13 above — see
+       tools/phpparse/allowlist.cjs — and each one then swapped into by tools/phpparse/pages.cjs
+       against its real file: chips present, one topbar, no duplicate ids, no script errors.
+       settings/prescriptions/medicine-master stay OUT: deferred deliberately, not forgotten. */
+    'cash-book.php', 'payments.php', 'schedules.php', 'subscription.php', 'whatsapp.php',
+    'sales-return.php', 'compliance-reports.php', 'offline-admin.php'];
   MF.navGuards = [];                     /* fn({to,from}) -> reason to veto   */
   /* A page script that never finishes loading must not freeze the rest of the page.
      Without this guard a dead CDN or a blocked subresource leaves the swap awaiting an
@@ -1153,6 +1157,12 @@ window.MF = window.MF || {};
      (:380) and creates charts at :555 with no destroy() — leaving and returning was as
      broken as entering had been. */
   let navPageScripts = [];
+  /* POS adoption (app.js:2001) MOVES the till's own #posRxPend/#posScanRx pills into
+     #mfRxChips. Those nodes belong to the POS page, so a later swap has to hand them back,
+     or they are torn down with the page and the slot stays empty forever: that is the exact
+     sequence reported — retail-pos first, then sales-invoices, chips gone, and
+     wireRxChips() had returned early on POS so #mfRxChipCss was never injected either. */
+  let navAdoptedPills = [];
   let navAttributing = false;
   let navSeq = 0;
 
@@ -1218,6 +1228,9 @@ window.MF = window.MF || {};
        them exactly the way the head case did. A <style> in body still applies normally. */
     if (doc.body) doc.body.querySelectorAll('style').forEach(function (st) {
       if (st.id) return;
+      /* #mfRxChipCss is app.js's own, injected after the snapshot below is taken; a body
+         <style> inside the topbar would likewise be chrome, not page content. */
+      if (st.closest && st.closest('#mfRxChips, #mf-topbar')) return;
       if (m && m.contains(st)) return;   /* already travelling inside <main> */
       out.push(st);
     });
@@ -1318,6 +1331,19 @@ window.MF = window.MF || {};
   /* `keep` is the node about to be replaced in place: <main> has to stay attached
      or replaceWith() is a silent no-op on a detached element. That was the first
      bug in this file and it failed as an empty page, not an error. */
+  function navRewireChips() {
+    const slot = document.getElementById('mfRxChips');
+    if (!slot) return;                       /* no topbar on this page: nothing to do */
+    /* Clear it: the pills that were in there have already been handed back to their own markup
+       by navTeardown, and renderTopbar may have re-parented one into this fresh slot. Leaving
+       that behind both blocks the rebuild (dedupe guard) and shows a stale till button. */
+    while (slot.firstChild) slot.removeChild(slot.firstChild);
+    /* No "is this the till?" test here: navTeardown hands the adopted pills back to their own
+       markup first, so an empty slot genuinely means nobody wired it. wireRxChips is idempotent
+       and adopts on its own if #posScanRx happens to be on screen. */
+    if (typeof wireRxChips === 'function') wireRxChips(false);
+  }
+
   function navTeardown(keep) {
     navAttributing = false;
     if (navHoldT) { clearTimeout(navHoldT); navHoldT = 0; }
@@ -1332,6 +1358,21 @@ window.MF = window.MF || {};
     navPageHooks = [];
     navPageTimers.forEach(function (id) { try { clearInterval(id); } catch (e) {} });
     navPageTimers = [];
+    /* Handed back BEFORE <main> is detached: if the pills' original parent is already out of
+       the document, re-inserting them would put the till buttons in an orphan. Measured — with
+       the wrong order the adopted pill stayed in the slot, which looks like a leftover POS
+       button in the chrome. */
+    navAdoptedPills.forEach(function (a) {
+      try {
+        /* Detach from the slot FIRST. renderTopbar() re-appends any in-document node back into
+           the freshly built slot (app.js:1763) and its `lastTopHtml === topHtml` guard then
+           SKIPS the rebuild — so a pill left in the DOM at this point reappears in the new
+           chrome and the two global chips never get built. Measured, not theorised. */
+        if (a.el.parentNode) a.el.parentNode.removeChild(a.el);
+        if (a.parent && a.parent.isConnected) a.parent.insertBefore(a.el, a.next || null);
+      } catch (e) {}
+    });
+    navAdoptedPills = [];
     navPageNodes.forEach(function (el) { if (el !== keep && el.parentNode) el.parentNode.removeChild(el); });
     /* Leaving a page must also take its CSS with it, or page A's .mf-stat rules keep
        painting page B — the leak is invisible until two pages style one class apart. */
@@ -1386,7 +1427,15 @@ window.MF = window.MF || {};
            DOMContentLoaded, and manufacturers.php:517 gates its ENTIRE init on
            it — without this, an intercepted page arrives as an empty shell. */
         if (type === 'DOMContentLoaded' && document.readyState !== 'loading') {
+          /* Generation guard. The init is deferred a microtask so an inserted script still
+             runs — but if another swap has happened since, this page's DOM is already gone and
+             its continuation would touch a vanished element: reproduced as
+             sales-invoices.php:710 `$('#siSearch').addEventListener` throwing while
+             customers.php was on screen. Skipping a stale init is correct; a browser never
+             replays DOMContentLoaded for a page that has already been replaced. */
+          const atSeq = navSeq;
           Promise.resolve().then(function () {
+            if (atSeq !== navSeq) return;
             navAttributingRun(function () {
               try {
                 /* the RETURN is load-bearing: a page's init is `async`, and attribution
@@ -1588,6 +1637,11 @@ window.MF = window.MF || {};
       console.error('[nav] page script error', e);
       if (MF.toast) { try { MF.toast('This page reported an error: ' + e.message, 'err'); } catch (x) {} }
     }
+    /* The chips are always-on chrome, but wireRxChips() runs once at boot and the POS branch
+       returns early without injecting them. Re-wire after each swap — cheap, idempotent, and
+       it refuses to double up: if the slot already holds buttons (adopted or global) we leave
+       it alone, and #mfRxChipCss is guarded by id inside wireRxChips(). */
+    try { navRewireChips(); } catch (e) {}
     navBar(false);
     return true;
   }
@@ -1985,9 +2039,13 @@ window.MF = window.MF || {};
    the REAL pill buttons (with their full engines) are relocated into this slot —
    one source of truth, zero duplication. Everywhere else a lightweight poller
    (30 s, paused on hidden tabs) keeps counts honest and glows on increase. */
-  function wireRxChips() {
+  function wireRxChips(pollNow) {
     const slot = document.getElementById('mfRxChips');
     if (!slot) return;
+    /* Idempotent by design. It now runs after every swap (navRewireChips), and without this
+       the 30 s poller below would be installed once per visit and stack up. The POS branch is
+       guarded separately by #posScanRx, so an adopted pill never counts as "already wired". */
+    if (document.getElementById('glbScanRx') || document.getElementById('glbRxPend')) return;
     const paintBellDot = () => {
       const dot = document.querySelector('#mf-topbar .mf-dot');
       if (!dot) return;
@@ -2000,7 +2058,12 @@ window.MF = window.MF || {};
 
     if (document.getElementById('posScanRx')) {
       // POS page: adopt the native pills — engines untouched, single source of truth.
-      ['posRxPend', 'posScanRx'].forEach((pid) => { const el = document.getElementById(pid); if (el) slot.appendChild(el); });
+      ['posRxPend', 'posScanRx'].forEach((pid) => {
+        const el = document.getElementById(pid);
+        if (!el) return;
+        navAdoptedPills.push({ el: el, parent: el.parentNode, next: el.nextSibling });
+        slot.appendChild(el);
+      });
       setInterval(paintBellDot, 3000);
       paintBellDot();
       return;
@@ -2057,7 +2120,10 @@ window.MF = window.MF || {};
       } catch (e) { /* network blip — next poll */ }
       paintBellDot();
     }
-    pollChips();
+    /* pollNow=false on the post-swap rewire: two requests per click would break the
+       "a swap re-runs no API call" invariant (measured by intercept.cjs section 1). The
+       30 s tick below still fills the counts, and they start at 0 like a fresh boot does. */
+    if (pollNow !== false) pollChips();
     setInterval(() => { if (!document.hidden) pollChips(); }, 30000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) pollChips(); });
   }

@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot12';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot13';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -51,6 +51,44 @@ window.MF = window.MF || {};
     try { await MF.Off.tx('snap', 'readwrite', (st) => st.delete('boot')); } catch (_) { }
     try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage('purge'); } catch (_) { }
   };
+  MF._hideOffline = function () {
+    const b = document.getElementById('mf-offline');
+    if (b && b.parentNode) b.parentNode.removeChild(b);
+    if (MF._retryT) { clearTimeout(MF._retryT); MF._retryT = 0; }
+  };
+
+  /* Recover the CURRENT page without throwing away where the user was. A successful boot
+     only refills MF_DATA — the dashboard had already painted from the emptied version, and
+     its init does not re-run on its own. navSwap re-runs the page's own script; when the
+     page is not interceptable (a till) a reload is the honest equivalent, and it is
+     announced rather than silent. */
+  MF.retryBoot = function (why) {
+    if (MF._retrying) return Promise.resolve(false);
+    MF._retrying = true;
+    if (MF._retryT) { clearTimeout(MF._retryT); MF._retryT = 0; }
+    MF._bootP = null;              /* boot() returns the cached promise; this forces a fresh attempt */
+    return Promise.resolve(MF.boot()).then(function () {
+      MF._retrying = false;
+      if (MF.toast) { try { MF.toast(why === 'manual' ? 'Back online — data refreshed' : 'Connection restored — data reloaded', 'ok'); } catch (e) {} }
+      /* Clean URLs give '/dashboard'; a direct hit gives '/dashboard.php'. Appending
+         unconditionally produced '/dashboard.php.php' on the second, so the swap missed
+         and fell through to a reload. */
+      let here = location.pathname.replace(/\/+$/, '');
+      if (!/\.php$/i.test(here)) here += '.php';
+      let swapped = false;
+      try { swapped = navSwap(here, false) !== false; } catch (e) { swapped = false; }
+      if (!swapped) { try { location.reload(); } catch (e) {} }
+      return true;
+    }).catch(function () {
+      MF._retrying = false;
+      /* Failures stay visible and finite: 10s, 30s, 90s, then stop — no hammering a sick server. */
+      const n = (MF._retries = (MF._retries || 0) + 1);
+      if (n <= 3 && MF._offlineBanner) MF._offlineBanner(true);
+      if (n <= 3) MF._retryT = setTimeout(function () { MF._retryT = 0; MF.retryBoot(); }, [10000, 30000, 90000][n - 1]);
+      return false;
+    });
+  };
+
   MF._offlineBanner = function (fresh) {
     let b = document.getElementById('mf-offline');
     if (!b) {
@@ -63,8 +101,18 @@ window.MF = window.MF || {};
     b.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:' + (fresh ? '#E5484D' : '#F0B429') + ';flex:none"></span>'
       + '<span>' + (fresh
         ? 'OFFLINE \u00b7 no synced data on this device \u00b7 nothing can be billed until the connection returns'
-        : 'OFFLINE \u00b7 data synced ' + t + ' \u00b7 billing &amp; saves disabled until the connection returns') + '</span>';
+        : 'OFFLINE \u00b7 data synced ' + t + ' \u00b7 billing &amp; saves disabled until the connection returns')
+      + '<a href="#" id="mf-retry" style="margin-left:10px;text-decoration:underline">Retry now</a></span>';
   };
+  /* One retry is cheap and it is the difference between "blank until you think of
+     refreshing" and "it came back by itself". */
+  document.addEventListener('click', function (e) {
+    const a = e.target && e.target.closest ? e.target.closest('#mf-retry') : null;
+    if (!a) return;
+    e.preventDefault();
+    if (MF.toast) { try { MF.toast('Reconnecting…', 'info'); } catch (x) {} }
+    MF.retryBoot('manual');
+  });
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { /* not deployed yet — fine */ });
@@ -515,6 +563,15 @@ window.MF = window.MF || {};
           })
           .catch(() => {});
         MF.Off.bootOnline();
+        /* A boot that SUCCEEDS clears the offline state. Before this, MF.offline and
+           MF.netDown were only ever set true here (525/536) and reset at module load (33),
+           so a session whose FIRST boot failed stayed flagged "offline" forever even after
+           every later request worked: the banner kept saying billing was disabled and
+           nothing repainted the dashboard the failed boot had emptied at 539. That is the
+           user's report — blank dashboard, fetches everything after a refresh — because a
+           refresh is the only thing that ever reached line 33. */
+        MF.offline = false; MF.netDown = false; MF.snapAt = Date.now();
+        MF._hideOffline && MF._hideOffline();
         return window.MF_DATA;
       })()
         .catch(async (e) => {
