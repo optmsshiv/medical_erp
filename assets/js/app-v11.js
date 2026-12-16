@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot5';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot6';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1135,6 +1135,13 @@ window.MF = window.MF || {};
     try { return new URL(url, location.href).pathname.split('/').pop(); } catch (e) { return ''; }
   }
 
+  /* With the .htaccess extension rule live, a real page load ends at /manufacturers while
+     the menu link still reads manufacturers.php, and app.js also runs on installs without
+     that rule. navKey() is the single comparison both forms agree on. */
+  function navKey(url) {
+    return navBase(url).replace(/\.php$/, '');
+  }
+
   /* Fallback seam: everything that gives up and asks the browser to navigate
      for real goes through here, so the behaviour has exactly one shape. */
   MF.forceNav = function (url) { window.location.assign(url); };
@@ -1323,6 +1330,19 @@ window.MF = window.MF || {};
     }
   })();
 
+  /* hrefMatches() (app.js:982) cannot see across the extension rule: it compares the
+     item's 'manufacturers.php' with location's basename 'manufacturers'. Same comparison,
+     suffix ignored on both sides, query parameters still matched exactly. */
+  function navHrefOk(href) {
+    const cur = navKey(location.href) || 'index';
+    const parts = String(href).split('?');
+    const itemPath = (parts[0] || '').split('/').pop().replace(/\.php$/, '');
+    if (itemPath !== cur) return false;
+    const a = [...new URLSearchParams(parts[1] || '').entries()].sort();
+    const b = [...new URLSearchParams(location.search).entries()].sort();
+    return a.length === b.length && a.every(function (kv, i) { return b[i][0] === kv[0] && b[i][1] === kv[1]; });
+  }
+
   function navMarkActive() {
     /* Rule-for-rule the same decision a full page load makes (itemActive, line 994):
        1. hrefMatches() — the app's OWN matcher, which compares the current URL's
@@ -1342,7 +1362,7 @@ window.MF = window.MF || {};
       const href = a.getAttribute('href') || '';
       let on = false;
       if (href.indexOf('.php') > -1) {
-        try { on = hrefMatches(href); } catch (e) { on = false; }
+        try { on = hrefMatches(href) || navHrefOk(href); } catch (e) { on = false; }
       }
       if (on && !hit) hit = a;
       a.classList.toggle('active', on);
@@ -1397,6 +1417,10 @@ window.MF = window.MF || {};
       res = await fetch(url.href, { credentials: 'same-origin' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       if (res.redirected && /login/i.test(res.url || '')) throw new Error('session expired');
+      /* The extension rule answers manufacturers.php with a 301 to /manufacturers.
+         Adopting the FINAL url is what keeps the address bar, navKey() and the active
+         item agreeing with what a normal reload would have produced. */
+      if (res.url) { try { url = new URL(res.url, location.href); } catch (e) {} }
       doc = new DOMParser().parseFromString(await res.text(), 'text/html');
       if (!doc.querySelector('main.mf-main')) throw new Error('page markup not found');
     } catch (e) {
@@ -1492,8 +1516,9 @@ window.MF = window.MF || {};
       let url = null;
       try { url = new URL(href, location.href); } catch (x) { return; }
       if (url.origin !== location.origin) return;
-      if (!Array.isArray(MF.intercept) || MF.intercept.indexOf(navBase(url.href)) === -1) return;
-      if (url.pathname === location.pathname && url.search === location.search) { e.preventDefault(); return; }
+      const want = navKey(url.href);
+      if (!Array.isArray(MF.intercept) || MF.intercept.map(navKey).indexOf(want) === -1) return;
+      if (want === navKey(location.href) && url.search === location.search) { e.preventDefault(); return; }
       if (navVeto(url.href)) return;   /* no preventDefault: beforeunload must still fire */
       e.preventDefault();
       navSwap(url.href, true);
