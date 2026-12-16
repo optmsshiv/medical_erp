@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot16';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot17';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1203,7 +1203,12 @@ window.MF = window.MF || {};
        renders different markup in another state would not show here.
        reports.php also serves 7 other menu links as reports.php?tab=... */
     'purchase-return.php', 'batch-management.php', 'expiry-management.php',
-    'stock-adjustment.php', 'stock-transfer.php', 'reports.php'];
+    'stock-adjustment.php', 'stock-transfer.php', 'reports.php',
+    /* last shell page. Its two flags were resolved, not waved away: the :802
+       location.href to the till is a post-dispense action jump (retail-pos is deliberately
+       non-interceptable, so a hard load there is correct), and the runtime #mf-print-root is
+       now removed by navTeardown via MF.navLeaveSel above. */
+    'prescriptions.php'];
   MF.navInitTimeout = 2500;   /* ms to wait for a page's own init before calling the swap done */
   MF.navGuards = [];                     /* fn({to,from}) -> reason to veto   */
   /* A page script that never finishes loading must not freeze the rest of the page.
@@ -1215,6 +1220,22 @@ window.MF = window.MF || {};
      resolved URL alone would let a swap append app-v11.js next to a live app.js and boot
      the app twice. These names are shared by every page, so their basename is what matters. */
   MF.navShared = ['app.js', 'app-v11.js', 'data.js', 'config.js'];
+  /* Nodes a page appends to document.body AFTER navCollect has snapshotted it: teardown cannot
+     see them in navPageNodes, so they survive into every page visited afterwards, and returning
+     re-creates a second copy. Selectors, not ids, because two of the three real cases have no id.
+     Verified case by case across all 30 pages:
+       #mf-print-root  prescriptions.php:996   print modal host   (no self-removal)
+       #mf-print-frame prescriptions.php:1027  print iframe       (no self-removal)
+       #rxx            prescriptions.php:1081  photo viewer       (no self-removal)
+       .mm-select-menu medicine-master.php:2736 shared dropdown panel, appended at script eval
+     DELIBERATELY NOT listed: the print iframes in sales-invoices.php:535, sales-return.php:580
+     and compliance-reports.php:290 self-remove via `done()` (frame.remove(), :540/:585/:295) even
+     if a swap happens first, and customer-dues.php:308 removes its QR host in `finally` (:314).
+     settings.php's body append is a browser-extension blob captured in a saved page, not app code. */
+  MF.navLeaveSel = ['#mf-print-root', '#mf-print-frame', '#rxx', '.mm-select-menu',
+    '#siDocDialog'];   /* sales-invoices.php:623-633 creates a <dialog> on body at script eval and
+     never removes it, so a second visit appended a SECOND #siDocDialog: a duplicate id and a
+     dialog stacked on a dialog. This was live on an already-shipped page, found by the audit. */
 
   let navPageNodes = [];   /* nodes belonging to the page currently displayed */
   let navPageHooks = [];   /* window/document listeners that page added       */
@@ -1258,6 +1279,20 @@ window.MF = window.MF || {};
      with login.php -> 301 -> /login -> replaces itself again: an endless refresh. */
   function onPage(name) { return navKey(location.href) === name; }
   function onLoginPage() { return onPage('login'); }
+
+  /* THE PUSHED URL. Your .htaccess 301s every GET /name.php to /name (:43-45) and maps /name
+     back to name.php internally (:53-55), so a REFRESHED page always sits extension-less while a
+     SWAPPED one stayed at /name.php. The address bar was the one place a swap and a refresh were
+     still visibly different — and it is the place bookmarks, back-button history and a pasted link
+     come from. Membership is unaffected: navKey() strips .php on both sides (app.js:1817). */
+  function navPushUrl(href) {
+    try {
+      const u = new URL(href, location.href);
+      const clean = u.pathname.replace(/\.php$/i, '');
+      if (!clean || clean === '/' || /\/$/.test(u.pathname)) return u.pathname + u.search + u.hash;
+      return clean + u.search + u.hash;
+    } catch (e) { return href; }
+  }
 
   function navKey(url) {
     return navBase(url).replace(/\.php$/, '');
@@ -1476,6 +1511,13 @@ window.MF = window.MF || {};
     navStyleNodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
     navStyleNodes = [];
     navPageNodes = [];
+    (MF.navLeaveSel || []).forEach(function (sel) {
+      /* Never let the list reach chrome, whatever it contains. */
+      if (/#mf-(topbar|sidebar)|#mfRxChips/.test(sel)) return;
+      document.querySelectorAll('body > ' + sel).forEach(function (el) {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      });
+    });
     document.querySelectorAll('.modal-backdrop').forEach(function (b) { b.remove(); });
     document.body.classList.remove('modal-open');
   }
@@ -1691,7 +1733,11 @@ window.MF = window.MF || {};
 
     if (doc.title) document.title = doc.title;
     try { document.body.dataset.page = navBase(url.href).replace(/\.php$/, ''); } catch (e) {}
-    if (doPush) { try { history.pushState({ mfNav: url.href }, '', url.href); } catch (e) {} }
+    if (doPush) {
+      /* mfNav keeps the .php identity on purpose: popstate re-swaps from it and navScripts
+         dedupes against the live document by that key. */
+      try { history.pushState({ mfNav: url.href }, '', navPushUrl(url.href)); } catch (e) {}
+    }
     navMarkActive();   /* AFTER pushState: the matcher reads window.location */
     try { window.scrollTo(0, 0); } catch (e) {}
 
