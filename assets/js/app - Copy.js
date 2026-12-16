@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot6';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot11';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -341,7 +341,7 @@ window.MF = window.MF || {};
         body: payload ? JSON.stringify(payload) : undefined,
       });
       if (res.status === 401) {
-        if (!location.pathname.endsWith('login.php')) location.replace('login.php');
+        if (!onLoginPage()) location.replace('login.php');
         throw new Error('Session expired');
       }
       let json = {};
@@ -476,7 +476,7 @@ window.MF = window.MF || {};
           });
           if (live && live.status === 401) {
             navCacheClear();
-            if (!location.pathname.endsWith('login.php')) location.replace('login.php');
+            if (!onLoginPage()) location.replace('login.php');
             throw new Error('Session expired');
           }
           if (!live || !live.ok) throw new Error('probe-unreachable');
@@ -558,7 +558,7 @@ window.MF = window.MF || {};
     const groups = scope === true ? null
       : Array.isArray(scope) ? scope
         : (scope && typeof scope === 'object') ? Object.keys(scope)
-          : REHYDRATE_GROUPS[(location.pathname.split('/').pop() || '')] || null;
+          : (REHYDRATE_GROUPS[navKey(location.href) + '.php'] || REHYDRATE_GROUPS[navKey(location.href)] || null);
     if (!groups || !MF._bootP) { MF._bootP = null; return MF.boot(); }
     if (MF.offline) { return MF._bootP.then(function () { return window.MF_DATA; }); }
     MF._bootP = MF._bootP
@@ -980,11 +980,17 @@ window.MF = window.MF || {};
   const DEFAULT_TAB = { 'reports.php': 'sales', 'settings.php': 'store' };
 
   function hrefMatches(href) {
-    const curPath = location.pathname.split('/').pop() || 'index.php';
+    /* under clean URLs the live path is /manufacturers while the menu href still
+       reads manufacturers.php, so compare suffix-blind and key the tab defaults
+       by both forms — otherwise the default tab is never implied and the highlight
+       silently drops. */
+    const curPath = navKey(location.href) || 'index';
     const [itemPath, qs] = href.split('?');
-    if (itemPath !== curPath) return false;
+    if (navKey(itemPath) !== curPath) return false;
+    const curFile = curPath + '.php';
     const curParams = new URLSearchParams(location.search);
-    if (DEFAULT_TAB[curPath] && !curParams.has('tab')) curParams.set('tab', DEFAULT_TAB[curPath]);
+    const dflt = DEFAULT_TAB[curFile] || DEFAULT_TAB[curPath];
+    if (dflt && !curParams.has('tab')) curParams.set('tab', dflt);
     const a = [...new URLSearchParams(qs || '').entries()].sort();
     const b = [...curParams.entries()].sort();
     return a.length === b.length && a.every(([k, v], i) => b[i][0] === k && b[i][1] === v);
@@ -1121,13 +1127,38 @@ window.MF = window.MF || {};
      not fire beforeunload, so a page holding an open cart or tender must keep real links. */
   MF.intercept = ['manufacturers.php', 'stock-overview.php', 'supplier-dues.php',
     'purchase-invoices.php', 'medicine-ledger.php', 'categories.php', 'doctors.php',
-    'expenses.php', 'suppliers.php', 'customers.php', 'sales-invoices.php', 'customer-dues.php'];
+    'expenses.php', 'suppliers.php', 'customers.php', 'sales-invoices.php', 'customer-dues.php',
+    'dashboard.php'];   /* audited 2026-09 from the user's own source: main.mf-main ok, 1 id'd
+    modal, 0 top-level const/let, DCL-gated init, no location APIs, 2 head <style> migrated
+    by navStyles; charts.js needs the re-entry fix that shipped in the same build */
   MF.navGuards = [];                     /* fn({to,from}) -> reason to veto   */
+  /* A page script that never finishes loading must not freeze the rest of the page.
+     Without this guard a dead CDN or a blocked subresource leaves the swap awaiting an
+     event that never arrives, and the arriving page has no behaviour at all. */
+  MF.navScriptTimeout = 8000;
+  /* app.js and app-v11.js are the SAME program under two names — dashboard.php:273 still
+     references app.js, and I keep that copy uploaded so it works either way. Deduping by
+     resolved URL alone would let a swap append app-v11.js next to a live app.js and boot
+     the app twice. These names are shared by every page, so their basename is what matters. */
+  MF.navShared = ['app.js', 'app-v11.js', 'data.js', 'config.js'];
 
   let navPageNodes = [];   /* nodes belonging to the page currently displayed */
   let navPageHooks = [];   /* window/document listeners that page added       */
   let navPageTimers = [];  /* intervals that page started                     */
   let navStyleNodes = [];  /* <style>/<link> that page shipped in its <head>   */
+  /* Page-owned <script src> nodes we appended. They MUST leave with the page:
+     navScripts() skips anything still present in the live document, so a script that
+     survives a visit is never re-fetched on the next one. Measured on dashboard.php,
+     which publishes window.MFCharts from assets/js/charts.js and then guards on it
+     (:380) and creates charts at :555 with no destroy() — leaving and returning was as
+     broken as entering had been. */
+  let navPageScripts = [];
+  /* POS adoption (app.js:2001) MOVES the till's own #posRxPend/#posScanRx pills into
+     #mfRxChips. Those nodes belong to the POS page, so a later swap has to hand them back,
+     or they are torn down with the page and the slot stays empty forever: that is the exact
+     sequence reported — retail-pos first, then sales-invoices, chips gone, and
+     wireRxChips() had returned early on POS so #mfRxChipCss was never injected either. */
+  let navAdoptedPills = [];
   let navAttributing = false;
   let navSeq = 0;
 
@@ -1138,6 +1169,14 @@ window.MF = window.MF || {};
   /* With the .htaccess extension rule live, a real page load ends at /manufacturers while
      the menu link still reads manufacturers.php, and app.js also runs on installs without
      that rule. navKey() is the single comparison both forms agree on. */
+  /* A page's own URL is the one thing the extension rule rewrites, so every
+     "am I on page X" test has to ignore the suffix. The first version of the
+     session guard read location.pathname.endsWith('login.php'); with clean URLs
+     live that is /login, the test is always false, and the page replaces itself
+     with login.php -> 301 -> /login -> replaces itself again: an endless refresh. */
+  function onPage(name) { return navKey(location.href) === name; }
+  function onLoginPage() { return onPage('login'); }
+
   function navKey(url) {
     return navBase(url).replace(/\.php$/, '');
   }
@@ -1185,6 +1224,9 @@ window.MF = window.MF || {};
        them exactly the way the head case did. A <style> in body still applies normally. */
     if (doc.body) doc.body.querySelectorAll('style').forEach(function (st) {
       if (st.id) return;
+      /* #mfRxChipCss is app.js's own, injected after the snapshot below is taken; a body
+         <style> inside the topbar would likewise be chrome, not page content. */
+      if (st.closest && st.closest('#mfRxChips, #mf-topbar')) return;
       if (m && m.contains(st)) return;   /* already travelling inside <main> */
       out.push(st);
     });
@@ -1224,15 +1266,45 @@ window.MF = window.MF || {};
     return out;
   }
 
-  /* Only inline <body> scripts are the page's. Everything with a src is
-     bootstrap CDN / data.js / config.js / app-v11.js, already loaded; and head
-     scripts belong to the shell. Re-running app-v11.js would boot twice. */
+  /* Page scripts, in DOCUMENT ORDER, as {src} or {code} items.
+     Two kinds matter. Inline blocks are the page's own logic. External ones are NOT all
+     shared: customer-dues.php:145 loads assets/js/qrcode.min.js, and its line 324 is
+     guarded by `typeof QRCode !== 'undefined'` — so an intercepted visit used to render
+     the UPI QR button as nothing at all, quietly. Same trap on dashboard.php:274 with
+     assets/js/charts.js. Anything already present in the live document (app-v11.js,
+     data.js, config.js, the bootstrap CDN) is matched by resolved URL and skipped —
+     re-running app-v11.js would boot the whole app a second time. */
   function navScripts(doc) {
     const out = [];
     if (!doc.body) return out;
-    doc.body.querySelectorAll('script:not([src])').forEach(function (sc) {
+    const loaded = {};
+    const keyOf = function (src) {
+      try { return new URL(src, location.href).href; } catch (e) { return String(src); }
+    };
+    const shared = (MF.navShared || []);
+    const liveBase = {};
+    document.querySelectorAll('script[src]').forEach(function (l) {
+      const h = l.getAttribute('src');
+      if (!h) return;
+      loaded[keyOf(h)] = 1;
+      liveBase[h.split('/').pop()] = 1;
+    });
+    const alreadyShared = function (base) {
+      if (shared.indexOf(base) === -1) return false;
+      for (let i = 0; i < shared.length; i++) { if (liveBase[shared[i]]) return true; }
+      return false;
+    };
+    doc.body.querySelectorAll('script').forEach(function (sc) {
+      const src = sc.getAttribute('src');
+      if (src) {
+        const k = keyOf(src);
+        if (loaded[k] || alreadyShared(src.split('/').pop())) return;
+        loaded[k] = 1;
+        out.push({ src: k });
+        return;
+      }
       const t = sc.textContent || '';
-      if (t.replace(/\s/g, '').length > 24) out.push(t);
+      if (t.replace(/\s/g, '').length > 24) out.push({ code: t });
     });
     return out;
   }
@@ -1255,7 +1327,22 @@ window.MF = window.MF || {};
   /* `keep` is the node about to be replaced in place: <main> has to stay attached
      or replaceWith() is a silent no-op on a detached element. That was the first
      bug in this file and it failed as an empty page, not an error. */
+  function navRewireChips() {
+    const slot = document.getElementById('mfRxChips');
+    if (!slot) return;                       /* no topbar on this page: nothing to do */
+    /* Clear it: the pills that were in there have already been handed back to their own markup
+       by navTeardown, and renderTopbar may have re-parented one into this fresh slot. Leaving
+       that behind both blocks the rebuild (dedupe guard) and shows a stale till button. */
+    while (slot.firstChild) slot.removeChild(slot.firstChild);
+    /* No "is this the till?" test here: navTeardown hands the adopted pills back to their own
+       markup first, so an empty slot genuinely means nobody wired it. wireRxChips is idempotent
+       and adopts on its own if #posScanRx happens to be on screen. */
+    if (typeof wireRxChips === 'function') wireRxChips(false);
+  }
+
   function navTeardown(keep) {
+    navAttributing = false;
+    if (navHoldT) { clearTimeout(navHoldT); navHoldT = 0; }
     navPageNodes.forEach(function (host) {
       if (host.nodeType !== 1) return;
       if (host.matches && host.matches('.modal')) navDispose(host);
@@ -1267,9 +1354,26 @@ window.MF = window.MF || {};
     navPageHooks = [];
     navPageTimers.forEach(function (id) { try { clearInterval(id); } catch (e) {} });
     navPageTimers = [];
+    /* Handed back BEFORE <main> is detached: if the pills' original parent is already out of
+       the document, re-inserting them would put the till buttons in an orphan. Measured — with
+       the wrong order the adopted pill stayed in the slot, which looks like a leftover POS
+       button in the chrome. */
+    navAdoptedPills.forEach(function (a) {
+      try {
+        /* Detach from the slot FIRST. renderTopbar() re-appends any in-document node back into
+           the freshly built slot (app.js:1763) and its `lastTopHtml === topHtml` guard then
+           SKIPS the rebuild — so a pill left in the DOM at this point reappears in the new
+           chrome and the two global chips never get built. Measured, not theorised. */
+        if (a.el.parentNode) a.el.parentNode.removeChild(a.el);
+        if (a.parent && a.parent.isConnected) a.parent.insertBefore(a.el, a.next || null);
+      } catch (e) {}
+    });
+    navAdoptedPills = [];
     navPageNodes.forEach(function (el) { if (el !== keep && el.parentNode) el.parentNode.removeChild(el); });
     /* Leaving a page must also take its CSS with it, or page A's .mf-stat rules keep
        painting page B — the leak is invisible until two pages style one class apart. */
+    navPageScripts.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    navPageScripts = [];
     navStyleNodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
     navStyleNodes = [];
     navPageNodes = [];
@@ -1280,15 +1384,31 @@ window.MF = window.MF || {};
   /* Attribute listener/timer registrations to the page that is starting. Set
      around the script text AND around the deferred init, because a page's real
      setup happens inside `async` continuations, not in the first tick. */
-  function navAttributingRun(fn) {
-    const prev = navAttributing;
+  /* Attribution is held for a quiet period, NOT for the duration of one call.
+     Measured in jsdom: an inline <script> appended by the swap executed AFTER the call that
+     inserted it had already restored the flag, so its listeners were never recorded and its
+     DOMContentLoaded init was never shimmed — the page looked fine but was inert. A browser
+     runs an inserted classic script synchronously, but its async continuations still outlive
+     the call, so a time-based hold is the correct model for both: the page owns anything it
+     registers until it has gone quiet for NAV_HOLD_MS. */
+  const NAV_HOLD_MS = 450;
+  let navHoldT = 0;
+  function navHold(ms) {
     navAttributing = true;
+    if (navHoldT) clearTimeout(navHoldT);
+    navHoldT = setTimeout(function () { navAttributing = false; navHoldT = 0; }, ms || NAV_HOLD_MS);
+  }
+  function navAttributingRun(fn) {
+    navHold();
     try {
       const r = fn();
-      if (r && typeof r.then === 'function') return r.finally(function () { navAttributing = prev; });
-      navAttributing = prev;
+      if (r && typeof r.then === 'function') {
+        return r.then(function (v) { navHold(); return v; },
+                      function (e) { navHold(); throw e; });
+      }
+      navHold();
       return r;
-    } catch (e) { navAttributing = prev; throw e; }
+    } catch (e) { navHold(); throw e; }
   }
 
   (function navInstallShims() {
@@ -1465,17 +1585,51 @@ window.MF = window.MF || {};
     try { window.scrollTo(0, 0); } catch (e) {}
 
     try {
-      navAttributingRun(function () {
-        scripts.forEach(function (code) {
+      /* awaited so attribution stays on across the network wait, and so an inline script
+         never runs before the external file it depends on */
+      await navAttributingRun(async function () {
+        for (const item of scripts) {
+          if (item.src) {
+            await new Promise(function (done) {
+              let settled = false;
+              var guard = 0;
+              const finish = function () {
+                if (settled) return;
+                settled = true;
+                if (guard) clearTimeout(guard);
+                done();
+              };
+              const wait = Number(MF.navScriptTimeout);
+              guard = setTimeout(function () {
+                if (MF.toast) { try { MF.toast('Still waiting on ' + item.src.split('/').pop() + ' — continuing without it', 'warn'); } catch (x) {} }
+                finish();
+              }, wait > 0 ? wait : 8000);
+              const sc = document.createElement('script');
+              sc.src = item.src;
+              sc.addEventListener('load', finish);
+              sc.addEventListener('error', function () {
+                if (MF.toast) { try { MF.toast('Could not load ' + item.src.split('/').pop(), 'warn'); } catch (x) {} }
+                finish();
+              });
+              document.body.appendChild(sc);
+              navPageScripts.push(sc);
+            });
+            continue;
+          }
           const sc = document.createElement('script');
-          sc.textContent = code;
+          sc.textContent = item.code;
           document.body.appendChild(sc);   /* classic script: executes in order */
-        });
+        }
       });
     } catch (e) {
       console.error('[nav] page script error', e);
       if (MF.toast) { try { MF.toast('This page reported an error: ' + e.message, 'err'); } catch (x) {} }
     }
+    /* The chips are always-on chrome, but wireRxChips() runs once at boot and the POS branch
+       returns early without injecting them. Re-wire after each swap — cheap, idempotent, and
+       it refuses to double up: if the slot already holds buttons (adopted or global) we leave
+       it alone, and #mfRxChipCss is guarded by id inside wireRxChips(). */
+    try { navRewireChips(); } catch (e) {}
     navBar(false);
     return true;
   }
@@ -1485,7 +1639,8 @@ window.MF = window.MF || {};
      actually being recorded? Read it after a click, before and after a swap. */
   MF.navDebug = function () {
     return { intercept: (MF.intercept || []).slice(), hooks: navPageHooks.length,
-      nodes: navPageNodes.length, timers: navPageTimers.length, page: navBase(location.href) };
+      nodes: navPageNodes.length, timers: navPageTimers.length, page: navBase(location.href),
+      attributing: navAttributing };
   };
 
   function navIntercept() {
@@ -1872,9 +2027,13 @@ window.MF = window.MF || {};
    the REAL pill buttons (with their full engines) are relocated into this slot —
    one source of truth, zero duplication. Everywhere else a lightweight poller
    (30 s, paused on hidden tabs) keeps counts honest and glows on increase. */
-  function wireRxChips() {
+  function wireRxChips(pollNow) {
     const slot = document.getElementById('mfRxChips');
     if (!slot) return;
+    /* Idempotent by design. It now runs after every swap (navRewireChips), and without this
+       the 30 s poller below would be installed once per visit and stack up. The POS branch is
+       guarded separately by #posScanRx, so an adopted pill never counts as "already wired". */
+    if (document.getElementById('glbScanRx') || document.getElementById('glbRxPend')) return;
     const paintBellDot = () => {
       const dot = document.querySelector('#mf-topbar .mf-dot');
       if (!dot) return;
@@ -1887,7 +2046,12 @@ window.MF = window.MF || {};
 
     if (document.getElementById('posScanRx')) {
       // POS page: adopt the native pills — engines untouched, single source of truth.
-      ['posRxPend', 'posScanRx'].forEach((pid) => { const el = document.getElementById(pid); if (el) slot.appendChild(el); });
+      ['posRxPend', 'posScanRx'].forEach((pid) => {
+        const el = document.getElementById(pid);
+        if (!el) return;
+        navAdoptedPills.push({ el: el, parent: el.parentNode, next: el.nextSibling });
+        slot.appendChild(el);
+      });
       setInterval(paintBellDot, 3000);
       paintBellDot();
       return;
@@ -1944,7 +2108,10 @@ window.MF = window.MF || {};
       } catch (e) { /* network blip — next poll */ }
       paintBellDot();
     }
-    pollChips();
+    /* pollNow=false on the post-swap rewire: two requests per click would break the
+       "a swap re-runs no API call" invariant (measured by intercept.cjs section 1). The
+       30 s tick below still fills the counts, and they start at 0 like a fresh boot does. */
+    if (pollNow !== false) pollChips();
     setInterval(() => { if (!document.hidden) pollChips(); }, 30000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) pollChips(); });
   }

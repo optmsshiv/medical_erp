@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot11';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot12';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1128,9 +1128,13 @@ window.MF = window.MF || {};
   MF.intercept = ['manufacturers.php', 'stock-overview.php', 'supplier-dues.php',
     'purchase-invoices.php', 'medicine-ledger.php', 'categories.php', 'doctors.php',
     'expenses.php', 'suppliers.php', 'customers.php', 'sales-invoices.php', 'customer-dues.php',
-    'dashboard.php'];   /* audited 2026-09 from the user's own source: main.mf-main ok, 1 id'd
-    modal, 0 top-level const/let, DCL-gated init, no location APIs, 2 head <style> migrated
-    by navStyles; charts.js needs the re-entry fix that shipped in the same build */
+    'dashboard.php',
+    /* batch 2 (2026-09): audited with the SAME rules that qualified the 13 above — see
+       tools/phpparse/allowlist.cjs — and each one then swapped into by tools/phpparse/pages.cjs
+       against its real file: chips present, one topbar, no duplicate ids, no script errors.
+       settings/prescriptions/medicine-master stay OUT: deferred deliberately, not forgotten. */
+    'cash-book.php', 'payments.php', 'schedules.php', 'subscription.php', 'whatsapp.php',
+    'sales-return.php', 'compliance-reports.php', 'offline-admin.php'];
   MF.navGuards = [];                     /* fn({to,from}) -> reason to veto   */
   /* A page script that never finishes loading must not freeze the rest of the page.
      Without this guard a dead CDN or a blocked subresource leaves the swap awaiting an
@@ -1423,7 +1427,15 @@ window.MF = window.MF || {};
            DOMContentLoaded, and manufacturers.php:517 gates its ENTIRE init on
            it — without this, an intercepted page arrives as an empty shell. */
         if (type === 'DOMContentLoaded' && document.readyState !== 'loading') {
+          /* Generation guard. The init is deferred a microtask so an inserted script still
+             runs — but if another swap has happened since, this page's DOM is already gone and
+             its continuation would touch a vanished element: reproduced as
+             sales-invoices.php:710 `$('#siSearch').addEventListener` throwing while
+             customers.php was on screen. Skipping a stale init is correct; a browser never
+             replays DOMContentLoaded for a page that has already been replaced. */
+          const atSeq = navSeq;
           Promise.resolve().then(function () {
+            if (atSeq !== navSeq) return;
             navAttributingRun(function () {
               try {
                 /* the RETURN is load-bearing: a page's init is `async`, and attribution

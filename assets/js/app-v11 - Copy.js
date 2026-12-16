@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot8';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot11';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -93,7 +93,7 @@ window.MF = window.MF || {};
       this.db = await new Promise((res, rej) => {
         if (!('indexedDB' in window)) { rej(new Error('no idb')); return; }
         const r = indexedDB.open(SNAP_DB, 2);
-        r.onupgradeneeded = () => { const dbs = r.result; if (!dbs.objectStoreNames.contains('snap')) dbs.createObjectStore('snap'); ['journal', 'meta'].forEach((n) => { if (!dbs.objectStoreNames.contains(n)) dbs.createObjectStore(n); }); };
+        r.onupgradeneeded = () => { const dbs = r.result; if (!dbs.objectStoreNames.contains('snap')) dbs.createObjectStore('snap');['journal', 'meta'].forEach((n) => { if (!dbs.objectStoreNames.contains(n)) dbs.createObjectStore(n); }); };
         r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error || new Error('idb'));
       });
       return this.db;
@@ -175,13 +175,15 @@ window.MF = window.MF || {};
       return false;
     },
     refuseMsg() {
-      const m = { policy_off: 'offline billing is switched off by the owner',
+      const m = {
+        policy_off: 'offline billing is switched off by the owner',
         no_ticket: 'no offline ticket on this machine yet - sign in once with internet',
         ticket_unreadable: 'offline ticket is unreadable - re-pair this counter',
         no_device_id: 'device id unavailable - storage blocked (private window?)',
         ticket_device_mismatch: 'ticket was issued for a different counter - re-pair on this browser',
         ticket_expired: 'offline ticket expired - sign in once with internet to renew',
-        snapshot_stale: 'last synced data is too old - sign in once with internet to refresh' };
+        snapshot_stale: 'last synced data is too old - sign in once with internet to refresh'
+      };
       return (m[this.refused] || this.refused || 'offline billing unavailable') + (this.refuseDetail ? ' (' + this.refuseDetail + ')' : '');
     },
     async replayJournal() {
@@ -513,7 +515,7 @@ window.MF = window.MF || {};
             mergeMedicineCatalog(window.MF_DATA, extra);
             return MF.snapSave({ data: window.MF_DATA, feats: MF._feats, prms: MF._prms, me: MF._me });
           })
-          .catch(() => {});
+          .catch(() => { });
         MF.Off.bootOnline();
         return window.MF_DATA;
       })()
@@ -638,7 +640,7 @@ window.MF = window.MF || {};
   MF.fmtDateTime = (v) => {
     const d = MF.parseDate(v);
     return d ? d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) + ' · '
-             + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
+      + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
   };
   /* Stored time -> 12-hour clock with seconds ("4:35:12 PM"). Accepts "HH:MM",
      "HH:MM:SS" or a full datetime; returns '' when there is no time at all, so a
@@ -1127,17 +1129,38 @@ window.MF = window.MF || {};
      not fire beforeunload, so a page holding an open cart or tender must keep real links. */
   MF.intercept = ['manufacturers.php', 'stock-overview.php', 'supplier-dues.php',
     'purchase-invoices.php', 'medicine-ledger.php', 'categories.php', 'doctors.php',
-    'expenses.php', 'suppliers.php', 'customers.php', 'sales-invoices.php', 'customer-dues.php'];
+    'expenses.php', 'suppliers.php', 'customers.php', 'sales-invoices.php', 'customer-dues.php',
+    'dashboard.php'];   /* audited 2026-09 from the user's own source: main.mf-main ok, 1 id'd
+    modal, 0 top-level const/let, DCL-gated init, no location APIs, 2 head <style> migrated
+    by navStyles; charts.js needs the re-entry fix that shipped in the same build */
   MF.navGuards = [];                     /* fn({to,from}) -> reason to veto   */
   /* A page script that never finishes loading must not freeze the rest of the page.
      Without this guard a dead CDN or a blocked subresource leaves the swap awaiting an
      event that never arrives, and the arriving page has no behaviour at all. */
   MF.navScriptTimeout = 8000;
+  /* app.js and app-v11.js are the SAME program under two names — dashboard.php:273 still
+     references app.js, and I keep that copy uploaded so it works either way. Deduping by
+     resolved URL alone would let a swap append app-v11.js next to a live app.js and boot
+     the app twice. These names are shared by every page, so their basename is what matters. */
+  MF.navShared = ['app.js', 'app-v11.js', 'data.js', 'config.js'];
 
   let navPageNodes = [];   /* nodes belonging to the page currently displayed */
   let navPageHooks = [];   /* window/document listeners that page added       */
   let navPageTimers = [];  /* intervals that page started                     */
   let navStyleNodes = [];  /* <style>/<link> that page shipped in its <head>   */
+  /* Page-owned <script src> nodes we appended. They MUST leave with the page:
+     navScripts() skips anything still present in the live document, so a script that
+     survives a visit is never re-fetched on the next one. Measured on dashboard.php,
+     which publishes window.MFCharts from assets/js/charts.js and then guards on it
+     (:380) and creates charts at :555 with no destroy() — leaving and returning was as
+     broken as entering had been. */
+  let navPageScripts = [];
+  /* POS adoption (app.js:2001) MOVES the till's own #posRxPend/#posScanRx pills into
+     #mfRxChips. Those nodes belong to the POS page, so a later swap has to hand them back,
+     or they are torn down with the page and the slot stays empty forever: that is the exact
+     sequence reported — retail-pos first, then sales-invoices, chips gone, and
+     wireRxChips() had returned early on POS so #mfRxChipCss was never injected either. */
+  let navAdoptedPills = [];
   let navAttributing = false;
   let navSeq = 0;
 
@@ -1203,6 +1226,9 @@ window.MF = window.MF || {};
        them exactly the way the head case did. A <style> in body still applies normally. */
     if (doc.body) doc.body.querySelectorAll('style').forEach(function (st) {
       if (st.id) return;
+      /* #mfRxChipCss is app.js's own, injected after the snapshot below is taken; a body
+         <style> inside the topbar would likewise be chrome, not page content. */
+      if (st.closest && st.closest('#mfRxChips, #mf-topbar')) return;
       if (m && m.contains(st)) return;   /* already travelling inside <main> */
       out.push(st);
     });
@@ -1257,15 +1283,24 @@ window.MF = window.MF || {};
     const keyOf = function (src) {
       try { return new URL(src, location.href).href; } catch (e) { return String(src); }
     };
+    const shared = (MF.navShared || []);
+    const liveBase = {};
     document.querySelectorAll('script[src]').forEach(function (l) {
       const h = l.getAttribute('src');
-      if (h) loaded[keyOf(h)] = 1;
+      if (!h) return;
+      loaded[keyOf(h)] = 1;
+      liveBase[h.split('/').pop()] = 1;
     });
+    const alreadyShared = function (base) {
+      if (shared.indexOf(base) === -1) return false;
+      for (let i = 0; i < shared.length; i++) { if (liveBase[shared[i]]) return true; }
+      return false;
+    };
     doc.body.querySelectorAll('script').forEach(function (sc) {
       const src = sc.getAttribute('src');
       if (src) {
         const k = keyOf(src);
-        if (loaded[k]) return;
+        if (loaded[k] || alreadyShared(src.split('/').pop())) return;
         loaded[k] = 1;
         out.push({ src: k });
         return;
@@ -1287,13 +1322,26 @@ window.MF = window.MF || {};
       /* The registry keys on the element, not the DOM. A modal left registered
          while its node is removed makes the NEXT element with that id refuse to
          open, which looks like a dead button on the page you just arrived on. */
-      if (inst) { try { inst.dispose(); } catch (e) {} }
+      if (inst) { try { inst.dispose(); } catch (e) { } }
     });
   }
 
   /* `keep` is the node about to be replaced in place: <main> has to stay attached
      or replaceWith() is a silent no-op on a detached element. That was the first
      bug in this file and it failed as an empty page, not an error. */
+  function navRewireChips() {
+    const slot = document.getElementById('mfRxChips');
+    if (!slot) return;                       /* no topbar on this page: nothing to do */
+    /* Clear it: the pills that were in there have already been handed back to their own markup
+       by navTeardown, and renderTopbar may have re-parented one into this fresh slot. Leaving
+       that behind both blocks the rebuild (dedupe guard) and shows a stale till button. */
+    while (slot.firstChild) slot.removeChild(slot.firstChild);
+    /* No "is this the till?" test here: navTeardown hands the adopted pills back to their own
+       markup first, so an empty slot genuinely means nobody wired it. wireRxChips is idempotent
+       and adopts on its own if #posScanRx happens to be on screen. */
+    if (typeof wireRxChips === 'function') wireRxChips(false);
+  }
+
   function navTeardown(keep) {
     navAttributing = false;
     if (navHoldT) { clearTimeout(navHoldT); navHoldT = 0; }
@@ -1303,14 +1351,31 @@ window.MF = window.MF || {};
       if (host.querySelectorAll) host.querySelectorAll('.modal').forEach(navDispose);
     });
     navPageHooks.forEach(function (L) {
-      try { L[0].removeEventListener(L[1], L[2], L[3]); } catch (e) {}
+      try { L[0].removeEventListener(L[1], L[2], L[3]); } catch (e) { }
     });
     navPageHooks = [];
-    navPageTimers.forEach(function (id) { try { clearInterval(id); } catch (e) {} });
+    navPageTimers.forEach(function (id) { try { clearInterval(id); } catch (e) { } });
     navPageTimers = [];
+    /* Handed back BEFORE <main> is detached: if the pills' original parent is already out of
+       the document, re-inserting them would put the till buttons in an orphan. Measured — with
+       the wrong order the adopted pill stayed in the slot, which looks like a leftover POS
+       button in the chrome. */
+    navAdoptedPills.forEach(function (a) {
+      try {
+        /* Detach from the slot FIRST. renderTopbar() re-appends any in-document node back into
+           the freshly built slot (app.js:1763) and its `lastTopHtml === topHtml` guard then
+           SKIPS the rebuild — so a pill left in the DOM at this point reappears in the new
+           chrome and the two global chips never get built. Measured, not theorised. */
+        if (a.el.parentNode) a.el.parentNode.removeChild(a.el);
+        if (a.parent && a.parent.isConnected) a.parent.insertBefore(a.el, a.next || null);
+      } catch (e) { }
+    });
+    navAdoptedPills = [];
     navPageNodes.forEach(function (el) { if (el !== keep && el.parentNode) el.parentNode.removeChild(el); });
     /* Leaving a page must also take its CSS with it, or page A's .mf-stat rules keep
        painting page B — the leak is invisible until two pages style one class apart. */
+    navPageScripts.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    navPageScripts = [];
     navStyleNodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
     navStyleNodes = [];
     navPageNodes = [];
@@ -1341,7 +1406,7 @@ window.MF = window.MF || {};
       const r = fn();
       if (r && typeof r.then === 'function') {
         return r.then(function (v) { navHold(); return v; },
-                      function (e) { navHold(); throw e; });
+          function (e) { navHold(); throw e; });
       }
       navHold();
       return r;
@@ -1477,14 +1542,14 @@ window.MF = window.MF || {};
       /* The extension rule answers manufacturers.php with a 301 to /manufacturers.
          Adopting the FINAL url is what keeps the address bar, navKey() and the active
          item agreeing with what a normal reload would have produced. */
-      if (res.url) { try { url = new URL(res.url, location.href); } catch (e) {} }
+      if (res.url) { try { url = new URL(res.url, location.href); } catch (e) { } }
       doc = new DOMParser().parseFromString(await res.text(), 'text/html');
       if (!doc.querySelector('main.mf-main')) throw new Error('page markup not found');
     } catch (e) {
       if (seq !== navSeq) return false;
       navBar(false);
       /* R26: a failure must be visible AND must still get the user there. */
-      if (MF.toast) { try { MF.toast('Opening it as a full page (' + e.message + ')', 'warn'); } catch (x) {} }
+      if (MF.toast) { try { MF.toast('Opening it as a full page (' + e.message + ')', 'warn'); } catch (x) { } }
       MF.forceNav(url.href);
       return false;
     }
@@ -1508,7 +1573,7 @@ window.MF = window.MF || {};
 
     const styles = navStyles(doc);
     styles.forEach(function (n) {
-      try { n.setAttribute('data-mf-navpage', navBase(url.href)); } catch (e) {}
+      try { n.setAttribute('data-mf-navpage', navBase(url.href)); } catch (e) { }
       document.head.appendChild(n);   /* appended last: same cascade position it had */
       navStyleNodes.push(n);
     });
@@ -1516,10 +1581,10 @@ window.MF = window.MF || {};
     navPageNodes = navCollect(document);
 
     if (doc.title) document.title = doc.title;
-    try { document.body.dataset.page = navBase(url.href).replace(/\.php$/, ''); } catch (e) {}
-    if (doPush) { try { history.pushState({ mfNav: url.href }, '', url.href); } catch (e) {} }
+    try { document.body.dataset.page = navBase(url.href).replace(/\.php$/, ''); } catch (e) { }
+    if (doPush) { try { history.pushState({ mfNav: url.href }, '', url.href); } catch (e) { } }
     navMarkActive();   /* AFTER pushState: the matcher reads window.location */
-    try { window.scrollTo(0, 0); } catch (e) {}
+    try { window.scrollTo(0, 0); } catch (e) { }
 
     try {
       /* awaited so attribution stays on across the network wait, and so an inline script
@@ -1538,17 +1603,18 @@ window.MF = window.MF || {};
               };
               const wait = Number(MF.navScriptTimeout);
               guard = setTimeout(function () {
-                if (MF.toast) { try { MF.toast('Still waiting on ' + item.src.split('/').pop() + ' — continuing without it', 'warn'); } catch (x) {} }
+                if (MF.toast) { try { MF.toast('Still waiting on ' + item.src.split('/').pop() + ' — continuing without it', 'warn'); } catch (x) { } }
                 finish();
               }, wait > 0 ? wait : 8000);
               const sc = document.createElement('script');
               sc.src = item.src;
               sc.addEventListener('load', finish);
               sc.addEventListener('error', function () {
-                if (MF.toast) { try { MF.toast('Could not load ' + item.src.split('/').pop(), 'warn'); } catch (x) {} }
+                if (MF.toast) { try { MF.toast('Could not load ' + item.src.split('/').pop(), 'warn'); } catch (x) { } }
                 finish();
               });
               document.body.appendChild(sc);
+              navPageScripts.push(sc);
             });
             continue;
           }
@@ -1559,8 +1625,13 @@ window.MF = window.MF || {};
       });
     } catch (e) {
       console.error('[nav] page script error', e);
-      if (MF.toast) { try { MF.toast('This page reported an error: ' + e.message, 'err'); } catch (x) {} }
+      if (MF.toast) { try { MF.toast('This page reported an error: ' + e.message, 'err'); } catch (x) { } }
     }
+    /* The chips are always-on chrome, but wireRxChips() runs once at boot and the POS branch
+       returns early without injecting them. Re-wire after each swap — cheap, idempotent, and
+       it refuses to double up: if the slot already holds buttons (adopted or global) we leave
+       it alone, and #mfRxChipCss is guarded by id inside wireRxChips(). */
+    try { navRewireChips(); } catch (e) { }
     navBar(false);
     return true;
   }
@@ -1569,9 +1640,11 @@ window.MF = window.MF || {};
   /* Introspection for exactly one question: is the current page's bookkeeping
      actually being recorded? Read it after a click, before and after a swap. */
   MF.navDebug = function () {
-    return { intercept: (MF.intercept || []).slice(), hooks: navPageHooks.length,
+    return {
+      intercept: (MF.intercept || []).slice(), hooks: navPageHooks.length,
       nodes: navPageNodes.length, timers: navPageTimers.length, page: navBase(location.href),
-      attributing: navAttributing };
+      attributing: navAttributing
+    };
   };
 
   function navIntercept() {
@@ -1800,7 +1873,7 @@ window.MF = window.MF || {};
         const u = (r && r.data) || {};
         if (u.name) MF._me = u;
         paint(u);
-      }).catch(() => {});
+      }).catch(() => { });
     } catch (e) { }
   }
 
@@ -1958,9 +2031,13 @@ window.MF = window.MF || {};
    the REAL pill buttons (with their full engines) are relocated into this slot —
    one source of truth, zero duplication. Everywhere else a lightweight poller
    (30 s, paused on hidden tabs) keeps counts honest and glows on increase. */
-  function wireRxChips() {
+  function wireRxChips(pollNow) {
     const slot = document.getElementById('mfRxChips');
     if (!slot) return;
+    /* Idempotent by design. It now runs after every swap (navRewireChips), and without this
+       the 30 s poller below would be installed once per visit and stack up. The POS branch is
+       guarded separately by #posScanRx, so an adopted pill never counts as "already wired". */
+    if (document.getElementById('glbScanRx') || document.getElementById('glbRxPend')) return;
     const paintBellDot = () => {
       const dot = document.querySelector('#mf-topbar .mf-dot');
       if (!dot) return;
@@ -1973,7 +2050,12 @@ window.MF = window.MF || {};
 
     if (document.getElementById('posScanRx')) {
       // POS page: adopt the native pills — engines untouched, single source of truth.
-      ['posRxPend', 'posScanRx'].forEach((pid) => { const el = document.getElementById(pid); if (el) slot.appendChild(el); });
+      ['posRxPend', 'posScanRx'].forEach((pid) => {
+        const el = document.getElementById(pid);
+        if (!el) return;
+        navAdoptedPills.push({ el: el, parent: el.parentNode, next: el.nextSibling });
+        slot.appendChild(el);
+      });
       setInterval(paintBellDot, 3000);
       paintBellDot();
       return;
@@ -2030,7 +2112,10 @@ window.MF = window.MF || {};
       } catch (e) { /* network blip — next poll */ }
       paintBellDot();
     }
-    pollChips();
+    /* pollNow=false on the post-swap rewire: two requests per click would break the
+       "a swap re-runs no API call" invariant (measured by intercept.cjs section 1). The
+       30 s tick below still fills the counts, and they start at 0 like a fresh boot does. */
+    if (pollNow !== false) pollChips();
     setInterval(() => { if (!document.hidden) pollChips(); }, 30000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) pollChips(); });
   }
