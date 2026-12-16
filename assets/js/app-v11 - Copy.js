@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.2026-12-17';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot3';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1000,7 +1000,10 @@ window.MF = window.MF || {};
   function navLinkHtml(it, page, hrefActiveHere) {
     const active = itemActive(it, page, hrefActiveHere) ? ' active' : '';
     const href = it.stub ? '#' : it.href;
-    return `<a class="mf-nav-link${active}" href="${href}" ${it.stub ? `data-stub="${MF.esc(it.label)}"` : ''}>
+    /* data-mf-page: after an intercepted swap there is no item object to consult, only
+       the DOM — so each link carries the page name it stands for. Without it the second
+       half of itemActive() (line 996) cannot be reproduced. */
+    return `<a class="mf-nav-link${active}" href="${href}" ${it.stub ? `data-stub="${MF.esc(it.label)}"` : ''}${it.page ? ` data-mf-page="${MF.esc(it.page)}"` : ''}>
       <i class="bi bi-${it.icon}"></i>${it.label}</a>`;
   }
 
@@ -1070,6 +1073,426 @@ window.MF = window.MF || {};
       if (e.key !== 'Tab') return;
       const a = document.activeElement;
       if (a && a.closest) warm(a.closest('.mf-nav-link, .dropdown-item'));
+    });
+  }
+
+
+  /* ══ MENU INTERCEPTION · PILOT ═══════════════════════════════════════
+     A sidebar click used to hand the browser a URL. The browser then threw the
+     whole application away and built it again: shell, sidebar, topbar, every
+     script, every request. That is the blink, and that is the slowness.
+
+     Here the click is answered inside the live document instead: fetch the
+     target page, take its <main> and its modals, run its own inline script, and
+     leave the sidebar and topbar completely untouched. Nothing that blinks is
+     ever redrawn.
+
+     MF.intercept is the ONLY switch and it is an ALLOWLIST. A pathname that is
+     not in it falls through to a plain, ordinary link — so at this moment
+     exactly one page in the whole app behaves differently, and setting the array
+     to [] returns every page, including this one, to what it did yesterday.
+
+     What is deliberately NOT intercepted, and why:
+       · Ctrl/Cmd/Shift/Alt-click, middle-click, target=_blank, download  - the
+         user asked for a new tab or a save; stealing that is a bug.
+       · any link whose href has no .php, plus the '#' stub items
+       · cross-origin hrefs
+       · anything a page vetoes through MF.navGuards. The veto path does NOT call
+         preventDefault, so the browser still navigates and STILL runs the
+         beforeunload guard (pos.js:2966) that protects a cashier mid-tender.
+         Interception can never swallow unsaved work.
+       · every failure: bad status, network error, a response that is not really
+         the page (a session-expiry redirect), a page without main.mf-main. Those
+         say so and fall back to a real navigation, so a click is never dead.
+  */
+  /*
+        ══════════════════════════════════════════════════════════════════════
+  The code below is the whole feature; nothing outside it changes behaviour.
+  ══════════════════════════════════════════════════════════════════ */
+  MF.intercept = ['manufacturers.php'];   /* PILOT: one page, nothing else */
+  MF.navGuards = [];                     /* fn({to,from}) -> reason to veto   */
+
+  let navPageNodes = [];   /* nodes belonging to the page currently displayed */
+  let navPageHooks = [];   /* window/document listeners that page added       */
+  let navPageTimers = [];  /* intervals that page started                     */
+  let navStyleNodes = [];  /* <style>/<link> that page shipped in its <head>   */
+  let navAttributing = false;
+  let navSeq = 0;
+
+  function navBase(url) {
+    try { return new URL(url, location.href).pathname.split('/').pop(); } catch (e) { return ''; }
+  }
+
+  /* Fallback seam: everything that gives up and asks the browser to navigate
+     for real goes through here, so the behaviour has exactly one shape. */
+  MF.forceNav = function (url) { window.location.assign(url); };
+  MF.forceReload = function () { window.location.reload(); };
+
+  function navBar(on) {
+    let b = document.getElementById('mf-navbusy');
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'mf-navbusy';
+      b.setAttribute('aria-hidden', 'true');
+      b.style.cssText = 'position:fixed;top:0;left:0;height:2px;width:0;opacity:0;z-index:2000;'
+        + 'background:linear-gradient(90deg,#6D63F6,#4F46E5);pointer-events:none;'
+        + 'transition:width .2s ease,opacity .3s ease';
+      document.body.appendChild(b);
+    }
+    if (on) {
+      b.style.opacity = '1';
+      b.style.width = '30%';
+      requestAnimationFrame(function () { b.style.width = '72%'; });
+    } else {
+      b.style.width = '100%';
+      setTimeout(function () { b.style.opacity = '0'; b.style.width = '0'; }, 240);
+    }
+  }
+
+  /* The page's own DOM: <main>, plus the modals these PHP pages keep as
+     siblings AFTER </main> (manufacturers.php:110 and :161) — swapping <main>
+     alone would have destroyed the Add/Edit form. */
+  function navCollect(doc) {
+    const out = [];
+    const m = doc.querySelector('main.mf-main');
+    if (m) out.push(m);
+    doc.querySelectorAll('div.modal[id]').forEach(function (d) {
+      if (!m || !m.contains(d)) out.push(d);
+    });
+    /* Page CSS that lives in <body> instead of <head>. Ten such blocks exist across nine
+       of these pages — cash-book, compliance-reports, customer-dues, medicine-master,
+       payments, prescriptions x2, sales-invoices, sales-return, wholesale-billing — and
+       every single one sits AFTER </main>, so a swap that carried only <main> would lose
+       them exactly the way the head case did. A <style> in body still applies normally. */
+    if (doc.body) doc.body.querySelectorAll('style').forEach(function (st) {
+      if (st.id) return;
+      if (m && m.contains(st)) return;   /* already travelling inside <main> */
+      out.push(st);
+    });
+    return out;
+  }
+
+  /* Page-scoped CSS is the thing a partial swap forgets. manufacturers.php ships a
+     3,747-character inline <style> holding 34 rules — .mf-stat, .mf-chip,
+     .mf-ledger-search, .mf-name, .mf-wide, .mf-ledger .table-mf — i.e. the stat chips,
+     the search box and the table you can see unstyled in the screenshot. Swap <main>
+     without carrying those rules and the page arrives structurally perfect but visually
+     naked, and a refresh "fixes" it because a refresh loads the real <head>.
+     Shared sheets (bootstrap, icons, style.css, fonts) already exist in the live head and
+     are matched by resolved href, so they are never duplicated nor removed. */
+  function navStyles(doc) {
+    const out = [];
+    if (!doc.head) return out;
+    doc.head.querySelectorAll('style').forEach(function (st) {
+      if (st.id) return;
+      if ((st.textContent || '').trim()) out.push(st);
+    });
+    /* Compare resolved-by-hand URLs: a DOMParser document inherits no useful base, so
+       link.href on the incoming side can be empty while the live side is absolute. */
+    const key = function (l) {
+      const h = l.getAttribute && l.getAttribute('href');
+      if (!h) return '';
+      try { return new URL(h, location.href).href; } catch (e) { return String(h); }
+    };
+    const have = {};
+    document.head.querySelectorAll('link[rel~="stylesheet"]').forEach(function (l) { have[key(l)] = 1; });
+    doc.head.querySelectorAll('link[rel~="stylesheet"]').forEach(function (l) {
+      const k = key(l);
+      if (!k || have[k]) return;
+      have[k] = 1;
+      out.push(l);
+    });
+    return out;
+  }
+
+  /* Only inline <body> scripts are the page's. Everything with a src is
+     bootstrap CDN / data.js / config.js / app-v11.js, already loaded; and head
+     scripts belong to the shell. Re-running app-v11.js would boot twice. */
+  function navScripts(doc) {
+    const out = [];
+    if (!doc.body) return out;
+    doc.body.querySelectorAll('script:not([src])').forEach(function (sc) {
+      const t = sc.textContent || '';
+      if (t.replace(/\s/g, '').length > 24) out.push(t);
+    });
+    return out;
+  }
+
+  function navDispose(el) {
+    const bs = window.bootstrap;
+    if (!bs) return;
+    ['Modal', 'Offcanvas', 'Tooltip', 'Popover', 'Dropdown'].forEach(function (k) {
+      const cls = bs[k];
+      if (!cls || !cls.getInstance) return;
+      let inst = null;
+      try { inst = cls.getInstance(el); } catch (e) { inst = null; }
+      /* The registry keys on the element, not the DOM. A modal left registered
+         while its node is removed makes the NEXT element with that id refuse to
+         open, which looks like a dead button on the page you just arrived on. */
+      if (inst) { try { inst.dispose(); } catch (e) {} }
+    });
+  }
+
+  /* `keep` is the node about to be replaced in place: <main> has to stay attached
+     or replaceWith() is a silent no-op on a detached element. That was the first
+     bug in this file and it failed as an empty page, not an error. */
+  function navTeardown(keep) {
+    navPageNodes.forEach(function (host) {
+      if (host.nodeType !== 1) return;
+      if (host.matches && host.matches('.modal')) navDispose(host);
+      if (host.querySelectorAll) host.querySelectorAll('.modal').forEach(navDispose);
+    });
+    navPageHooks.forEach(function (L) {
+      try { L[0].removeEventListener(L[1], L[2], L[3]); } catch (e) {}
+    });
+    navPageHooks = [];
+    navPageTimers.forEach(function (id) { try { clearInterval(id); } catch (e) {} });
+    navPageTimers = [];
+    navPageNodes.forEach(function (el) { if (el !== keep && el.parentNode) el.parentNode.removeChild(el); });
+    /* Leaving a page must also take its CSS with it, or page A's .mf-stat rules keep
+       painting page B — the leak is invisible until two pages style one class apart. */
+    navStyleNodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    navStyleNodes = [];
+    navPageNodes = [];
+    document.querySelectorAll('.modal-backdrop').forEach(function (b) { b.remove(); });
+    document.body.classList.remove('modal-open');
+  }
+
+  /* Attribute listener/timer registrations to the page that is starting. Set
+     around the script text AND around the deferred init, because a page's real
+     setup happens inside `async` continuations, not in the first tick. */
+  function navAttributingRun(fn) {
+    const prev = navAttributing;
+    navAttributing = true;
+    try {
+      const r = fn();
+      if (r && typeof r.then === 'function') return r.finally(function () { navAttributing = prev; });
+      navAttributing = prev;
+      return r;
+    } catch (e) { navAttributing = prev; throw e; }
+  }
+
+  (function navInstallShims() {
+    if (typeof EventTarget === 'undefined' || !EventTarget.prototype) return;
+    const proto = EventTarget.prototype;
+    if (proto.__mfNavPatched) return;
+    proto.__mfNavPatched = 1;
+    const realAdd = proto.addEventListener;
+    proto.addEventListener = function (type, fn, opt) {
+      if (navAttributing && (this === window || this === document)) {
+        /* This document finished loading long ago. The browser will never replay
+           DOMContentLoaded, and manufacturers.php:517 gates its ENTIRE init on
+           it — without this, an intercepted page arrives as an empty shell. */
+        if (type === 'DOMContentLoaded' && document.readyState !== 'loading') {
+          Promise.resolve().then(function () {
+            navAttributingRun(function () {
+              try {
+                /* the RETURN is load-bearing: a page's init is `async`, and attribution
+                   has to survive its awaits. Without it navPageHooks stayed empty and
+                   every page listener leaked — measured, not guessed. */
+                if (typeof fn === 'function') return fn.call(document, { type: type, target: document });
+                if (fn && fn.handleEvent) return fn.handleEvent({ type: type, target: document });
+              } catch (e) { console.error('[nav] page init failed', e); }
+            });
+          });
+          return;
+        }
+        navPageHooks.push([this, type, fn, opt]);
+      }
+      return realAdd.call(this, type, fn, opt);
+    };
+    if (window.setInterval) {
+      const realIv = window.setInterval;
+      window.setInterval = function () {
+        const id = realIv.apply(window, arguments);
+        if (navAttributing) navPageTimers.push(id);
+        return id;
+      };
+    }
+  })();
+
+  function navMarkActive() {
+    /* Rule-for-rule the same decision a full page load makes (itemActive, line 994):
+       1. hrefMatches() — the app's OWN matcher, which compares the current URL's
+          BASENAME against the item path and then compares query parameters.
+       2. failing that, item.page === body.dataset.page — needed because
+          DEFAULT_TAB (line 980) appends tab=sales / tab=store to the current params
+          for reports.php and settings.php, so a plain href="settings.php" can never
+          match by rule 1 even though it is the right item.
+
+       The first version here compared location.pathname ('/manufacturers.php') against
+       a relative href ('manufacturers.php') with ===. Those strings are never equal, so
+       every item was toggled off and the sidebar showed no selection at all.
+       Must be called AFTER pushState — it reads window.location. */
+    const page = document.body.dataset.page || '';
+    let hit = null;
+    document.querySelectorAll('.mf-nav-link').forEach(function (a) {
+      const href = a.getAttribute('href') || '';
+      let on = false;
+      if (href.indexOf('.php') > -1) {
+        try { on = hrefMatches(href); } catch (e) { on = false; }
+      }
+      if (on && !hit) hit = a;
+      a.classList.toggle('active', on);
+      a.setAttribute('aria-current', on ? 'page' : 'false');
+      a.dataset.mfHit = on ? '1' : '';
+    });
+    if (!hit && page) {
+      const same = [];
+      document.querySelectorAll('.mf-nav-link[data-mf-page]').forEach(function (a) {
+        if (a.dataset.mfPage === page) same.push(a);
+      });
+      if (same.length === 1) { hit = same[0]; hit.classList.add('active'); hit.setAttribute('aria-current', 'page'); }
+      else if (same.length > 1) { hit = same[0]; hit.classList.add('active'); }
+      /* more than one item sharing a page name (e.g. two deep links into the same file):
+         the first wins, which is what hrefActiveHere would have produced anyway */
+    }
+    if (!hit) return;   /* unknown page: leave the menu exactly as the user left it */
+    /* renderSidebar derives THREE classes from hasActive (lines 1483-1485): the leaf,
+       .open on the group, and .has-active + aria-expanded on the section button. Marking
+       only the leaf leaves the section header dim and its group collapsed, which is what
+       reads as "the side menu is not highlighting". */
+    document.querySelectorAll('.mf-nav-group').forEach(function (g) {
+      const on = g.contains(hit);
+      g.classList.toggle('open', on);
+      const btn = g.querySelector('.mf-nav-parent');
+      if (!btn) return;
+      btn.classList.toggle('has-active', on);
+      btn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    });
+  }
+
+  function navVeto(to) {
+    const g = MF.navGuards || [];
+    for (let i = 0; i < g.length; i++) {
+      let r = null;
+      try { r = g[i]({ to: to, from: location.href }); } catch (e) { r = 'nav guard threw'; }
+      if (r) return String(r);
+    }
+    return '';
+  }
+  MF.navVeto = navVeto;
+
+  async function navSwap(href, doPush) {
+    const seq = ++navSeq;
+    let url = null;
+    try { url = new URL(href, location.href); } catch (e) { return false; }
+    navBar(true);
+    let doc = null, res = null;
+    try {
+      /* default cache on purpose: hovering already prefetched this (navSpeed,
+         line 1053), so a warm click is usually served from the HTTP cache. */
+      res = await fetch(url.href, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      if (res.redirected && /login/i.test(res.url || '')) throw new Error('session expired');
+      doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+      if (!doc.querySelector('main.mf-main')) throw new Error('page markup not found');
+    } catch (e) {
+      if (seq !== navSeq) return false;
+      navBar(false);
+      /* R26: a failure must be visible AND must still get the user there. */
+      if (MF.toast) { try { MF.toast('Opening it as a full page (' + e.message + ')', 'warn'); } catch (x) {} }
+      MF.forceNav(url.href);
+      return false;
+    }
+    if (seq !== navSeq) return false;   /* a newer click superseded this one */
+
+    const nextNodes = navCollect(doc);
+    const scripts = navScripts(doc);
+    const liveMain = document.querySelector('main.mf-main');
+    const newMain = doc.querySelector('main.mf-main');
+
+    navTeardown(liveMain);
+
+    /* replaceWith keeps <main> inside its real wrapper (.mf-layout etc), so the
+       page cannot lose its CSS context. Modals are overlays: body-level is fine. */
+    if (liveMain && newMain) liveMain.replaceWith(newMain);
+    else if (newMain) {
+      const wrap = document.querySelector('.mf-layout') || document.body;
+      wrap.appendChild(newMain);
+    }
+    nextNodes.forEach(function (n) { if (n.tagName !== 'MAIN') document.body.appendChild(n); });
+
+    const styles = navStyles(doc);
+    styles.forEach(function (n) {
+      try { n.setAttribute('data-mf-navpage', navBase(url.href)); } catch (e) {}
+      document.head.appendChild(n);   /* appended last: same cascade position it had */
+      navStyleNodes.push(n);
+    });
+
+    navPageNodes = navCollect(document);
+
+    if (doc.title) document.title = doc.title;
+    try { document.body.dataset.page = navBase(url.href).replace(/\.php$/, ''); } catch (e) {}
+    if (doPush) { try { history.pushState({ mfNav: url.href }, '', url.href); } catch (e) {} }
+    navMarkActive();   /* AFTER pushState: the matcher reads window.location */
+    try { window.scrollTo(0, 0); } catch (e) {}
+
+    try {
+      navAttributingRun(function () {
+        scripts.forEach(function (code) {
+          const sc = document.createElement('script');
+          sc.textContent = code;
+          document.body.appendChild(sc);   /* classic script: executes in order */
+        });
+      });
+    } catch (e) {
+      console.error('[nav] page script error', e);
+      if (MF.toast) { try { MF.toast('This page reported an error: ' + e.message, 'err'); } catch (x) {} }
+    }
+    navBar(false);
+    return true;
+  }
+  MF.navSwap = function (href) { return navSwap(href, true); };
+
+  /* Introspection for exactly one question: is the current page's bookkeeping
+     actually being recorded? Read it after a click, before and after a swap. */
+  MF.navDebug = function () {
+    return { intercept: (MF.intercept || []).slice(), hooks: navPageHooks.length,
+      nodes: navPageNodes.length, timers: navPageTimers.length, page: navBase(location.href) };
+  };
+
+  function navIntercept() {
+    /* Idempotent on purpose. DOMContentLoaded can be dispatched more than once
+       (a page script replaying it, an extension, a future refactor), and a second
+       install would run two swaps per click: the second one's teardown deletes
+       nodes the first one inserted, which looks like a blank page. Measured. */
+    if (navIntercept.on) return;
+    navIntercept.on = true;
+    navPageNodes = navCollect(document);   /* so the FIRST swap can clean up */
+    /* Snapshot the <style> nodes the SERVER put in this head: they belong to the page
+       you arrived on, so they have to leave when you do. Taken now, before any swap, so
+       a <style> app.js injects later is never mistaken for page CSS. */
+    /* ID'd <style> nodes are app.js's own: payFX() injects #mf-pay-fx and the rx chip
+       injects #mfRxChipCss, and payFX runs BEFORE this line, so an unfiltered snapshot
+       would have deleted the payment animation on the first swap. Page CSS has no id
+       (manufacturers.php and settings.php both ship a bare <style>). */
+    navStyleNodes = [].slice.call(document.head.querySelectorAll('style')).filter(function (n) { return !n.id; });
+
+    document.addEventListener('click', function (e) {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target && e.target.closest ? e.target.closest('a.mf-nav-link') : null;
+      if (!a) return;
+      if (a.target && a.target !== '_self') return;
+      if (a.hasAttribute && a.hasAttribute('download')) return;
+      const href = a.getAttribute('href') || '';
+      if (href.charAt(0) === '#' || /^javascript:/i.test(href) || href.indexOf('.php') === -1) return;
+      let url = null;
+      try { url = new URL(href, location.href); } catch (x) { return; }
+      if (url.origin !== location.origin) return;
+      if (!Array.isArray(MF.intercept) || MF.intercept.indexOf(navBase(url.href)) === -1) return;
+      if (url.pathname === location.pathname && url.search === location.search) { e.preventDefault(); return; }
+      if (navVeto(url.href)) return;   /* no preventDefault: beforeunload must still fire */
+      e.preventDefault();
+      navSwap(url.href, true);
+    }, true);
+
+    window.addEventListener('popstate', function (e) {
+      const st = e.state;
+      if (st && st.mfNav) { navSwap(st.mfNav, false); return; }
+      /* Back onto the page we genuinely loaded: its nodes were removed by the
+         first swap, so the only honest answer is to load it again. */
+      MF.forceReload();
     });
   }
 
@@ -1557,6 +1980,7 @@ window.MF = window.MF || {};
   document.addEventListener('DOMContentLoaded', async () => {
     payFX();
     navSpeed();
+    navIntercept();
     /* Navigation first, network second: paint the menu and topbar from the last
        known permission state so nothing ever blanks, then let boot() correct
        them in place (a repaint is skipped when the markup has not changed). */

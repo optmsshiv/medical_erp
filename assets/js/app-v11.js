@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot3';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot4';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1109,7 +1109,16 @@ window.MF = window.MF || {};
         ══════════════════════════════════════════════════════════════════════
   The code below is the whole feature; nothing outside it changes behaviour.
   ══════════════════════════════════════════════════════════════════ */
-  MF.intercept = ['manufacturers.php'];   /* PILOT: one page, nothing else */
+  /* Grown after pilot3 was confirmed live end to end. Every name here was audited in
+     the PHP file before it was added: exists, has <main class="mf-main">, one inline
+     script that is IIFE-wrapped with ZERO top-level const/let (so re-running it cannot
+     throw "already declared"), a DOMContentLoaded gate or an immediately-invoked
+     (async function(){ await MF.boot(); load(); })(), and no location.reload /
+     location.href= / history.replaceState that would fight pushState.
+     NEVER add: retail-pos.php, wholesale-billing.php, purchase.php — interception does
+     not fire beforeunload, so a page holding an open cart or tender must keep real links. */
+  MF.intercept = ['manufacturers.php', 'stock-overview.php', 'supplier-dues.php',
+    'purchase-invoices.php', 'medicine-ledger.php', 'categories.php', 'doctors.php'];
   MF.navGuards = [];                     /* fn({to,from}) -> reason to veto   */
 
   let navPageNodes = [];   /* nodes belonging to the page currently displayed */
