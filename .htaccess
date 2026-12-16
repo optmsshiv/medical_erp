@@ -1,44 +1,27 @@
 # ══════════════════════════════════════════════════════════════════════════
-#  OPTMS-RX — APPEND THIS BLOCK TO THE END OF YOUR EXISTING <ROOT>/.htaccess
-#  (the copy you sent is good and is reproduced below so the file is complete;
-#   if your live one already has those lines, append ONLY this section)
-#
-#  WHAT IT DOES
-#    /manufacturers.php  ->  browser shows /manufacturers   (301, GET only)
-#    /manufacturers      ->  server runs manufacturers.php  (internal, URL stays clean)
-#
-#  WHY "GET only" IS NOT OPTIONAL
-#    A 301/302 turns a POST into a GET and THROWS AWAY THE REQUEST BODY. Every form
-#    and every api/v1 write posts to a real .php URL, so redirecting those would
-#    silently destroy the sale you just saved. Both rules below are anchored to
-#    match ONLY a single root-level segment with no slash, which means:
-#        api/v1/bootstrap.php    never touched  (has slashes)
-#        assets/js/app-v11.js    never touched
-#        core/, models/, ...     still blocked by your existing rule above
+#  OPTMS-RX — clean URLs (/manufacturers instead of /manufacturers.php)
 # ══════════════════════════════════════════════════════════════════════════
 
+Options -MultiViews
 RewriteEngine On
 
-# 1. /manufacturers.php -> /manufacturers, for GET requests only.
-#    %{DOCUMENT_ROOT}/$1.php -f  =>  only real pages are rewritten, so a typo still
-#    returns a normal 404 instead of becoming a confusing second URL for nothing.
+# 1. Browser asked for /name.php -> send it to /name (GET only, root-level pages only).
+#    THE_REQUEST is the ORIGINAL request line, so this never fires for the
+#    internal rewrite in rule 2. That is what stops the loop.
 RewriteCond %{REQUEST_METHOD} =GET
+RewriteCond %{THE_REQUEST} "^[A-Z]+ /[a-zA-Z0-9_-]+\.php[ ?]"
 RewriteCond %{DOCUMENT_ROOT}/$1.php -f
-RewriteRule ^([a-zA-Z0-9_-]+)\.php$ /$1 [R=301,L]
+RewriteRule ^([a-zA-Z0-9_-]+)\.php$ /$1 [R=302,L]
 
-# 2. /manufacturers -> manufacturers.php, internally. The visitor never sees the
-#    extension; PHP still resolves SCRIPT_NAME to the real file, so every relative
-#    link (assets/css/style.css, api/v1/...) keeps resolving exactly as before.
+# 2. /name -> name.php internally (URL in the browser stays clean).
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteCond %{DOCUMENT_ROOT}/$1.php -f
 RewriteRule ^([a-zA-Z0-9_-]+)$ /$1.php [L]
 
-# ══════════════════════════════════════════════════════════════════════════
-#  YOUR EXISTING RULES — kept here so you can paste the whole file at once.
-#  Do not delete them: the cache policy is what stopped "I uploaded the new
-#  app-v11.js but the till is still running the old one".
-# ══════════════════════════════════════════════════════════════════════════
+# core/, models/, middleware/ etc. are only ever require()'d by PHP,
+# never requested directly by a browser — block direct access.
+RewriteRule ^(core|models|middleware|config|database|scripts|services|controllers|helpers)/ - [F,L]
 
 # Never serve .env or any dotfile
 <FilesMatch "^\.">
@@ -50,15 +33,8 @@ RewriteRule ^([a-zA-Z0-9_-]+)$ /$1.php [L]
     Require all denied
 </FilesMatch>
 
-# core/, models/, middleware/ etc. are only ever require()'d by PHP,
-# never requested directly by a browser — block direct access.
-RewriteEngine On
-RewriteRule ^(core|models|middleware|config|database|scripts|services|controllers|helpers)/ - [F,L]
-
-# OPTMS-RX — cache policy for the POS app (store root .htaccess)
-# Pages and JS/CSS always revalidate against the server, so "I uploaded the
-# new app-v11.js but nothing changed" cannot happen; the browser may still
-# reuse a copy when the server says it's unchanged (cheap 304), which is correct.
+# Cache policy for the POS app: pages and JS/CSS always revalidate,
+# so a newly uploaded app-v11.js is picked up immediately.
 <IfModule mod_headers.c>
   <FilesMatch "\.(php|html)$">
     Header set Cache-Control "no-store, max-age=0"
