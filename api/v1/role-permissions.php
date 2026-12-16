@@ -56,7 +56,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     } else {
         $rows = $pdo->query('SELECT role, module, allowed FROM role_permissions ORDER BY role, module')->fetchAll();
     }
-    Json::ok(['data' => array_map(fn($r) => ['role' => $r['role'], 'slug' => MenuGate::roleSlug((string) $r['role']), 'module' => $r['module'], 'allowed' => (bool) $r['allowed']], $rows)]);
+    /* ONE read path for both branches, and it hands back what the two consumers already compare:
+       a display label in `role` (settings.php:857 uses ===, app.js:688 is case-insensitive), with
+       the stable identity alongside in `slug`. Storage stays slug-keyed; only the projection is
+       normalised. role_id is included when the tenant's table has it. */
+    Json::ok(['data' => array_map(function ($r) {
+        $out = [
+            'role'    => MenuGate::roleLabel((string) $r['role']),
+            'slug'    => MenuGate::roleSlug((string) $r['role']),
+            'module'  => $r['module'],
+            'allowed' => (bool) $r['allowed'],
+        ];
+        if (isset($r['role_id'])) { $out['role_id'] = $r['role_id']; }
+        return $out;
+    }, $rows)]);
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

@@ -102,6 +102,31 @@ final class MenuGate
         'staff'            => 'staff',
     ];
 
+    /* Read-side contract. Two clients compare the stored role against a DISPLAY label and
+       neither can be changed cheaply here: settings.php:857 does String(r.role) === 'Billing Clerk'
+       to paint a checkbox, and app.js:688 (MF.menuAllowed) does a case-insensitive compare against
+       whoami's role to hide a menu item. Storing slugs while returning labels keeps both of them
+       correct, and the slug still travels in the payload as `slug` for anything that wants it.
+       Must be the app's own casing, because settings.php compares with ===. */
+    public const ROLE_LABELS = [
+        'owner_admin'      => 'Owner / Admin',
+        'pharmacist'       => 'Pharmacist',
+        'billing_clerk'    => 'Billing Clerk',
+        'purchase_manager' => 'Purchase Manager',
+        'staff'            => 'Staff',
+    ];
+
+    /** What a stored role value should be shown as. Unknown/legacy values pass through untouched. */
+    public static function roleLabel(string $stored): string
+    {
+        $key = strtolower(trim($stored));
+        if (isset(self::ROLE_LABELS[$key])) { return self::ROLE_LABELS[$key]; }
+        foreach (self::ROLE_SLUGS as $label => $slug) {
+            if ($slug === $key) { return self::roleLabel($slug); }
+        }
+        return $stored;      // a row written before this change, keyed on the label itself
+    }
+
     /** Display label -> stable slug. roles table wins, then the map, then a derived fallback. */
     public static function roleSlug(string $role): string
     {
