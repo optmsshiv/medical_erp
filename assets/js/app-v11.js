@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot7';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot8';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -341,7 +341,7 @@ window.MF = window.MF || {};
         body: payload ? JSON.stringify(payload) : undefined,
       });
       if (res.status === 401) {
-        if (!location.pathname.endsWith('login.php')) location.replace('login.php');
+        if (!onLoginPage()) location.replace('login.php');
         throw new Error('Session expired');
       }
       let json = {};
@@ -476,7 +476,7 @@ window.MF = window.MF || {};
           });
           if (live && live.status === 401) {
             navCacheClear();
-            if (!location.pathname.endsWith('login.php')) location.replace('login.php');
+            if (!onLoginPage()) location.replace('login.php');
             throw new Error('Session expired');
           }
           if (!live || !live.ok) throw new Error('probe-unreachable');
@@ -558,7 +558,7 @@ window.MF = window.MF || {};
     const groups = scope === true ? null
       : Array.isArray(scope) ? scope
         : (scope && typeof scope === 'object') ? Object.keys(scope)
-          : REHYDRATE_GROUPS[(location.pathname.split('/').pop() || '')] || null;
+          : (REHYDRATE_GROUPS[navKey(location.href) + '.php'] || REHYDRATE_GROUPS[navKey(location.href)] || null);
     if (!groups || !MF._bootP) { MF._bootP = null; return MF.boot(); }
     if (MF.offline) { return MF._bootP.then(function () { return window.MF_DATA; }); }
     MF._bootP = MF._bootP
@@ -980,11 +980,17 @@ window.MF = window.MF || {};
   const DEFAULT_TAB = { 'reports.php': 'sales', 'settings.php': 'store' };
 
   function hrefMatches(href) {
-    const curPath = location.pathname.split('/').pop() || 'index.php';
+    /* under clean URLs the live path is /manufacturers while the menu href still
+       reads manufacturers.php, so compare suffix-blind and key the tab defaults
+       by both forms — otherwise the default tab is never implied and the highlight
+       silently drops. */
+    const curPath = navKey(location.href) || 'index';
     const [itemPath, qs] = href.split('?');
-    if (itemPath !== curPath) return false;
+    if (navKey(itemPath) !== curPath) return false;
+    const curFile = curPath + '.php';
     const curParams = new URLSearchParams(location.search);
-    if (DEFAULT_TAB[curPath] && !curParams.has('tab')) curParams.set('tab', DEFAULT_TAB[curPath]);
+    const dflt = DEFAULT_TAB[curFile] || DEFAULT_TAB[curPath];
+    if (dflt && !curParams.has('tab')) curParams.set('tab', dflt);
     const a = [...new URLSearchParams(qs || '').entries()].sort();
     const b = [...curParams.entries()].sort();
     return a.length === b.length && a.every(([k, v], i) => b[i][0] === k && b[i][1] === v);
@@ -1142,6 +1148,14 @@ window.MF = window.MF || {};
   /* With the .htaccess extension rule live, a real page load ends at /manufacturers while
      the menu link still reads manufacturers.php, and app.js also runs on installs without
      that rule. navKey() is the single comparison both forms agree on. */
+  /* A page's own URL is the one thing the extension rule rewrites, so every
+     "am I on page X" test has to ignore the suffix. The first version of the
+     session guard read location.pathname.endsWith('login.php'); with clean URLs
+     live that is /login, the test is always false, and the page replaces itself
+     with login.php -> 301 -> /login -> replaces itself again: an endless refresh. */
+  function onPage(name) { return navKey(location.href) === name; }
+  function onLoginPage() { return onPage('login'); }
+
   function navKey(url) {
     return navBase(url).replace(/\.php$/, '');
   }

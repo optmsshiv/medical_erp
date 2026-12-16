@@ -35,6 +35,11 @@ RewriteEngine On
 #    NE = do not re-encode; %1/%2 = prefix + name captured by the THE_REQUEST condition.
 #    the (?:/[^/]+)? group lets a single-level subfolder install work too, while still
 #    refusing /api/v1/bootstrap.php (two segments) and /assets/... (not .php)
+#    login.php is deliberately NOT prettified: app.js's session guard asked
+#    "is my URL ...login.php" and, on an old cached copy of app.js, that answer must
+#    still be yes — otherwise the login page replaces itself forever. One condition,
+#    and it costs nothing: the page is a form you reach once.
+RewriteCond %{THE_REQUEST} !^[A-Z]+\ ((?:/[^/]+)?)/login\.php\ [H]
 RewriteCond %{THE_REQUEST} ^[A-Z]+\ ((?:/[^/]+)?)/([a-zA-Z0-9_-]+)\.php\ [H]
 RewriteCond %{REQUEST_METHOD} =GET
 RewriteRule ^([a-zA-Z0-9_-]+)\.php$ %1/%2 [R=301,NE,L]
