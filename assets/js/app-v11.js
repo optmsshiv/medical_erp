@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot1';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot2';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1112,6 +1112,7 @@ window.MF = window.MF || {};
   let navPageNodes = [];   /* nodes belonging to the page currently displayed */
   let navPageHooks = [];   /* window/document listeners that page added       */
   let navPageTimers = [];  /* intervals that page started                     */
+  let navStyleNodes = [];  /* <style>/<link> that page shipped in its <head>   */
   let navAttributing = false;
   let navSeq = 0;
 
@@ -1154,6 +1155,49 @@ window.MF = window.MF || {};
     if (m) out.push(m);
     doc.querySelectorAll('div.modal[id]').forEach(function (d) {
       if (!m || !m.contains(d)) out.push(d);
+    });
+    /* Page CSS that lives in <body> instead of <head>. Ten such blocks exist across nine
+       of these pages — cash-book, compliance-reports, customer-dues, medicine-master,
+       payments, prescriptions x2, sales-invoices, sales-return, wholesale-billing — and
+       every single one sits AFTER </main>, so a swap that carried only <main> would lose
+       them exactly the way the head case did. A <style> in body still applies normally. */
+    if (doc.body) doc.body.querySelectorAll('style').forEach(function (st) {
+      if (st.id) return;
+      if (m && m.contains(st)) return;   /* already travelling inside <main> */
+      out.push(st);
+    });
+    return out;
+  }
+
+  /* Page-scoped CSS is the thing a partial swap forgets. manufacturers.php ships a
+     3,747-character inline <style> holding 34 rules — .mf-stat, .mf-chip,
+     .mf-ledger-search, .mf-name, .mf-wide, .mf-ledger .table-mf — i.e. the stat chips,
+     the search box and the table you can see unstyled in the screenshot. Swap <main>
+     without carrying those rules and the page arrives structurally perfect but visually
+     naked, and a refresh "fixes" it because a refresh loads the real <head>.
+     Shared sheets (bootstrap, icons, style.css, fonts) already exist in the live head and
+     are matched by resolved href, so they are never duplicated nor removed. */
+  function navStyles(doc) {
+    const out = [];
+    if (!doc.head) return out;
+    doc.head.querySelectorAll('style').forEach(function (st) {
+      if (st.id) return;
+      if ((st.textContent || '').trim()) out.push(st);
+    });
+    /* Compare resolved-by-hand URLs: a DOMParser document inherits no useful base, so
+       link.href on the incoming side can be empty while the live side is absolute. */
+    const key = function (l) {
+      const h = l.getAttribute && l.getAttribute('href');
+      if (!h) return '';
+      try { return new URL(h, location.href).href; } catch (e) { return String(h); }
+    };
+    const have = {};
+    document.head.querySelectorAll('link[rel~="stylesheet"]').forEach(function (l) { have[key(l)] = 1; });
+    doc.head.querySelectorAll('link[rel~="stylesheet"]').forEach(function (l) {
+      const k = key(l);
+      if (!k || have[k]) return;
+      have[k] = 1;
+      out.push(l);
     });
     return out;
   }
@@ -1202,6 +1246,10 @@ window.MF = window.MF || {};
     navPageTimers.forEach(function (id) { try { clearInterval(id); } catch (e) {} });
     navPageTimers = [];
     navPageNodes.forEach(function (el) { if (el !== keep && el.parentNode) el.parentNode.removeChild(el); });
+    /* Leaving a page must also take its CSS with it, or page A's .mf-stat rules keep
+       painting page B — the leak is invisible until two pages style one class apart. */
+    navStyleNodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    navStyleNodes = [];
     navPageNodes = [];
     document.querySelectorAll('.modal-backdrop').forEach(function (b) { b.remove(); });
     document.body.classList.remove('modal-open');
@@ -1324,6 +1372,13 @@ window.MF = window.MF || {};
     }
     nextNodes.forEach(function (n) { if (n.tagName !== 'MAIN') document.body.appendChild(n); });
 
+    const styles = navStyles(doc);
+    styles.forEach(function (n) {
+      try { n.setAttribute('data-mf-navpage', navBase(url.href)); } catch (e) {}
+      document.head.appendChild(n);   /* appended last: same cascade position it had */
+      navStyleNodes.push(n);
+    });
+
     navPageNodes = navCollect(document);
 
     if (doc.title) document.title = doc.title;
@@ -1364,6 +1419,14 @@ window.MF = window.MF || {};
     if (navIntercept.on) return;
     navIntercept.on = true;
     navPageNodes = navCollect(document);   /* so the FIRST swap can clean up */
+    /* Snapshot the <style> nodes the SERVER put in this head: they belong to the page
+       you arrived on, so they have to leave when you do. Taken now, before any swap, so
+       a <style> app.js injects later is never mistaken for page CSS. */
+    /* ID'd <style> nodes are app.js's own: payFX() injects #mf-pay-fx and the rx chip
+       injects #mfRxChipCss, and payFX runs BEFORE this line, so an unfiltered snapshot
+       would have deleted the payment animation on the first swap. Page CSS has no id
+       (manufacturers.php and settings.php both ship a bare <style>). */
+    navStyleNodes = [].slice.call(document.head.querySelectorAll('style')).filter(function (n) { return !n.id; });
 
     document.addEventListener('click', function (e) {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
