@@ -67,17 +67,17 @@ $medicines = array_map(function ($row) {
         'gst'           => (float) $row['gst_rate'],
         'unit'          => $row['unit'],
         'packSize'      => $row['pack_size'] ?? '',
-        'packQty'       => (int) $row['pack_qty'],
+        'packQty'       => (int) ($row['pack_qty'] ?? $row['pack_size'] ?? 1),   // pack_qty absent on an un-migrated tenant; pack_size is its new-client twin
         'subUnit'       => $row['sub_unit'] ?? '',
-        'allowLoose'    => (bool) $row['allow_loose_sale'],
+        'allowLoose'    => (bool) ($row['allow_loose_sale'] ?? false),   // absent on an un-migrated tenant
         'barcode'       => $row['barcode'] ?? '',
         'genericGroupId' => $row['generic_group_id'] ? (int) $row['generic_group_id'] : null,
         'genericGroup'  => $row['generic_group_name'] ?? '',
-        'expiryAlertDays' => $row['expiry_alert_days'] !== null ? (int) $row['expiry_alert_days'] : null,
-        'boxQty'        => $row['box_qty'] !== null ? (int) $row['box_qty'] : null,
+        'expiryAlertDays' => (isset($row['expiry_alert_days']) && $row['expiry_alert_days'] !== null) ? (int) $row['expiry_alert_days'] : null,
+        'boxQty'        => (isset($row['box_qty']) && $row['box_qty'] !== null) ? (int) $row['box_qty'] : null,
         'boxUnit'       => $row['box_unit'] ?? 'Box',
         'mrp'           => (float) $row['mrp'],
-        'retailRate'    => (float) $row['retail_rate'],
+        'retailRate'    => (float) ($row['retail_rate'] ?? $row['mrp'] ?? 0),   // retail_rate is absent on an un-migrated tenant: fall back to MRP, never a silent 0
         'purchaseRate'  => (float) $row['purchase_rate'],
         'wholesaleRate' => (float) $row['wholesale_rate'],
         'minStock'      => (int) $row['min_stock'],
@@ -103,7 +103,7 @@ $batches = array_map(function ($row) {
         'purchaseRate' => (float) $row['purchase_rate'],
         'mrp'          => (float) $row['mrp'],
         'qty'          => (int) $row['quantity'],
-        'looseQty'     => (int) $row['loose_qty'],
+        'looseQty'     => (int) ($row['loose_qty'] ?? 0),   // loose_qty absent on an un-migrated tenant
         'reserved'     => (int) $row['reserved'],
     ];
 }, $batchRows);

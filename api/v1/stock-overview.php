@@ -24,9 +24,24 @@ function overviewRows(): array
                    qty, available, reserved, damaged, purchase_rate, mrp, batch_count,
                    stock_value, mrp_value, min_stock, next_expiry, next_batch_no
             FROM v_stock_overview';
+    /* TWO THINGS CAN BE WRONG HERE AND THE OLD CODE HID BOTH.
+       1. v_stock_overview may not exist (a new client whose migrations never ran).
+       2. The fallback below needs medicines.brand_name and stock_adjustments.qty_change, columns
+          the new-client template schema.sql does not create.
+       The second failure was raised INSIDE the catch, so it escaped uncaught -> bare HTTP 500,
+       which the app can only show as "offline". Keep the first cause; name whichever one kills it.
+       Also tolerates a model that returns false instead of throwing. */
+    $viewErr = '';
     try {
-        return Manufacturer::query($sql);
+        $rows = Manufacturer::query($sql);
+        if (is_array($rows)) {
+            return $rows;
+        }
+        $viewErr = 'v_stock_overview returned no result set';
     } catch (Throwable $e) {
+        $viewErr = $e->getMessage();
+    }
+    try {
         $fallback = 'SELECT m.id AS medicine_id, m.name AS medicine_name,
                 m.brand_name AS brand_name,
                 COALESCE(c.name, \'Unassigned\') AS category_name,
@@ -59,7 +74,17 @@ function overviewRows(): array
              LEFT JOIN categories c ON c.id = m.category_id
              LEFT JOIN manufacturers mf ON mf.id = m.manufacturer_id
              GROUP BY m.id, m.name, m.brand_name, c.name, mf.name, m.unit, m.min_stock, m.purchase_rate, m.mrp';
-        return Manufacturer::query($fallback);
+        $fb = Manufacturer::query($fallback);
+        if (is_array($fb)) {
+            return $fb;
+        }
+        Json::error('Stock overview: v_stock_overview is missing and the fallback query returned no rows.', 500);
+    } catch (Throwable $e) {
+        error_log('[stock-overview] view: ' . $viewErr . ' | fallback: ' . $e->getMessage());
+        Json::error('Stock overview needs database changes this account has not had yet. '
+            . 'View v_stock_overview: ' . $viewErr . '. Fallback query: ' . $e->getMessage()
+            . ' - apply tenant-catchup.sql (the repo migration 2026_09_25_stock_overview.sql cannot run: '
+            . 'it indexes batches.qty, but the column is called quantity).', 500);
     }
 }
 

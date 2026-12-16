@@ -12,6 +12,37 @@ if (!Auth::check()) {
 
 $pdo = Tenant::db();
 
+// PREFLIGHT. Every query below does `$pdo->query(...)->fetchAll()` with no guard, and when a
+// table is absent query() returns false — so the response is a FATAL
+// ("Call to a member function fetchAll() on false") and a bare HTTP 500, which the app can only
+// report as "offline". Seen live on a brand-new client: bootstrap.php joins generic_groups, and
+// nothing in database/migrations/ creates that table. This turns the 500 into a named cause.
+$bf_need = ['medicines', 'batches', 'suppliers', 'customers', 'settings',
+            'categories', 'manufacturers', 'generic_groups'];
+foreach ($bf_need as $bf_table) {
+    $bf_ok = false;
+    try {
+        $bf_st = $pdo->query('SELECT 1 FROM `' . $bf_table . '` LIMIT 1');
+        $bf_ok = is_object($bf_st);
+    } catch (Throwable $bf_e) {
+        $bf_ok = false;
+    }
+    if (!$bf_ok) {
+        error_log('[bootstrap] tenant DB missing table: ' . $bf_table);
+        Json::error('This account is missing the `' . $bf_table . '` table. Run database/migrations for this tenant.', 500);
+    }
+}
+// same failure mode via a missing COLUMN: the join below needs medicines.generic_group_id
+$bf_col = $pdo->query("SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'medicines' AND COLUMN_NAME = 'generic_group_id'");
+if (is_object($bf_col)) {
+    $bf_c = $bf_col->fetch();
+    if (!empty($bf_c) && (int) (isset($bf_c['n']) ? $bf_c['n'] : (isset($bf_c[0]) ? $bf_c[0] : 1)) === 0) {
+        error_log('[bootstrap] medicines.generic_group_id missing');
+        Json::error('This account\'s `medicines` table is missing the `generic_group_id` column. Run database/migrations for this tenant.', 500);
+    }
+}
+
 // --- Medicines (real data, joined to category/manufacturer names) ---------
 $stmt = $pdo->query(
     'SELECT m.*, c.name AS category_name, mf.name AS manufacturer_name, gg.name AS generic_group_name
