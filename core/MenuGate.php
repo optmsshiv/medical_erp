@@ -47,24 +47,86 @@ final class MenuGate
         'offline-admin.php'       => ['Store Settings', ['menu_offline_billing']],
         'expenses.php'           => ['Expenses', ['expenses']],
         'cash-book.php'          => ['Cash Book', []],
+        /* R75. These six were checkboxes in Settings > Roles & Permissions with NO entry here:
+           un-ticking them hid the sidebar item (app.js menuAllowed reads the matrix directly) while
+           the page itself answered any URL, so the permission was decorative. Labels are taken from
+           the app.js sidebar hrefs, so each row here matches what the menu actually links to. */
+        'batch-management.php'   => ['Batch Management', []],
+        'expiry-management.php'  => ['Expiry Management', []],
+        'stock-adjustment.php'   => ['Stock Adjustment', []],
+        'stock-transfer.php'     => ['Stock Transfer', []],
+        'purchase-return.php'    => ['Purchase Returns', []],
+        'subscription.php'       => ['My Subscription', []],
+        // reports.php is ONE page serving seven matrix items (?tab=sales|purchase|stock|expiry|
+        // profit|gst|dues), so it needs the same __ANY__ treatment settings.php gets, narrowed per
+        // tab below rather than gated as a single 'Reports' permission.
+        'reports.php'            => ['__ANY__', ['Sales Reports', 'Purchase Reports', 'Stock Reports',
+                                                 'Expiry Reports', 'Profit Reports', 'GST Reports',
+                                                 'Due Reports', 'GST']],
         // settings.php bundles six admin tabs; it opens if ANY of them is allowed.
         'settings.php'           => ['__ANY__', ['Users', 'Roles & Permissions', 'Store Settings', 'Invoice Settings', 'Tax Settings', 'Audit Logs']],
     ];
 
+    /* A page whose permission depends on a query parameter. 'GST' and 'GST Reports' both point at
+       reports.php?tab=gst from the sidebar, so that tab is allowed when EITHER row is ticked. */
+    private const TABS = [
+        'reports.php' => [
+            'sales'    => ['Sales Reports'],      'purchase' => ['Purchase Reports'],
+            'stock'    => ['Stock Reports'],      'expiry'   => ['Expiry Reports'],
+            'profit'   => ['Profit Reports'],     'dues'     => ['Due Reports'],
+            'gst'      => ['GST Reports', 'GST'],
+        ],
+        'medicine-master.php' => ['lowstock' => ['Low Stock']],
+    ];
+
+    /** What this request must satisfy: null = no menu authorisation exists for the page. */
+    public static function pageAuth(string $script, array $query = null)
+    {
+        $query = $query === null ? ($_GET ?? []) : $query;
+        $entry = self::PAGES[$script] ?? null;
+        if ($entry === null) { return null; }
+        if ($script === 'medicine-master.php' && strtolower((string) ($query['stock'] ?? '')) === 'low') {
+            /* Only 'Low Stock' — listing it with 'Products / Medicines' as an ANY would make the
+               checkbox unrefusable, since any role that can open the medicine master passes it. */
+            return ['any' => false, 'labels' => ['Low Stock'], 'legacy' => []];
+        }
+        $tab = strtolower(trim((string) ($query['tab'] ?? '')));
+        if ($tab !== '' && isset(self::TABS[$script][$tab])) {
+            return ['any' => true, 'labels' => self::TABS[$script][$tab], 'legacy' => []];
+        }
+        $isAny = $entry[0] === '__ANY__';
+        return ['any' => $isAny, 'labels' => $isAny ? $entry[1] : [$entry[0]], 'legacy' => $isAny ? [] : $entry[1]];
+    }
+
+    /** The same decision enforce() makes, as a boolean — for endpoints and for tests. */
+    public static function pageAllowed(string $script, array $query = null): bool
+    {
+        $auth = self::pageAuth($script, $query);
+        if ($auth === null) { return true; }
+        $signed = self::signedIn();
+        if ($signed['privileged']) { return true; }
+        $features = self::features();
+        foreach ($auth['labels'] as $label) {
+            $fk = self::featKey($label);
+            if (array_key_exists($fk, $features) && !$features[$fk]) { continue; }
+            if (self::roleAllows($signed['role'], $label)) { return true; }
+        }
+        return false;
+    }
+
     public static function enforce(): void
     {
         $script = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
-        $entry = self::PAGES[$script] ?? null;
-        if ($entry === null) { return; }                       // page without a menu authority (login, subscription…)
-        $isAny = $entry[0] === '__ANY__';
-        $labels = $isAny ? $entry[1] : [$entry[0]];
-        $legacyKeys = $isAny ? [] : $entry[1];
+        $auth = self::pageAuth($script);
+        if ($auth === null) { return; }
+        $entry = self::PAGES[$script];                       // page without a menu authority (login, subscription…)
+        $isAny = $auth['any'];
+        $labels = $auth['labels'];
+        $legacyKeys = $auth['legacy'];
 
-        $user = null;
-        if (class_exists('Auth')) { try { $user = Auth::user(); } catch (Throwable $e) { $user = null; } }
-        if (!is_array($user)) { $user = isset($_SESSION['user']) && is_array($_SESSION['user']) ? $_SESSION['user'] : []; }
-        $role = strtolower(trim((string) (($user['role'] ?? $_SESSION['role'] ?? $_SESSION['user_role'] ?? ''))));
-        $privileged = ($role === '' || strpos($role, 'owner') !== false || strpos($role, 'admin') !== false);
+        $signed = self::signedIn();
+        $role = $signed['role'];
+        $privileged = $signed['privileged'];
 
         $features = self::features();
         $why = 'role';
@@ -127,6 +189,24 @@ final class MenuGate
         return $stored;      // a row written before this change, keyed on the label itself
     }
 
+    /** Accept any spelling this app has ever produced for a role -- the display label, its lowercase
+        form, or the slug -- and return the canonical label, or null when it is not a role at all.
+        api/v1/users.php kept its OWN hard-coded copy of this list, and that copy mixed two shapes:
+        four display labels plus the lowercase slug 'staff'. Its check was strict (in_array(...,true)),
+        so 'Staff' -- the value THIS class hands back for that role -- was rejected while 'staff' was
+        accepted. Derived from ROLE_LABELS/ROLE_SLUGS now, so the list cannot drift a second time. */
+    public static function canonicalRole(string $stored): ?string
+    {
+        $key = strtolower(trim($stored));
+        if ($key === '') { return null; }
+        if ($key === 'admin' || $key === 'owner') { return self::ROLE_LABELS['owner_admin']; }
+        if (isset(self::ROLE_SLUGS[$key])) { return self::ROLE_LABELS[self::ROLE_SLUGS[$key]]; }
+        foreach (self::ROLE_LABELS as $slug => $label) {
+            if ($key === strtolower($label)) { return self::ROLE_LABELS[$slug]; }
+        }
+        return null;
+    }
+
     /** Display label -> stable slug. roles table wins, then the map, then a derived fallback. */
     public static function roleSlug(string $role): string
     {
@@ -169,6 +249,52 @@ final class MenuGate
             }
         }
         return null;
+    }
+
+    /* ── THE SINGLE DEFINITION of "may this user see <menu>".
+       Pages used to be the only enforcement point, which made every tab in Settings cosmetic:
+       api/v1/role-permissions.php POST only ever checked Auth::check() (its line 9), so any signed-in
+       clerk could rewrite the permission matrix — and therefore grant themselves everything — with a
+       curl request, hidden tab or not. Endpoints now ask this one question instead of re-deriving it. */
+    public static function signedIn(): array
+    {
+        static $cached = null;
+        if ($cached !== null) { return $cached; }
+        $user = null;
+        if (class_exists('Auth')) { try { $user = Auth::user(); } catch (Throwable $e) { $user = null; } }
+        if (!is_array($user)) { $user = isset($_SESSION['user']) && is_array($_SESSION['user']) ? $_SESSION['user'] : []; }
+        $role = strtolower(trim((string) (($user['role'] ?? $_SESSION['role'] ?? $_SESSION['user_role'] ?? ''))));
+        return $cached = [
+            'role'       => $role,
+            'privileged' => ($role === '' || strpos($role, 'owner') !== false || strpos($role, 'admin') !== false),
+        ];
+    }
+
+    /** Kill-switch, then privilege, then the tenant matrix. Mirrors enforce()'s decision. */
+    public static function allowed(string $label): bool
+    {
+        $signed = self::signedIn();
+        $features = self::features();
+        $fk = self::featKey($label);
+        if (array_key_exists($fk, $features) && !$features[$fk]) { return false; }   // platform off
+        if ($signed['privileged']) { return true; }
+        return self::roleAllows($signed['role'], $label);
+    }
+
+    /** For endpoints: 403 as JSON, never the HTML deny page. Allowed by ANY listed label. */
+    public static function requireLabel(string ...$labels): void
+    {
+        foreach ($labels as $label) {
+            if (self::allowed($label)) { return; }
+        }
+        $what = count($labels) === 1 ? $labels[0] : implode(' / ', $labels);
+        error_log('[MenuGate] 403 for role ' . (self::signedIn()['role'] ?: 'unknown') . ' on ' . $what);
+        if (class_exists('Json') && method_exists('Json', 'error')) {
+            Json::error('Your role is not allowed to change ' . $what . '.', 403);
+        }
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'error' => 'Your role is not allowed to change ' . $what . '.']);
+        exit;
     }
 
     /** 'menu_<slug>' — identical derivation to MF._featKey() / CLIENT_FEATURE_GROUPS. */

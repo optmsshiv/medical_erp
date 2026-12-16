@@ -28,6 +28,14 @@ try {
     }
 } catch (Throwable $e) { $rpCols = 'role, module, allowed'; $roleIds = []; }
 
+/* The Settings ▸ Roles & Permissions tab was cosmetic: this endpoint's only guard was
+   Auth::check() above, so ANY signed-in clerk could POST a new matrix (granting themselves
+   everything) or GET the whole table and read every role's config. The ?mine=1 read stays open —
+   app.js needs it on every boot to paint the sidebar. */
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['mine'])) {
+    MenuGate::requireLabel('Roles & Permissions');
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     /* Every authenticated page load asks for the permission list in order to draw
        the sidebar, and it only ever consults the signed-in user's own role
@@ -73,6 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    MenuGate::requireLabel('Roles & Permissions');      // writes: the matrix IS the privilege
     $input = json_decode(file_get_contents('php://input'), true) ?? [];
     $rows = $input['rows'] ?? [];
 

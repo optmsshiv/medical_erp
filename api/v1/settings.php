@@ -12,6 +12,7 @@ require dirname(__DIR__, 2) . '/middleware/tenant.php';
 require dirname(__DIR__, 2) . '/core/Auth.php';
 require dirname(__DIR__, 2) . '/core/Json.php';
 require dirname(__DIR__, 2) . '/core/Audit.php';
+require_once dirname(__DIR__, 2) . '/core/MenuGate.php';   // requireLabel(): one rule, shared with the pages
 
 $seedsLib = dirname(__DIR__, 2) . '/core/CoreSeeds.php';
 if (is_file($seedsLib)) { require $seedsLib; }        // tolerate the seed library not being uploaded yet
@@ -56,6 +57,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $input = json_decode(file_get_contents('php://input'), true) ?? [];
     $group = $input['group'] ?? 'settings'; // just for the audit log label
+
+    /* Each Settings tab is its own permission in the matrix (MenuGate::PAGES bundles them under
+       settings.php with __ANY__, which opens the PAGE if any one is allowed). Writing must be
+       gated per tab, not per page: being allowed Store Settings must not let a clerk save the
+       invoice or tax sections. GET is deliberately NOT gated — purchase.php:227 and
+       wholesale-billing.php:262 read store settings to print receipts. */
+    $groupLabel = [
+        'store'   => 'Store Settings',
+        'invoice' => 'Invoice Settings',
+        'tax'     => 'Tax Settings',
+    ][$group] ?? 'Store Settings';
+    MenuGate::requireLabel($groupLabel);
     $action = $input['action'] ?? '';       // request an action instead of plain key-value saves
     unset($input['group'], $input['action']);
 

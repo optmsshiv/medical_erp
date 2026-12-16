@@ -255,7 +255,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           <div class="row g-2 mb-2">
             <div class="col-7"><label class="form-label">Mobile</label><input class="form-control" id="stUserMobile"></div>
             <div class="col-5"><label class="form-label">Role</label>
-              <select class="form-select" id="stUserRole"><option>Owner / Admin</option><option>Pharmacist</option><option>Billing Clerk</option><option>Purchase Manager</option></select></div>
+              <select class="form-select" id="stUserRole"><option>Staff</option><option>Owner / Admin</option><option>Pharmacist</option><option>Billing Clerk</option><option>Purchase Manager</option></select></div>
           </div>
           <div><label class="form-label">Email <span class="req">*</span></label><input type="email" class="form-control" id="stUserEmail"></div>
         </div>
@@ -315,7 +315,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           <div class="row g-2 mb-2">
             <div class="col-7"><label class="form-label"><i class="bi bi-phone me-1 text-success"></i>Mobile</label><input class="form-control" id="stEditMobile"></div>
             <div class="col-5"><label class="form-label"><i class="bi bi-person-badge me-1 text-success"></i>Role</label>
-              <select class="form-select" id="stEditRole"><option>Owner / Admin</option><option>Pharmacist</option><option>Billing Clerk</option><option>Purchase Manager</option></select></div>
+              <select class="form-select" id="stEditRole"><option>Staff</option><option>Owner / Admin</option><option>Pharmacist</option><option>Billing Clerk</option><option>Purchase Manager</option></select></div>
           </div>
           <div><label class="form-label"><i class="bi bi-envelope me-1 text-success"></i>Email <span class="req">*</span></label><input type="email" class="form-control" id="stEditEmail"></div>
           <div class="alert alert-light border small mt-3 mb-0 d-flex align-items-center justify-content-between gap-2 flex-wrap">
@@ -513,7 +513,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#stUsersBody').innerHTML = users.map((u) => `
           <tr>
             <td><div class="d-flex align-items-center gap-2"><span class="mf-avatar">${u.avatar ? `<img src="${MF.esc(u.avatar)}" alt="">` : u.name.split(' ').map((x) => x[0]).join('').slice(0, 2)}</span><span class="td-title">${MF.esc(u.name)}</span></div></td>
-            <td>${MF.badge(u.role, u.role.includes('Admin') ? 'primary' : u.role === 'Pharmacist' ? 'success' : 'secondary')}</td>
+            <td>${MF.badge(String(u.role || 'Staff'), String(u.role || '').toLowerCase().includes('admin') ? 'primary' : String(u.role || '').toLowerCase() === 'pharmacist' ? 'success' : 'secondary')}</td>
             <td class="num">${u.mobile || '—'}</td>
             <td class="text-2">${MF.esc(u.email)}</td>
             <td>${MF.statusBadge(u.status === 'active' ? 'Active' : 'Inactive')}</td>
@@ -569,7 +569,23 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#stEditName').value = u.name || '';
         $('#stEditMobile').value = u.mobile || '';
         $('#stEditEmail').value = u.email || '';
-        $('#stEditRole').value = u.role || 'Pharmacist';
+        /* Two bugs in the old one-liner. (1) It defaulted to 'Pharmacist': a user whose role was
+           blank/unknown was SHOWN as Pharmacist, and saving the form wrote Pharmacist back — a silent
+           role change made while editing a phone number. (2) There was no 'staff' option, so editing a
+           Staff user (the schema default, schema.sql:18) set .value to a non-existent option, which
+           browsers resolve to '', and api/v1/users.php:254 then rejected the whole save with
+           "Unknown role: " — the tab could not save those users at all. Now: match case-insensitively,
+           and if the stored role is genuinely unknown, add it to the list rather than change it. */
+        const erEl = $('#stEditRole');
+        const wantRole = String(u.role || 'Staff');
+        let roleOpt = Array.prototype.slice.call(erEl.options)
+          .filter((o) => o.value.toLowerCase() === wantRole.toLowerCase())[0];
+        if (!roleOpt) {
+          roleOpt = document.createElement('option');
+          roleOpt.value = u.role; roleOpt.textContent = u.role + ' (not a listed role)';
+          erEl.appendChild(roleOpt);
+        }
+        erEl.value = roleOpt.value;
         const selfEdit = !!(MF._me && String(MF._me.id) === String(u.id));
         $('#stEditPassLbl').textContent = selfEdit ? 'Change via OTP' : 'Force temp password';
         $('#stEditPassHint').innerHTML = selfEdit
@@ -829,7 +845,11 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       /* Roles matrix — every sidebar menu & submenu, per role.
          Semantics: ticked = allowed. A menu is hidden from a role's sidebar
          only after you save it unticked here; unconfigured menus stay open. */
-      const MATRIX_ROLES = ['Owner / Admin', 'Pharmacist', 'Billing Clerk', 'Purchase Manager'];
+      const MATRIX_ROLES = ['Owner / Admin', 'Pharmacist', 'Billing Clerk', 'Purchase Manager', 'Staff'];
+      /* 'Staff' was missing while api/v1/users.php:18 USER_ROLES and the schema default both have it,
+         so the one role the app hands out automatically could not be configured at all. Capitalised to
+         match what the endpoint now returns (MenuGate::roleLabel turns the stored slug 'staff' into
+         'Staff'); the checkbox compare at :857 is strict, so the casing is load-bearing. */
       const MATRIX_MENUS = [
         { group: 'Core',           items: ['Dashboard'] },
         { group: 'Sales',          items: ['Retail POS', 'Wholesale Billing', 'Sales Invoices', 'Sales Returns', 'Customers', 'Customer Dues'] },
@@ -935,12 +955,35 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       await loadRoles();
       await loadAudit();
 
+      /* R74 TAB PERMISSIONS. MenuGate::PAGES lists settings.php as __ANY__ over its tabs, which is
+         correct for the PAGE (a clerk allowed only Store Settings must still be able to open it) and
+         wrong for the TABS: every button was rendered for every role, so a Billing Clerk could just
+         click "Roles & Permissions" and edit the matrix. Hiding is cosmetic on its own — the real
+         closure is core/MenuGate.php::requireLabel(), now called by api/v1/role-permissions.php,
+         api/v1/settings.php and api/v1/users.php. This block only makes the page agree with the
+         server, using the same single rule app.js already uses to paint the sidebar. */
+      const ST_TAB_LABEL = { store: 'Store Settings', invoice: 'Invoice Settings', tax: 'Tax Settings',
+                             users: 'Users', roles: 'Roles & Permissions', audit: 'Audit Logs' };
+      const stAllowed = (t) => (typeof MF.menuAllowed !== 'function') ? true : MF.menuAllowed(ST_TAB_LABEL[t] || 'Store Settings');
+      document.querySelectorAll('#setTabs [data-tab]').forEach((btn) => {
+        if (stAllowed(btn.getAttribute('data-tab'))) { return; }
+        const li = btn.closest('li');
+        if (li) { li.hidden = true; }        // out of the tab strip entirely
+        btn.disabled = true;                 // unusable even if something re-renders it visible
+        btn.classList.add('disabled');
+      });
+      const stActive = document.querySelector('#setTabs .nav-link.active');
+      if (stActive && !stAllowed(stActive.getAttribute('data-tab'))) {
+        const stFirst = Array.prototype.slice.call(document.querySelectorAll('#setTabs [data-tab]'))
+          .filter((b) => stAllowed(b.getAttribute('data-tab')))[0];
+        if (stFirst) { bootstrap.Tab.getOrCreateInstance(stFirst).show(); }   // never sit on a denied panel
+      }
+
       const tab = new URLSearchParams(location.search).get('tab');
-      if (tab) {
+      if (tab && stAllowed(tab)) {           // ?tab=roles is not a way past the matrix
         const btn = document.querySelector(`#setTabs [data-tab="${tab}"]`);
         if (btn) bootstrap.Tab.getOrCreateInstance(btn).show();
       }
     });
-  </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a43e5a00dd118fa7',t:'MTc5MDg4Nzk1MQ=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+  </script></body>
 </html>
