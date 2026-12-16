@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot6';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot8';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -341,7 +341,7 @@ window.MF = window.MF || {};
         body: payload ? JSON.stringify(payload) : undefined,
       });
       if (res.status === 401) {
-        if (!location.pathname.endsWith('login.php')) location.replace('login.php');
+        if (!onLoginPage()) location.replace('login.php');
         throw new Error('Session expired');
       }
       let json = {};
@@ -476,7 +476,7 @@ window.MF = window.MF || {};
           });
           if (live && live.status === 401) {
             navCacheClear();
-            if (!location.pathname.endsWith('login.php')) location.replace('login.php');
+            if (!onLoginPage()) location.replace('login.php');
             throw new Error('Session expired');
           }
           if (!live || !live.ok) throw new Error('probe-unreachable');
@@ -558,7 +558,7 @@ window.MF = window.MF || {};
     const groups = scope === true ? null
       : Array.isArray(scope) ? scope
         : (scope && typeof scope === 'object') ? Object.keys(scope)
-          : REHYDRATE_GROUPS[(location.pathname.split('/').pop() || '')] || null;
+          : (REHYDRATE_GROUPS[navKey(location.href) + '.php'] || REHYDRATE_GROUPS[navKey(location.href)] || null);
     if (!groups || !MF._bootP) { MF._bootP = null; return MF.boot(); }
     if (MF.offline) { return MF._bootP.then(function () { return window.MF_DATA; }); }
     MF._bootP = MF._bootP
@@ -980,11 +980,17 @@ window.MF = window.MF || {};
   const DEFAULT_TAB = { 'reports.php': 'sales', 'settings.php': 'store' };
 
   function hrefMatches(href) {
-    const curPath = location.pathname.split('/').pop() || 'index.php';
+    /* under clean URLs the live path is /manufacturers while the menu href still
+       reads manufacturers.php, so compare suffix-blind and key the tab defaults
+       by both forms — otherwise the default tab is never implied and the highlight
+       silently drops. */
+    const curPath = navKey(location.href) || 'index';
     const [itemPath, qs] = href.split('?');
-    if (itemPath !== curPath) return false;
+    if (navKey(itemPath) !== curPath) return false;
+    const curFile = curPath + '.php';
     const curParams = new URLSearchParams(location.search);
-    if (DEFAULT_TAB[curPath] && !curParams.has('tab')) curParams.set('tab', DEFAULT_TAB[curPath]);
+    const dflt = DEFAULT_TAB[curFile] || DEFAULT_TAB[curPath];
+    if (dflt && !curParams.has('tab')) curParams.set('tab', dflt);
     const a = [...new URLSearchParams(qs || '').entries()].sort();
     const b = [...curParams.entries()].sort();
     return a.length === b.length && a.every(([k, v], i) => b[i][0] === k && b[i][1] === v);
@@ -1123,6 +1129,10 @@ window.MF = window.MF || {};
     'purchase-invoices.php', 'medicine-ledger.php', 'categories.php', 'doctors.php',
     'expenses.php', 'suppliers.php', 'customers.php', 'sales-invoices.php', 'customer-dues.php'];
   MF.navGuards = [];                     /* fn({to,from}) -> reason to veto   */
+  /* A page script that never finishes loading must not freeze the rest of the page.
+     Without this guard a dead CDN or a blocked subresource leaves the swap awaiting an
+     event that never arrives, and the arriving page has no behaviour at all. */
+  MF.navScriptTimeout = 8000;
 
   let navPageNodes = [];   /* nodes belonging to the page currently displayed */
   let navPageHooks = [];   /* window/document listeners that page added       */
@@ -1138,6 +1148,14 @@ window.MF = window.MF || {};
   /* With the .htaccess extension rule live, a real page load ends at /manufacturers while
      the menu link still reads manufacturers.php, and app.js also runs on installs without
      that rule. navKey() is the single comparison both forms agree on. */
+  /* A page's own URL is the one thing the extension rule rewrites, so every
+     "am I on page X" test has to ignore the suffix. The first version of the
+     session guard read location.pathname.endsWith('login.php'); with clean URLs
+     live that is /login, the test is always false, and the page replaces itself
+     with login.php -> 301 -> /login -> replaces itself again: an endless refresh. */
+  function onPage(name) { return navKey(location.href) === name; }
+  function onLoginPage() { return onPage('login'); }
+
   function navKey(url) {
     return navBase(url).replace(/\.php$/, '');
   }
@@ -1224,15 +1242,36 @@ window.MF = window.MF || {};
     return out;
   }
 
-  /* Only inline <body> scripts are the page's. Everything with a src is
-     bootstrap CDN / data.js / config.js / app-v11.js, already loaded; and head
-     scripts belong to the shell. Re-running app-v11.js would boot twice. */
+  /* Page scripts, in DOCUMENT ORDER, as {src} or {code} items.
+     Two kinds matter. Inline blocks are the page's own logic. External ones are NOT all
+     shared: customer-dues.php:145 loads assets/js/qrcode.min.js, and its line 324 is
+     guarded by `typeof QRCode !== 'undefined'` — so an intercepted visit used to render
+     the UPI QR button as nothing at all, quietly. Same trap on dashboard.php:274 with
+     assets/js/charts.js. Anything already present in the live document (app-v11.js,
+     data.js, config.js, the bootstrap CDN) is matched by resolved URL and skipped —
+     re-running app-v11.js would boot the whole app a second time. */
   function navScripts(doc) {
     const out = [];
     if (!doc.body) return out;
-    doc.body.querySelectorAll('script:not([src])').forEach(function (sc) {
+    const loaded = {};
+    const keyOf = function (src) {
+      try { return new URL(src, location.href).href; } catch (e) { return String(src); }
+    };
+    document.querySelectorAll('script[src]').forEach(function (l) {
+      const h = l.getAttribute('src');
+      if (h) loaded[keyOf(h)] = 1;
+    });
+    doc.body.querySelectorAll('script').forEach(function (sc) {
+      const src = sc.getAttribute('src');
+      if (src) {
+        const k = keyOf(src);
+        if (loaded[k]) return;
+        loaded[k] = 1;
+        out.push({ src: k });
+        return;
+      }
       const t = sc.textContent || '';
-      if (t.replace(/\s/g, '').length > 24) out.push(t);
+      if (t.replace(/\s/g, '').length > 24) out.push({ code: t });
     });
     return out;
   }
@@ -1256,6 +1295,8 @@ window.MF = window.MF || {};
      or replaceWith() is a silent no-op on a detached element. That was the first
      bug in this file and it failed as an empty page, not an error. */
   function navTeardown(keep) {
+    navAttributing = false;
+    if (navHoldT) { clearTimeout(navHoldT); navHoldT = 0; }
     navPageNodes.forEach(function (host) {
       if (host.nodeType !== 1) return;
       if (host.matches && host.matches('.modal')) navDispose(host);
@@ -1280,15 +1321,31 @@ window.MF = window.MF || {};
   /* Attribute listener/timer registrations to the page that is starting. Set
      around the script text AND around the deferred init, because a page's real
      setup happens inside `async` continuations, not in the first tick. */
-  function navAttributingRun(fn) {
-    const prev = navAttributing;
+  /* Attribution is held for a quiet period, NOT for the duration of one call.
+     Measured in jsdom: an inline <script> appended by the swap executed AFTER the call that
+     inserted it had already restored the flag, so its listeners were never recorded and its
+     DOMContentLoaded init was never shimmed — the page looked fine but was inert. A browser
+     runs an inserted classic script synchronously, but its async continuations still outlive
+     the call, so a time-based hold is the correct model for both: the page owns anything it
+     registers until it has gone quiet for NAV_HOLD_MS. */
+  const NAV_HOLD_MS = 450;
+  let navHoldT = 0;
+  function navHold(ms) {
     navAttributing = true;
+    if (navHoldT) clearTimeout(navHoldT);
+    navHoldT = setTimeout(function () { navAttributing = false; navHoldT = 0; }, ms || NAV_HOLD_MS);
+  }
+  function navAttributingRun(fn) {
+    navHold();
     try {
       const r = fn();
-      if (r && typeof r.then === 'function') return r.finally(function () { navAttributing = prev; });
-      navAttributing = prev;
+      if (r && typeof r.then === 'function') {
+        return r.then(function (v) { navHold(); return v; },
+                      function (e) { navHold(); throw e; });
+      }
+      navHold();
       return r;
-    } catch (e) { navAttributing = prev; throw e; }
+    } catch (e) { navHold(); throw e; }
   }
 
   (function navInstallShims() {
@@ -1465,12 +1522,40 @@ window.MF = window.MF || {};
     try { window.scrollTo(0, 0); } catch (e) {}
 
     try {
-      navAttributingRun(function () {
-        scripts.forEach(function (code) {
+      /* awaited so attribution stays on across the network wait, and so an inline script
+         never runs before the external file it depends on */
+      await navAttributingRun(async function () {
+        for (const item of scripts) {
+          if (item.src) {
+            await new Promise(function (done) {
+              let settled = false;
+              var guard = 0;
+              const finish = function () {
+                if (settled) return;
+                settled = true;
+                if (guard) clearTimeout(guard);
+                done();
+              };
+              const wait = Number(MF.navScriptTimeout);
+              guard = setTimeout(function () {
+                if (MF.toast) { try { MF.toast('Still waiting on ' + item.src.split('/').pop() + ' — continuing without it', 'warn'); } catch (x) {} }
+                finish();
+              }, wait > 0 ? wait : 8000);
+              const sc = document.createElement('script');
+              sc.src = item.src;
+              sc.addEventListener('load', finish);
+              sc.addEventListener('error', function () {
+                if (MF.toast) { try { MF.toast('Could not load ' + item.src.split('/').pop(), 'warn'); } catch (x) {} }
+                finish();
+              });
+              document.body.appendChild(sc);
+            });
+            continue;
+          }
           const sc = document.createElement('script');
-          sc.textContent = code;
+          sc.textContent = item.code;
           document.body.appendChild(sc);   /* classic script: executes in order */
-        });
+        }
       });
     } catch (e) {
       console.error('[nav] page script error', e);
@@ -1485,7 +1570,8 @@ window.MF = window.MF || {};
      actually being recorded? Read it after a click, before and after a swap. */
   MF.navDebug = function () {
     return { intercept: (MF.intercept || []).slice(), hooks: navPageHooks.length,
-      nodes: navPageNodes.length, timers: navPageTimers.length, page: navBase(location.href) };
+      nodes: navPageNodes.length, timers: navPageTimers.length, page: navBase(location.href),
+      attributing: navAttributing };
   };
 
   function navIntercept() {

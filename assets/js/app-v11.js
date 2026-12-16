@@ -31,7 +31,7 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot8';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot10';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1127,17 +1127,32 @@ window.MF = window.MF || {};
      not fire beforeunload, so a page holding an open cart or tender must keep real links. */
   MF.intercept = ['manufacturers.php', 'stock-overview.php', 'supplier-dues.php',
     'purchase-invoices.php', 'medicine-ledger.php', 'categories.php', 'doctors.php',
-    'expenses.php', 'suppliers.php', 'customers.php', 'sales-invoices.php', 'customer-dues.php'];
+    'expenses.php', 'suppliers.php', 'customers.php', 'sales-invoices.php', 'customer-dues.php',
+    'dashboard.php'];   /* audited 2026-09 from the user's own source: main.mf-main ok, 1 id'd
+    modal, 0 top-level const/let, DCL-gated init, no location APIs, 2 head <style> migrated
+    by navStyles; charts.js needs the re-entry fix that shipped in the same build */
   MF.navGuards = [];                     /* fn({to,from}) -> reason to veto   */
   /* A page script that never finishes loading must not freeze the rest of the page.
      Without this guard a dead CDN or a blocked subresource leaves the swap awaiting an
      event that never arrives, and the arriving page has no behaviour at all. */
   MF.navScriptTimeout = 8000;
+  /* app.js and app-v11.js are the SAME program under two names — dashboard.php:273 still
+     references app.js, and I keep that copy uploaded so it works either way. Deduping by
+     resolved URL alone would let a swap append app-v11.js next to a live app.js and boot
+     the app twice. These names are shared by every page, so their basename is what matters. */
+  MF.navShared = ['app.js', 'app-v11.js', 'data.js', 'config.js'];
 
   let navPageNodes = [];   /* nodes belonging to the page currently displayed */
   let navPageHooks = [];   /* window/document listeners that page added       */
   let navPageTimers = [];  /* intervals that page started                     */
   let navStyleNodes = [];  /* <style>/<link> that page shipped in its <head>   */
+  /* Page-owned <script src> nodes we appended. They MUST leave with the page:
+     navScripts() skips anything still present in the live document, so a script that
+     survives a visit is never re-fetched on the next one. Measured on dashboard.php,
+     which publishes window.MFCharts from assets/js/charts.js and then guards on it
+     (:380) and creates charts at :555 with no destroy() — leaving and returning was as
+     broken as entering had been. */
+  let navPageScripts = [];
   let navAttributing = false;
   let navSeq = 0;
 
@@ -1257,15 +1272,24 @@ window.MF = window.MF || {};
     const keyOf = function (src) {
       try { return new URL(src, location.href).href; } catch (e) { return String(src); }
     };
+    const shared = (MF.navShared || []);
+    const liveBase = {};
     document.querySelectorAll('script[src]').forEach(function (l) {
       const h = l.getAttribute('src');
-      if (h) loaded[keyOf(h)] = 1;
+      if (!h) return;
+      loaded[keyOf(h)] = 1;
+      liveBase[h.split('/').pop()] = 1;
     });
+    const alreadyShared = function (base) {
+      if (shared.indexOf(base) === -1) return false;
+      for (let i = 0; i < shared.length; i++) { if (liveBase[shared[i]]) return true; }
+      return false;
+    };
     doc.body.querySelectorAll('script').forEach(function (sc) {
       const src = sc.getAttribute('src');
       if (src) {
         const k = keyOf(src);
-        if (loaded[k]) return;
+        if (loaded[k] || alreadyShared(src.split('/').pop())) return;
         loaded[k] = 1;
         out.push({ src: k });
         return;
@@ -1311,6 +1335,8 @@ window.MF = window.MF || {};
     navPageNodes.forEach(function (el) { if (el !== keep && el.parentNode) el.parentNode.removeChild(el); });
     /* Leaving a page must also take its CSS with it, or page A's .mf-stat rules keep
        painting page B — the leak is invisible until two pages style one class apart. */
+    navPageScripts.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    navPageScripts = [];
     navStyleNodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
     navStyleNodes = [];
     navPageNodes = [];
@@ -1549,6 +1575,7 @@ window.MF = window.MF || {};
                 finish();
               });
               document.body.appendChild(sc);
+              navPageScripts.push(sc);
             });
             continue;
           }
