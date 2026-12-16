@@ -90,6 +90,62 @@ final class MenuGate
         self::deny($labels, $why, $privileged, $role);
     }
 
+    /* B — ROLE IDENTITY. Permissions used to be keyed on the display label ('Owner / Admin'),
+       which is declared twice (api/v1/users.php USER_ROLES, settings.php MATRIX_ROLES) and typed
+       into users.role. Rename a label anywhere and every stored row silently stops matching — and
+       because the fallback was "allow", a rename GRANTED everything. The stable key is the slug. */
+    public const ROLE_SLUGS = [
+        'owner / admin'    => 'owner_admin',
+        'pharmacist'       => 'pharmacist',
+        'billing clerk'    => 'billing_clerk',
+        'purchase manager' => 'purchase_manager',
+        'staff'            => 'staff',
+    ];
+
+    /** Display label -> stable slug. roles table wins, then the map, then a derived fallback. */
+    public static function roleSlug(string $role): string
+    {
+        static $byLabel = null;
+        $key = strtolower(trim($role));
+        if ($key === '') { return ''; }
+        if ($byLabel === null) {
+            $byLabel = [];
+            try {
+                if (class_exists('Tenant') && method_exists('Tenant', 'db')) {
+                    $st = Tenant::db()->query('SELECT slug, label FROM roles');
+                    if (is_object($st)) {
+                        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                            $byLabel[strtolower(trim((string) $r['label']))] = (string) $r['slug'];
+                        }
+                    }
+                }
+            } catch (Throwable $e) { $byLabel = []; }   // no roles table yet: the map below still works
+        }
+        if (isset($byLabel[$key])) { return $byLabel[$key]; }
+        if (isset(self::ROLE_SLUGS[$key])) { return self::ROLE_SLUGS[$key]; }
+        return trim(preg_replace('/[^a-z0-9]+/', '_', $key), '_');
+    }
+
+    /** Every spelling a stored row may answer to for this role (slug first, raw label last). */
+    public static function roleKeys(string $role): array
+    {
+        return array_values(array_unique(array_filter(
+            [self::roleSlug($role), strtolower(trim($role))], function ($v) { return $v !== ''; })));
+    }
+
+    /** The roles.id for this user's slug, taken from rows we already loaded. Null = unused. */
+    private static function roleId(string $role, array $rows)
+    {
+        $slug = self::roleSlug($role);
+        foreach ($rows as $r) {
+            if (isset($r['role_id']) && $r['role_id'] !== null
+                && strtolower(trim((string) $r['role'])) === $slug) {
+                return (int) $r['role_id'];
+            }
+        }
+        return null;
+    }
+
     /** 'menu_<slug>' — identical derivation to MF._featKey() / CLIENT_FEATURE_GROUPS. */
     public static function featKey(string $label): string
     {
@@ -125,23 +181,57 @@ final class MenuGate
             try {
                 if (class_exists('Tenant') && method_exists('Tenant', 'db')) {
                     $pdo = Tenant::db();
+                    /* role_id only exists after the role-identity migration; asking for it on an
+                       un-migrated tenant would throw and, caught below, fall through to the
+                       menu_permissions name — i.e. silently read the WRONG table. Detect it. */
+                    $cols = 'role, module, allowed';
+                    try {
+                        $has = $pdo->query("SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+                            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'role_permissions'
+                              AND COLUMN_NAME = 'role_id'");
+                        $h = is_object($has) ? $has->fetch(PDO::FETCH_ASSOC) : null;
+                        if (is_array($h) && (int) ($h['n'] ?? ($h[0] ?? 0)) > 0) { $cols .= ', role_id'; }
+                    } catch (Throwable $e) { /* original shape */ }
                     foreach (['role_permissions', 'menu_permissions'] as $tbl) {
                         try {
-                            $rows = $pdo->query("SELECT role, module, allowed FROM {$tbl}")->fetchAll(PDO::FETCH_ASSOC);
+                            $rows = $pdo->query("SELECT {$cols} FROM {$tbl}")->fetchAll(PDO::FETCH_ASSOC);
                             break;                                            // first existing table wins (even if empty)
                         } catch (Throwable $e) { /* try the fallback name */ }
                     }
                 }
             } catch (Throwable $e) { $rows = []; }
         }
+        /* A — DENY BY DEFAULT, but only once this tenant has actually configured the matrix.
+           Both tenant databases hold ZERO rows in role_permissions today, so an unguarded flip
+           would have emptied every clerk's sidebar the moment this file uploaded. With no matrix
+           at all the owner has expressed no intent, so nothing is denied yet. */
         if (!$rows) { return true; }                                          // no matrix data → open
+        $keys = self::roleKeys($role);
+        $id = self::roleId($role, $rows);
+        /* A is applied PER ROLE, not per row. If this role has no rows at all, the owner has not
+           configured it yet, and denying here would mean: tick one box for Pharmacist in Settings
+           and every other role's sidebar goes blank on the same save. A configured role whose
+           matrix HAS a row for this module still denies when that row is unticked or absent below,
+           which is what closes the hole. */
+        $roleConfigured = false;
         foreach ($rows as $r) {
-            if (strtolower(trim((string) $r['role'])) === strtolower(trim($role))
-                && trim((string) $r['module']) === $label) {
-                return (bool) (int) $r['allowed'];
+            if (in_array(strtolower(trim((string) $r['role'])), $keys, true)) { $roleConfigured = true; break; }
+            if ($id !== null && isset($r['role_id']) && $r['role_id'] !== null && (int) $r['role_id'] === $id) {
+                $roleConfigured = true; break;
             }
         }
-        return true;
+        if (!$roleConfigured) { return true; }
+        foreach ($rows as $r) {
+            if (trim((string) $r['module']) !== $label) { continue; }
+            if (in_array(strtolower(trim((string) $r['role'])), $keys, true)) {
+                return (bool) (int) $r['allowed'];
+            }
+            if ($id !== null && isset($r['role_id']) && $r['role_id'] !== null
+                && (int) $r['role_id'] === $id) { return (bool) (int) $r['allowed']; }
+        }
+        /* The matrix IS configured (empty was handled above) and this role+module has no row.
+           That is an unchecked box, not an unknown one: deny. */
+        return false;
     }
 
     /**

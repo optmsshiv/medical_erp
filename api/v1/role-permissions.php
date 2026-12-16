@@ -4,12 +4,29 @@ require dirname(__DIR__, 2) . '/middleware/tenant.php';
 require dirname(__DIR__, 2) . '/core/Auth.php';
 require dirname(__DIR__, 2) . '/core/Json.php';
 require dirname(__DIR__, 2) . '/core/Audit.php';
+require_once dirname(__DIR__, 2) . '/core/MenuGate.php';   // roleSlug(): ONE identity rule, shared with enforcement
 
 if (!Auth::check()) {
     Json::error('Not authenticated.', 401);
 }
 
 $pdo = Tenant::db();
+
+/* B: rows are keyed on the stable slug, not the display label. role_id is written when the
+   role-identity migration has been applied; on an un-migrated tenant we fall back to the
+   original three columns instead of throwing (which is what produced the old opaque 500). */
+$rpCols = 'role, module, allowed';
+$roleIds = [];
+try {
+    $chk = $pdo->query("SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'role_permissions' AND COLUMN_NAME = 'role_id'");
+    $c = is_object($chk) ? $chk->fetch(PDO::FETCH_ASSOC) : null;
+    if (is_array($c) && (int) ($c['n'] ?? ($c[0] ?? 0)) > 0) {
+        $rpCols .= ', role_id';
+        $rs = $pdo->query('SELECT id, slug FROM roles');
+        if (is_object($rs)) { foreach ($rs->fetchAll(PDO::FETCH_ASSOC) as $rr) { $roleIds[(string) $rr['slug']] = (int) $rr['id']; } }
+    }
+} catch (Throwable $e) { $rpCols = 'role, module, allowed'; $roleIds = []; }
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     /* Every authenticated page load asks for the permission list in order to draw
@@ -29,13 +46,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         ?: ($_SESSION['role'] ?? $_SESSION['user_role'] ?? '')
     )));
     if ($mine !== '' && isset($_GET['mine'])) {
-        $st = $pdo->prepare('SELECT role, module, allowed FROM role_permissions WHERE role LIKE :role ORDER BY module');
-        $st->execute(['role' => $mine]);
+        /* The stored value may be the label (before this change) or the slug (after). Match both,
+           or a migrated tenant would silently see "no permissions" and the till would go blank. */
+        $st = $pdo->prepare('SELECT role, module, allowed FROM role_permissions
+            WHERE LOWER(TRIM(role)) = :exact OR LOWER(TRIM(role)) = :slug OR role LIKE :like
+            ORDER BY module');
+        $st->execute(['exact' => $mine, 'slug' => MenuGate::roleSlug($mine), 'like' => $mine]);
         $rows = $st->fetchAll();
     } else {
         $rows = $pdo->query('SELECT role, module, allowed FROM role_permissions ORDER BY role, module')->fetchAll();
     }
-    Json::ok(['data' => array_map(fn($r) => ['role' => $r['role'], 'module' => $r['module'], 'allowed' => (bool) $r['allowed']], $rows)]);
+    Json::ok(['data' => array_map(fn($r) => ['role' => $r['role'], 'slug' => MenuGate::roleSlug((string) $r['role']), 'module' => $r['module'], 'allowed' => (bool) $r['allowed']], $rows)]);
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -51,9 +72,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         Json::error('Expected "rows" to be a list of {role, module, allowed}.', 422);
     }
 
+    /* The stored key is the SLUG, so a role can be renamed in Settings > Roles without orphaning
+       its whole permission set (which, until this change, silently granted everything). */
+    $insCols = $rpCols;
+    $vals = ':role, :module, :allowed';
+    $upd  = 'allowed = :allowed2';
+    if ($rpCols !== 'role, module, allowed') {
+        $vals .= ', :role_id';
+        $upd .= ', role_id = :role_id2';
+    }
     $stmt = $pdo->prepare(
-        'INSERT INTO role_permissions (role, module, allowed) VALUES (:role, :module, :allowed)
-         ON DUPLICATE KEY UPDATE allowed = :allowed2'
+        "INSERT INTO role_permissions ($insCols) VALUES ($vals) ON DUPLICATE KEY UPDATE $upd"
     );
 
     $saved = 0;
@@ -68,12 +97,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 continue;
             }
             $allowed = !empty($r['allowed']) ? 1 : 0;
-            $stmt->execute([
-                'role'     => mb_substr($role, 0, 50),
+            $slug = MenuGate::roleSlug($role);
+            $bind = [
+                'role'     => mb_substr($slug !== '' ? $slug : $role, 0, 50),
                 'module'   => mb_substr($module, 0, 50),
                 'allowed'  => $allowed,
                 'allowed2' => $allowed,
-            ]);
+            ];
+            /* role_id is only bound on a migrated tenant: a named placeholder that the SQL does
+               not contain makes PDO throw, which would roll the whole save back. */
+            if ($insCols !== 'role, module, allowed') {
+                $bind['role_id'] = isset($roleIds[$slug]) ? $roleIds[$slug] : null;
+                $bind['role_id2'] = $bind['role_id'];
+            }
+            $stmt->execute($bind);
             $saved++;
         }
         $pdo->commit();
