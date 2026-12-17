@@ -43,8 +43,8 @@ final class MenuGate
         'schedules.php'          => ['Schedule / Class', []],
         'compliance-reports.php' => ['Compliance Register', ['compliance_export']],
         'payments.php'           => ['Payments', []],
-        'whatsapp.php'           => ['Store Settings', ['menu_whatsapp']],
-        'offline-admin.php'       => ['Store Settings', ['menu_offline_billing']],
+        'whatsapp.php'           => ['WhatsApp', ['menu_whatsapp']],
+        'offline-admin.php'      => ['Offline Billing', ['menu_offline_billing']],
         'expenses.php'           => ['Expenses', ['expenses']],
         'cash-book.php'          => ['Cash Book', []],
         /* R75. These six were checkboxes in Settings > Roles & Permissions with NO entry here:
