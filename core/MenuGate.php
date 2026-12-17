@@ -23,6 +23,7 @@ final class MenuGate
 {
     /** page basename → [ menu label (or '__ANY__'), legacy feature keys ]. */
     private const PAGES = [
+        'dashboard.php'          => ['Dashboard', []],
         'retail-pos.php'         => ['Retail POS', []],
         'wholesale-billing.php'  => ['Wholesale Billing', ['wholesale']],
         'sales-invoices.php'     => ['Sales Invoices', []],
