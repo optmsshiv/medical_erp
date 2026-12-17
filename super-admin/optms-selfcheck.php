@@ -15,7 +15,20 @@
 error_reporting(E_ALL & ~E_DEPRECATED);
 header('Content-Type: text/html; charset=utf-8');
 
-$root = __DIR__;
+/* The app root, NOT this file's folder. This script gets uploaded either to the app root or to
+   super-admin/, and assuming __DIR__ was wrong: sitting in super-admin/ made every path one level
+   too deep, so sections 1-4 all reported "file not found" for files that were really there.
+   Walk up until a directory looks like the app root: core/MenuGate.php plus bootstrap.php or
+   settings.php. Three levels is enough for super-admin/actions/ too. */
+$selfDir = __DIR__;
+$root = $selfDir; $rootFound = false;
+for ($up = 0; $up <= 3; $up++) {
+    $cand = $up === 0 ? $selfDir : dirname($selfDir, $up);
+    if (is_file($cand . '/core/MenuGate.php')
+        && (is_file($cand . '/bootstrap.php') || is_file($cand . '/settings.php'))) {
+        $root = $cand; $rootFound = true; break;
+    }
+}
 $pass = 0; $fail = 0; $warn = 0;
 
 function row($ok, $label, $detail) {
@@ -290,31 +303,36 @@ block at the anchor instead — the anchor column counts how many times each ins
 <tr><th>File</th><th>Your live md5</th><th>Verdict / what to do</th></tr>
 <?php
 $base = [
-    'super-admin/clients.php'               => ['dec3b48a8633ce90d41d17c316606dce', 'store-profile-upgrade/super-admin/clients.php'],
-    'super-admin/actions/create-client.php' => ['217da37bc929f72d7dd8c6d618efbad3', 'store-profile-upgrade/super-admin/actions/create-client.php'],
-    'bootstrap.php'                         => ['f4b60865d69d7700c712b7330af11dde', 'store-profile-upgrade/bootstrap.php'],
-    'wholesale-billing.php'                 => ['074ecaa35f8b482e4284d8fd3296d8ab', 'store-profile-upgrade/wholesale-billing.php'],
-    'assets/js/app.js'                      => ['247dafc1e48311ec73a488ceb64b607f', 'store-profile-upgrade/assets/js/app.js + app-v11.js'],
+    // path => [md5 of the file I started from, md5 of the file I shipped, what to upload]
+    'super-admin/clients.php'               => ['dec3b48a8633ce90d41d17c316606dce', 'fa5b6abff2257d7d4f4b9d61813102ad', 'store-profile-upgrade/super-admin/clients.php'],
+    'super-admin/actions/create-client.php' => ['217da37bc929f72d7dd8c6d618efbad3', '9f10941287eaa29ea480132576ab9f46', 'store-profile-upgrade/super-admin/actions/create-client.php'],
+    'bootstrap.php'                         => ['f4b60865d69d7700c712b7330af11dde', 'e37190519b7424c408f7753542db0a42', 'store-profile-upgrade/bootstrap.php'],
+    'wholesale-billing.php'                 => ['074ecaa35f8b482e4284d8fd3296d8ab', '0ce9347baa4013087540d7bb223f5a4c', 'store-profile-upgrade/wholesale-billing.php'],
+    'assets/js/app.js'                      => ['247dafc1e48311ec73a488ceb64b607f', '00fdca17a06aa256d4a899f6540e6727', 'store-profile-upgrade/assets/js/app.js'],
+    'assets/js/app-v11.js'                  => ['247dafc1e48311ec73a488ceb64b607f', '00fdca17a06aa256d4a899f6540e6727', 'store-profile-upgrade/assets/js/app-v11.js'],
 ];
 $anchorNeedles = [
-    'super-admin/clients.php'                  => ['for="whatsapp"', 'client-backup.php', "flashSuccess['db_name']"],
-    'super-admin/actions/create-client.php'    => ['$result = ClientProvisioner::provision([', "flash_success' = "],
+    'super-admin/clients.php'                  => ['for="whatsapp"', 'client-backup.php', 'if (!empty($flashSuccess[\'db_name\']))'],
+    'super-admin/actions/create-client.php'    => ['$result = ClientProvisioner::provision([', 'flash_success\'] = $result;'],
     'bootstrap.php'                            => ["'store_email'] ?? '',"],
     'wholesale-billing.php'                    => ['<div class="wi-logo">+</div>'],
     'assets/js/app.js'                         => ['<img src="assets/images/logo.svg" alt="Optms Rx">'],
 ];
-foreach ($base as $rel => [$mine, $sh]) {
+foreach ($base as $rel => [$orig, $done, $sh]) {
     $body = read_file_at($root . '/' . $rel);
-    if ($body === null) { row(null, $rel, 'file not found at this path — tell me and I will aim at the right one'); continue; }
+    if ($body === null) { row(null, $rel, 'file not found at ' . $root . '/' . $rel . ' — tell me and I will aim at the right one'); continue; }
     $h = md5($body);
-    $same = ($h === $mine);
     $notes = [];
     foreach ($anchorNeedles[$rel] as $nd) {
         $c = substr_count($body, $nd);
-        $notes[] = ($c === 1 ? 'ok' : ('"' . $nd . '" x' . $c));
+        if ($c !== 1) { $notes[] = 'anchor "' . $nd . '" appears ' . $c . 'x'; }
     }
-    row($same, $rel, $h . '  ' . ($same ? '= my copy → back it up, then upload ' . $sh . ' over it' : '≠ my copy → use paste-ins.txt for this file')
-        . '   anchors: ' . implode(', ', $notes));
+    /* An anchor that appears twice in a file I already replaced is expected, so it is only
+       reported when the file still needs work — otherwise every upgraded file looks broken. */
+    if ($h === $done) { row(true, $rel, $h . '  = ALREADY UPGRADED — this is the exact version I tested, nothing to do'); continue; }
+    $anchorTxt = $notes ? ('  ·  ' . implode('; ', $notes)) : '  ·  anchors ok';
+    if ($h === $orig) { row(true, $rel, $h . '  = my base copy, not upgraded yet → upload ' . $sh . $anchorTxt); }
+    else              { row(false, $rel, $h . '  ≠ both my base and my result → paste the block from paste-ins.txt' . $anchorTxt); }
 }
 echo "\n</table>\n<table>\n<tr><th>New file</th><th>Status</th></tr>\n";
 foreach (['super-admin/actions/_profile.php' => 'shared validation + seeding rules',
