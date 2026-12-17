@@ -102,13 +102,35 @@ $nav = 'clients';
     }
     * { box-sizing:border-box; }
     body { margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; font-size:14px; }
-    .wrap { max-width:900px; margin:0 auto; padding:22px 18px 60px; }
+    .wrap { max-width:1120px; margin:0 auto; padding:22px 18px 60px; }
     h1 { font-size:20px; margin:0 0 4px; }
     .sub { margin:0; color:var(--ink-2); font-size:13px; }
     .panel { background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px; margin-top:16px; box-shadow:0 1px 2px rgba(20,22,40,.04); }
-    .grid { display:grid; grid-template-columns:1fr 1fr; gap:15px 16px; }
-    .field { display:flex; flex-direction:column; }
+    .grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px 18px; }
+    .field { display:flex; flex-direction:column; min-width:0; }
+    .field.w2 { grid-column:span 2; }
     .field.full { grid-column:1 / -1; }
+    .g-head { grid-column:1 / -1; margin:12px 0 -4px; padding-top:16px; border-top:1px solid var(--line);
+        font-size:11px; font-weight:800; letter-spacing:.09em; text-transform:uppercase; color:var(--brand-strong);
+        display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
+    .g-head:first-child { margin-top:0; padding-top:0; border-top:0; }
+    .g-head span { font-weight:600; letter-spacing:0; text-transform:none; font-size:11.5px; color:var(--ink-3); }
+    .sp-live { font-size:11.5px; margin-top:5px; font-weight:600; min-height:0; }
+    .sp-live.bad { color:var(--bad); }
+    .sp-live.warn { color:var(--warn); }
+    .field.sp-bad > input, .field.sp-bad > select, .field.sp-bad .ctl input { border-color:var(--bad); background:#FFFCFC; }
+    .field.sp-bad > input:focus, .field.sp-bad > select:focus { box-shadow:0 0 0 4px rgba(154,46,36,.13); }
+    .sp-note { font-size:11.5px; margin-top:5px; color:var(--ink-3); }
+    .sp-note.ok { color:var(--ok); }
+    .sp-note.warn { color:var(--warn); font-weight:600; }
+    .sp-code { font-size:12px; margin-top:7px; color:var(--ink-3);
+        font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+    .sp-code.hit { color:var(--brand-strong); font-weight:700; }
+    .sp-code.miss { color:var(--warn); font-weight:700; }
+    .mon { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; letter-spacing:.05em; }
+    #sp-stop { margin-top:14px; }
+    @media (max-width:1020px) { .grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    @media (max-width:660px)  { .grid { grid-template-columns:1fr; } .field.w2 { grid-column:span 1; } }
     label { font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-3); margin-bottom:6px; }
     input, select { width:100%; padding:10.5px 12px; border:1px solid #D8DBE6; border-radius:10px; font-size:14px; color:var(--ink); background:#FCFCFE; font-family:inherit; }
     input:focus, select:focus { outline:none; border-color:var(--brand); background:#fff; box-shadow:0 0 0 4px var(--ring); }
@@ -147,8 +169,9 @@ $nav = 'clients';
     <?php if ($pdo !== null): ?>
     <form method="POST" class="panel" enctype="application/x-www-form-urlencoded">
         <input type="hidden" name="client_id" value="<?= $id ?>">
-        <div class="grid">
-            <div class="field"><label for="f_name">Store name (on invoices)</label>
+        <div class="grid" data-sproot>
+            <div class="g-head">On the invoice<span>what the customer&rsquo;s bill header and GST printout use</span></div>
+            <div class="field w2"><label for="f_name">Store name (on invoices)</label>
                 <input id="f_name" name="store_name" maxlength="120" value="<?= htmlspecialchars($val('store_name')) ?>"><?= $errFor('store_name') ?></div>
             <div class="field"><label for="f_type">Store type</label>
                 <select id="f_type" name="store_type"><option value="">— not set —</option>
@@ -156,32 +179,44 @@ $nav = 'clients';
                         'hybrid' => 'Retail + wholesale (hybrid)', 'hospital' => 'Hospital / institutional', 'echain' => 'E-pharmacy / chain outlet'][$t]; ?>
                     <option value="<?= $t ?>" <?= $val('store_type') === $t ? 'selected' : '' ?>><?= $lab ?></option>
                     <?php endforeach; ?></select><?= $errFor('store_type') ?></div>
+
+            <div class="g-head">Where it is<span>address takes the full row; GST state code is read off the GSTIN below</span></div>
             <div class="field full"><label for="f_addr">Address</label>
                 <input id="f_addr" name="address" maxlength="250" value="<?= htmlspecialchars($val('store_address')) ?>"><?= $errFor('store_address') ?></div>
             <div class="field"><label for="f_city">City</label>
                 <input id="f_city" name="city" maxlength="60" value="<?= htmlspecialchars($val('store_city')) ?>"><?= $errFor('store_city') ?></div>
-            <div class="field"><label for="f_state">State</label>
-                <select id="f_state" name="state"><option value="">— not set —</option>
+            <div class="field w2"><label for="f_state">State</label>
+                <select id="f_state" name="state" data-sp="state"><option value="">— not set —</option>
                     <?php foreach (sp_state_names() as $sn): ?>
                     <option value="<?= htmlspecialchars($sn) ?>" <?= $val('store_state') === $sn ? 'selected' : '' ?>><?= htmlspecialchars($sn) ?></option>
-                    <?php endforeach; ?></select><?= $errFor('store_state') ?></div>
-            <div class="field"><label for="f_gstin">GSTIN</label>
-                <input id="f_gstin" name="gstin" maxlength="15" autocapitalize="characters" value="<?= htmlspecialchars($val('store_gstin')) ?>"><?= $errFor('store_gstin') ?></div>
+                    <?php endforeach; ?></select>
+                    <div class="sp-note" data-idle="Fills itself from a valid GSTIN."><?= $errFor('store_state') ?></div></div>
+
+            <div class="g-head">Tax &amp; licensing<span>typed the way the certificate prints it — we store it in capitals</span></div>
+            <div class="field w2"><label for="f_gstin">GSTIN</label>
+                <input id="f_gstin" class="mon" name="gstin" maxlength="15" data-sp="gstin" autocapitalize="characters" value="<?= htmlspecialchars($val('store_gstin')) ?>" placeholder="10ABCDE1234F1Z5"><?= $errFor('store_gstin') ?></div>
             <div class="field"><label for="f_pan">PAN</label>
-                <input id="f_pan" name="pan" maxlength="10" autocapitalize="characters" value="<?= htmlspecialchars($val('store_pan')) ?>"><?= $errFor('store_pan') ?></div>
+                <input id="f_pan" class="mon" name="pan" maxlength="10" data-sp="pan" autocapitalize="characters" value="<?= htmlspecialchars($val('store_pan')) ?>" placeholder="ABCDE1234F"><?= $errFor('store_pan') ?></div>
             <div class="field"><label for="f_dl20b">Drug licence 20B</label>
-                <input id="f_dl20b" name="dl20b" maxlength="20" autocapitalize="characters" value="<?= htmlspecialchars($val('store_dl20b')) ?>"><?= $errFor('store_dl20b') ?></div>
+                <input id="f_dl20b" class="mon" name="dl20b" maxlength="20" data-sp="dl20b" autocapitalize="characters" value="<?= htmlspecialchars($val('store_dl20b')) ?>" placeholder="BR/20B/2024/1122"><?= $errFor('store_dl20b') ?></div>
             <div class="field"><label for="f_dl21b">Drug licence 21B</label>
-                <input id="f_dl21b" name="dl21b" maxlength="20" autocapitalize="characters" value="<?= htmlspecialchars($val('store_dl21b')) ?>"><?= $errFor('store_dl21b') ?></div>
+                <input id="f_dl21b" class="mon" name="dl21b" maxlength="20" data-sp="dl21b" autocapitalize="characters" value="<?= htmlspecialchars($val('store_dl21b')) ?>" placeholder="wholesale licence"><?= $errFor('store_dl21b') ?></div>
+            <div class="field"><label>GST state code</label>
+                <div class="sp-code">GST state code appears here</div>
+                <div class="hint">the first two digits of the GSTIN</div></div>
+
+            <div class="g-head">Contact &amp; alerts<span>WhatsApp gets the stock alerts, so a working mobile number matters here</span></div>
             <div class="field"><label for="f_phone">Contact number</label>
-                <input id="f_phone" name="contact_phone" maxlength="20" value="<?= htmlspecialchars($val('store_phone')) ?>"><?= $errFor('store_phone') ?></div>
+                <input id="f_phone" name="contact_phone" maxlength="20" data-sp="phone" inputmode="tel" value="<?= htmlspecialchars($val('store_phone')) ?>" placeholder="0624-223XXXX"><?= $errFor('store_phone') ?></div>
             <div class="field"><label for="f_wa">WhatsApp number</label>
-                <input id="f_wa" name="whatsapp" maxlength="20" value="<?= htmlspecialchars($val('whatsapp')) ?>"><?= $errFor('whatsapp') ?></div>
+                <input id="f_wa" name="whatsapp" maxlength="20" data-sp="whatsapp" inputmode="tel" value="<?= htmlspecialchars($val('whatsapp')) ?>"><?= $errFor('whatsapp') ?></div>
             <div class="field"><label for="f_email">E-mail</label>
-                <input id="f_email" name="email" type="email" maxlength="90" value="<?= htmlspecialchars($val('store_email')) ?>"><?= $errFor('store_email') ?></div>
-            <div class="field"><label>&nbsp;</label>
+                <input id="f_email" name="email" type="email" maxlength="90" data-sp="email" value="<?= htmlspecialchars($val('store_email')) ?>" placeholder="store@example.in"><?= $errFor('store_email') ?></div>
+            <div class="field full"><label>&nbsp;</label>
                 <label class="tick"><input type="checkbox" id="f_same" name="wa_same" value="1"> Same number for WhatsApp</label>
                 <div class="hint">Ticks itself when both already match.</div></div>
+
+            <div class="g-head">Branding<span>this logo replaces the Optms Rx mark in that client&rsquo;s sidebar</span></div>
             <div class="field full">
                 <label for="f_logo">Store logo</label>
                 <div class="logo-row">
@@ -197,19 +232,17 @@ $nav = 'clients';
                 <?= $errFor('store_logo') ?>
             </div>
         </div>
+        <div class="bar-msg bad" id="sp-stop" hidden></div>
         <div style="margin-top:18px"><button class="btn" type="submit">Save store profile</button></div>
         <p class="hint">Saving here overwrites what the store owner typed, because you asked for it. Provisioning never does that.</p>
     </form>
+    <?= sp_form_js() ?>
     <script>
     (function () {
         var ph = document.getElementById('f_phone'), wa = document.getElementById('f_wa'), same = document.getElementById('f_same');
         if (ph && wa && ph.value && ph.value === wa.value) { same.checked = true; }
         same.addEventListener('change', function () { if (same.checked && wa.value) { ph.value = wa.value; } });
         wa.addEventListener('input', function () { if (same.checked) { ph.value = wa.value; } });
-        ['f_gstin', 'f_pan', 'f_dl20b', 'f_dl21b'].forEach(function (id) {
-            var el = document.getElementById(id);
-            if (el) { el.addEventListener('input', function () { el.value = el.value.toUpperCase(); }); }
-        });
         var f = document.getElementById('f_logo'), data = document.getElementById('f_logo_data'), hint = document.getElementById('f_logo_hint');
         f.addEventListener('change', function () {
             var file = f.files && f.files[0]; data.value = '';

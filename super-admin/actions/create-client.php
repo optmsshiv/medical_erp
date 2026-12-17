@@ -8,18 +8,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 try {
-    /* Store profile is validated BEFORE any database exists: a typo in a GSTIN would
-       otherwise print on every invoice that tenant ever issues. Throwing here means the
-       catch at the bottom shows it and nothing is created. */
-    if (is_file(__DIR__ . '/_profile-hook.php')) {
-        require_once __DIR__ . '/_profile-hook.php';
-        sp_check_input();
-    }
-
-    /* Pre-existing notice, fixed while we are in this file: the form tells admins to leave the
-       password box blank, and blank hit $_POST['admin_password'] with no guard, so every
-       "auto-generate" provisioning logged an Undefined array key warning. */
-    if (!isset($_POST['admin_password'])) { $_POST['admin_password'] = ''; }
     $result = ClientProvisioner::provision([
         'name'           => $_POST['name'] ?? '',
         'subdomain'      => $_POST['subdomain'] ?? '',
@@ -28,13 +16,6 @@ try {
         'admin_password' => $_POST['admin_password'] ?: null, // empty -> auto-generate
     ]);
 
-    /* Seed the tenant's Store Settings from the same form. Deliberately after provisioning
-       and wrapped inside the hook so a seeding problem is reported, never fatal — the
-       database and login already exist. */
-    if (is_file(__DIR__ . '/_profile-hook.php')) {
-        require_once __DIR__ . '/_profile-hook.php';
-        $result['store_summary'] = sp_summary(sp_after_provision($result));
-    }
     $_SESSION['flash_success'] = $result;
 
     /* Optional: remember the WhatsApp number, say welcome on it, and log the

@@ -351,3 +351,180 @@ function sp_drop_logo(string $appRoot, ?string $rel): void
     $path = rtrim($appRoot, '/') . '/' . $rel;
     if (is_file($path)) { @unlink($path); }
 }
+
+/* ===========================================================================
+   BROWSER MIRROR — one source of truth for both sides of the same rule.
+   Before this, each page carried its own hand-written idea of what a GSTIN
+   looked like while PHP held the real one, and the two could drift silently.
+   The JS below is GENERATED from the constants sp_validate() itself uses, so a
+   field the browser waves through is a field PHP accepts, by construction.
+   =========================================================================== */
+
+/** Rules as the browser needs them: pattern without the PHP delimiters, plus wording. */
+function sp_rules_map(): array
+{
+    $js = static function (string $re): string { return trim($re, '/'); };
+    return [
+        'gstin' => ['label' => 'GSTIN', 'max' => 15, 'upper' => true, 're' => $js(SP_GSTIN_RE),
+                    'hint' => 'must be 15 characters: 2 digits, 5 letters, 4 digits, then letters/digits'],
+        'pan'   => ['label' => 'PAN', 'max' => 10, 'upper' => true, 're' => $js(SP_PAN_RE),
+                    'hint' => 'must be 10 characters: 5 letters, 4 digits, then a letter'],
+        'dl20b' => ['label' => 'Drug licence 20B', 'max' => 20, 'upper' => true, 're' => $js(SP_DL_RE),
+                    'hint' => 'letters, digits, slash or dash only'],
+        'dl21b' => ['label' => 'Drug licence 21B', 'max' => 20, 'upper' => true, 're' => $js(SP_DL_RE),
+                    'hint' => 'letters, digits, slash or dash only'],
+        'email' => ['label' => 'E-mail', 'max' => 90, 'upper' => false, 're' => $js(SP_MAIL_RE),
+                    'hint' => 'is not a valid e-mail address'],
+        /* both numbers go through the same reader PHP uses (sp_phone), so the browser
+           cannot call 0624-223XXXX wrong while PHP accepts it, or the other way round. */
+        'phone'    => ['label' => 'Contact number', 'max' => 20, 'upper' => false, 'phone' => true,
+                       'hint' => 'must be a 10-digit Indian number (+91 or a leading 0 is trimmed)'],
+        'whatsapp' => ['label' => 'WhatsApp number', 'max' => 20, 'upper' => false, 'phone' => true,
+                       'hint' => 'must be a 10-digit Indian number (+91 or a leading 0 is trimmed)'],
+    ];
+}
+
+/** JSON handed to the page: rules, the 32 state names with their codes, phone wording. */
+function sp_rules_json(): string
+{
+    $states = [];
+    foreach (sp_state_names() as $n) { $states[] = ['name' => $n, 'code' => sp_code_for_state($n)]; }
+    $codes = [];
+    foreach (sp_gst_codes() as $c => $names) { $codes[sprintf('%02d', (int) $c)] = (string) $names[0]; }
+    return (string) json_encode([
+        'rules'      => sp_rules_map(),
+        'states'     => $states,
+        'gstinCodes' => $codes,
+        'deadCodes'  => ['25' => 'merged into 26 in 2020', '28' => 'replaced by 37 after the AP split'],
+        'phoneHint'  => 'must be a 10-digit Indian number (+91 or a leading 0 is trimmed)',
+    ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+}
+
+/**
+ * The form script, generated. A page opts in by putting data-sproot on a container
+ * and data-sp="gstin" / "state" / "phone" ... on its inputs, so the same code runs
+ * on the client-store page (ids f_*) and on the create-client form (ids sp_*).
+ */
+function sp_form_js(): string
+{
+    return "<script>\nwindow.SP_RULES = " . sp_rules_json() . ";\n" . <<< 'JS'
+(function () {
+    'use strict';
+    var R = window.SP_RULES || {};
+    var rules = R.rules || {};
+
+    function fields(scope) { return Array.prototype.slice.call(scope.querySelectorAll('[data-sp]')); }
+    function digits(v) { return String(v || '').replace(/\D+/g, ''); }
+    function label(el) { var r = rules[el.getAttribute('data-sp')]; return r ? r.label : el.getAttribute('data-sp'); }
+
+    /* one field -> null when acceptable, otherwise the sentence to show under it.
+       Empty is ALWAYS acceptable: every profile field here is optional, and a value
+       that is merely absent is the tenant's business, not a provisioning error. */
+    function check(el) {
+        var key = el.getAttribute('data-sp'), raw = String(el.value || '').trim();
+        var r = rules[key];
+        if (!r || !raw) { return null; }                       /* every profile field stays optional */
+        if (r.phone) {
+            var d = digits(raw);
+            if (d.length === 12 && d.indexOf('91') === 0) { d = d.slice(2); }
+            if (d.length === 11 && d.charAt(0) === '0')   { d = d.slice(1); }
+            if (d.length !== 10) { return { level: 'bad', msg: r.hint }; }
+            /* A landline is LEGAL data — sp_phone() only warns about it, and provisioning
+               still saves it. If the browser blocked here, a number the server accepts would
+               be impossible to send, so this returns a warning, never an error. */
+            if (key === 'whatsapp' && d.charAt(0) < '6') {
+                return { level: 'warn', msg: 'starts with ' + d.charAt(0) + ' — a landline; WhatsApp alerts need a mobile starting 6-9' };
+            }
+            return null;
+        }
+        var v = r.upper ? raw.toUpperCase().replace(/\s+/g, '') : raw;
+        if (!new RegExp(r.re).test(v)) {
+            return { level: 'bad', msg: r.hint + (key === 'gstin' && v.length ? ' (you typed ' + v.length + ')' : '') };
+        }
+        return null;
+    }
+
+    /* res is null | {level:'bad'|'warn', msg} */
+    function paint(el, res) {
+        var f = el.closest('.field'); if (!f) { return; }
+        var s = f.querySelector('.sp-live');
+        if (!s) { s = document.createElement('div'); s.className = 'sp-live'; f.appendChild(s); }
+        var lv = res ? res.level : 'clean';
+        s.className = 'sp-live ' + lv;
+        s.textContent = res ? res.msg : '';
+        f.classList.toggle('sp-bad', lv === 'bad');
+        f.classList.toggle('sp-warn', lv === 'warn');
+        if (lv === 'bad') { el.setAttribute('aria-invalid', 'true'); } else { el.removeAttribute('aria-invalid'); }
+    }
+
+    /* The first two digits of a GSTIN ARE the issuing state, so use them: show the
+       code, fill an empty State box, and only warn when the two disagree. */
+    function gstLink(scope) {
+        var g = scope.querySelector('[data-sp="gstin"]'), st = scope.querySelector('[data-sp="state"]');
+        if (!g) { return; }
+        var v = String(g.value || '').trim().toUpperCase(), code = v.slice(0, 2);
+        var chip = scope.querySelector('.sp-code');
+        var known = /^\d{2}$/.test(code) ? (R.gstinCodes || {})[code] || '' : '';
+        if (chip) {
+            chip.textContent = /^\d{2}$/.test(code)
+                ? code + (known ? ' · ' + known : ' · not a GST state code')
+                    + ((R.deadCodes || {})[code] ? ' · ' + R.deadCodes[code] : '')
+                : 'GST state code appears here';
+            chip.className = 'sp-code ' + (known ? 'hit' : (/^\d{2}$/.test(code) ? 'miss' : ''));
+        }
+        if (!st) { return; }
+        var have = String(st.value || '');
+        var note = st.closest('.field') ? st.closest('.field').querySelector('.sp-note') : null;
+        if (v.length >= 2 && known) {
+            if (!have) {
+                Array.prototype.forEach.call(st.options, function (o) { if (o.value === known && !st.value) { st.value = known; } });
+                if (note) { note.className = 'sp-note ok'; note.textContent = 'State filled from the GSTIN — code ' + code + ' is ' + known + '.'; }
+                paint(st, null);
+            } else if (have !== known) {
+                if (note) { note.className = 'sp-note warn';
+                    note.textContent = 'You chose ' + have + ', but ' + code + ' is ' + known + ' — one of the two is wrong. Saving is still allowed.'; }
+            } else if (note) { note.className = 'sp-note ok'; note.textContent = 'State matches the GSTIN.'; }
+        } else if (note && !have) { note.className = 'sp-note'; note.textContent = note.getAttribute('data-idle') || ''; }
+    }
+
+    function wire(scope) {
+        fields(scope).forEach(function (el) {
+            var key = el.getAttribute('data-sp'), up = !!(rules[key] && rules[key].upper);
+            el.addEventListener('input', function () {
+                if (up) {
+                    var p = el.selectionStart;
+                    el.value = el.value.toUpperCase();
+                    if (p !== null) { try { el.setSelectionRange(p, p); } catch (e) {} }
+                }
+                paint(el, check(el));
+                if (key === 'gstin') { gstLink(scope); }
+            });
+            el.addEventListener('blur', function () { paint(el, check(el)); });
+        });
+
+        var form = scope.tagName === 'FORM' ? scope : scope.closest('form');
+        if (!form || form.getAttribute('data-sp-bound')) { return; }
+        form.setAttribute('data-sp-bound', '1');
+        form.addEventListener('submit', function (ev) {
+            var bad = [];
+            fields(form).forEach(function (el) { var m = check(el); paint(el, m); if (m && m.level === 'bad') { bad.push(el); } });
+            var bar = document.getElementById('sp-stop');
+            if (!bad.length) { if (bar) { bar.hidden = true; } return; }
+            ev.preventDefault();
+            if (bar) {
+                bar.hidden = false;
+                bar.innerHTML = '<b>Not sent — ' + bad.length + ' field' + (bad.length > 1 ? 's' : '')
+                    + ' to fix:</b> ' + bad.map(label).join(', ') + '. Nothing was created.';
+            }
+            bad[0].focus();
+            if (bad[0].scrollIntoView) { bad[0].scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+        });
+    }
+
+    Array.prototype.slice.call(document.querySelectorAll('[data-sproot]')).forEach(function (root) {
+        wire(root); gstLink(root);
+    });
+})();
+JS
+ . "\n</script>";
+}
