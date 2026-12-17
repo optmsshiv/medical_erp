@@ -239,6 +239,44 @@ printf('<tr><td class="m">INFO</td><td>fresh key to use</td><td class="d">%s</td
 row(strlen($k) >= 24, 'SUPER_ADMIN_KEY length', $k === '' ? 'not set (login fails closed, portal unusable)' : strlen($k) . ' chars' . (strlen($k) < 24 ? '  <- short and guessable; the login page has no rate limit' : ''));
 row(strlen($k) >= 24, 'SUPER_ADMIN_KEY not trivial', $k === '' ? '—' : (preg_match('/^[0-9]{1,8}$/', $k) ? 'ALL DIGITS — brute-forceable' : 'mixed enough'));
 row(!isset($env['LOCAL_DEV_SUBDOMAIN']) || $env['LOCAL_DEV_SUBDOMAIN'] === '', 'LOCAL_DEV_SUBDOMAIN', ($env['LOCAL_DEV_SUBDOMAIN'] ?? '') === '' ? 'empty, correct for live' : 'SET TO "' . $env['LOCAL_DEV_SUBDOMAIN'] . '" — on live every unresolved host inherits that tenant');
+/* ---- login lockout state ------------------------------------------------------
+   Only meaningful if you applied the patched login.php. Reads the same file the login
+   page writes, using the same naming rule, so it can answer "am I still locked out?"
+   which is otherwise invisible: the page only tells you once, when it refuses you. */
+/* NOT env() — this script defines no such helper (env() lives in the app's config/database.php,
+   which this file deliberately does not require, so calling it here was a fatal 500). Use the
+   parsed .env, then getenv(), then the same default the login page uses. */
+$dir = (string) (($env['ADMIN_STATE_DIR'] ?? '') ?: (getenv('ADMIN_STATE_DIR') ?: '') ?: (sys_get_temp_dir() . '/optms-admin'));
+row(is_dir($dir), 'lockout dir', $dir . (is_dir($dir) ? '' : '  (does not exist yet — no failed attempt has been recorded, or the patched login.php is not deployed)'));
+$hf = substr(hash('sha256', ($_SERVER['REMOTE_ADDR'] ?? 'unknown') . '|' . $k), 0, 32);
+$mine = $dir . '/att_' . $hf . '.json';
+if (is_file($mine)) {
+    $j = json_decode((string) file_get_contents($mine), true) ?: ['n' => 0, 'u' => 0];
+    $esc = [1, 5, 15, 60];
+    $til = ((int) $j['n'] >= 5) ? ((int) $j['u'] + 60 * $esc[min(intdiv((int) $j['n'] - 5, 5), count($esc) - 1)]) : 0;
+    if ($til > time()) {
+        row(false, 'YOUR ip is locked', 'fails=' . (int) $j['n'] . ', unlocks in ' . ($til - time()) . 's  <- wait for that, then RELOAD the login page before typing (the countdown in the page is a snapshot; submitting from a stale page re-reports the old state)');
+    } else {
+        row(true, 'your ip is free', 'fails=' . (int) $j['n'] . ' recorded; the last one expired ' . (time() - (int) $j['u']) . 's ago — reload the page and sign in');
+    }
+} else {
+    row(true, 'your ip is free', 'no state file for this IP (' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown') . ') — nothing is blocking you');
+}
+$allf = glob($dir . '/att_*.json') ?: [];
+if ($allf) {
+    $lines = [];
+    foreach ($allf as $f) {
+        $j = json_decode((string) @file_get_contents($f), true) ?: [];
+        $lines[] = basename($f, '.json') . '=' . (int) ($j['n'] ?? 0) . 'f/' . (time() - (int) ($j['u'] ?? time())) . 's';
+    }
+    printf('<tr><td class="m">INFO</td><td>all recorded IPs</td><td class="d">%s</td></tr>' . "\n", htmlspecialchars(implode('  ', $lines)));
+    printf('<tr><td class="m">INFO</td><td>clear all lockouts</td><td class="d">add <b>?clearlock=1</b> to this URL and reload (e.g. optms-selfcheck.php?clearlock=1)</td></tr>' . "\n");
+    if (isset($_GET['clearlock'])) {
+        $n = 0; foreach ($allf as $f) { if (@unlink($f)) { $n++; } }
+        row(true, 'lockout files deleted', $n . ' of ' . count($allf) . ' removed — reload the login page and try again');
+    }
+}
+
 ?>
 </table>
 

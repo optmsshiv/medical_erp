@@ -82,6 +82,9 @@ if ($st['until'] > time()) {
         /* the lockout has been served and has expired: start a clean window so a single
            future typo can never stack on top of months-old failures */
         $st = ['fails' => 0, 'locks' => $st['locks'], 'until' => 0];
+        $writeState($st);      /* persist the reset: previously the file kept fails=5 and an old
+                                  `until` until the next POST, so a passive page view left a stale
+                                  lock record behind (visible as a wrong count in the self-check) */
     }
 }
 
@@ -113,7 +116,7 @@ if (!$locked && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $st['until'] = time() + 60 * $mins;
             $locked      = true;
             $waitSec     = $st['until'] - time();
-            $error       = 'Too many incorrect keys. This address is locked out for about ' . (int) ceil($waitSec / 60) . ' minute(s).';
+            $error       = 'Too many incorrect keys — this address is locked out. See the countdown below for the exact remaining time.';
         } else {
             $error = 'Incorrect key. (' . $st['fails'] . ' of 5 before a lockout)';
         }
@@ -121,7 +124,7 @@ if (!$locked && $_SERVER['REQUEST_METHOD'] === 'POST') {
         error_log("[super-admin] bad key attempt #{$st['fails']} from {$ra} on {$uri}");
     }
 } elseif ($locked && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $error = 'Too many incorrect keys. Try again in about ' . (int) ceil($waitSec / 60) . ' minute(s).';
+    $error = 'Too many incorrect keys — locked out. The countdown below shows the exact time left.';
 }
 ?>
 <!DOCTYPE html>
@@ -137,6 +140,12 @@ if (!$locked && $_SERVER['REQUEST_METHOD'] === 'POST') {
         --bad:#9A2E24; --bad-soft:#FDECEC;
     }
     * { box-sizing:border-box; }
+    .lock { display:flex; align-items:center; gap:9px; margin-top:12px; padding:11px 13px;
+            border:1px solid var(--line); border-left:3px solid var(--bad);
+            background:var(--bad-soft); color:var(--bad); font-weight:600; font-size:13px;
+            border-radius:8px; transition:border-color .3s, background .3s, color .3s; }
+    .lock.free { border-left-color:#0F7A44; background:#F1FBF5; color:#0F7A44; }
+    .lock svg { width:17px; height:17px; flex:none; }
     body {
         margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:28px 16px;
         font-family:-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
@@ -201,7 +210,7 @@ if (!$locked && $_SERVER['REQUEST_METHOD'] === 'POST') {
     <p class="sub">OPTMS-RX platform control — key-gated entry</p>
 
     <?php if ($error): ?>
-        <div class="error" role="alert">
+        <div class="error" role="alert" id="saErr">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4.5M12 16h.01"/></svg>
             <?= htmlspecialchars($error) ?>
         </div>
@@ -214,8 +223,55 @@ if (!$locked && $_SERVER['REQUEST_METHOD'] === 'POST') {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>
             <input type="password" id="key" name="key" placeholder="Enter the master access key" autofocus required>
         </div>
-        <button type="submit" class="btn"<?= $locked ? ' disabled' : '' ?>>Enter console</button>
+        <button type="submit" class="btn" id="saBtn"<?= $locked ? ' disabled' : '' ?>>Enter console</button>
     </form>
+
+<?php if ($locked): ?>
+    <!-- R85 — a live countdown. A sentence like "locked out for about 1 minute" is useless the
+         moment you look away: you cannot tell whether to wait, reload, or whether it is broken at
+         all (which is exactly what happened on first testing). The number comes from the SERVER's
+         remaining seconds; JS only paints a display and cannot shorten the real lockout, because
+         the enforcement is the state file re-read on the NEXT request. Tampering with data-left
+         lets you click the button — it does not let you in. -->
+    <div class="lock" id="saLock" data-left="<?= (int) $waitSec ?>">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span>Locked — you can sign in again in <b id="saClock"><?= str_pad((string) intdiv((int) $waitSec, 60), 2, '0', STR_PAD_LEFT) ?>:<?= str_pad((string) ((int) $waitSec % 60), 2, '0', STR_PAD_LEFT) ?></b></span>
+    </div>
+    <script>
+    (function () {
+      var box = document.getElementById('saLock');
+      if (!box) { return; }
+      var left = parseInt(box.getAttribute('data-left'), 10) || 0;
+      var clock = document.getElementById('saClock'), btn = document.getElementById('saBtn'), err = document.getElementById('saErr');
+      function paint() {
+        var m = Math.floor(left / 60), s = left % 60;
+        clock.textContent = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+      }
+      paint();                                   /* first tick uses the server value, not a stale second */
+      var t = setInterval(function () {
+        left -= 1;
+        if (left <= 0) {
+          clearInterval(t);
+          clock.textContent = 'now';
+          box.classList.add('free');
+          box.querySelector('span').lastChild.nodeValue = ' Lockout ended — enter your key.';
+          btn.disabled = false;
+          if (err) { err.remove(); }
+          return;
+        }
+        paint();
+      }, 1000);
+      /* if the tab was asleep (laptop lid, background tab) the wall clock moved more than the
+         ticks did — resync from Date so the display never lies about being finished */
+      var started = Date.now(), base = left;
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState !== 'visible') { return; }
+        var real = base - Math.round((Date.now() - started) / 1000);
+        if (real !== left) { left = Math.max(0, real); paint(); }
+      });
+    })();
+    </script>
+<?php endif; ?>
 
     <div class="meta">
         <span class="dot">Console online</span>
