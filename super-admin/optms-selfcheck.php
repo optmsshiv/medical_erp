@@ -340,7 +340,7 @@ echo "\n</table>\n<table>\n<tr><th>New file</th><th>Status</th></tr>\n";
 $newHash = [
     'super-admin/actions/_profile.php'      => '869c98021bbb5f381c8c76469750ca4e',
     'super-admin/actions/_profile-hook.php' => '615f0862638b9443434b894a171169d9',
-    'super-admin/client-store.php'          => 'b6ae9e8c5c36d99df2c45170c8d6d1f4',
+    'super-admin/client-store.php'          => '5bfd47446cb1ac07e98f51efac89fc7f',
 ];
 foreach (['super-admin/actions/_profile.php' => 'shared validation + seeding rules',
           'super-admin/actions/_profile-hook.php' => 'glue called by create-client.php',

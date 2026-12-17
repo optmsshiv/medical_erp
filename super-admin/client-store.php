@@ -236,7 +236,7 @@ $nav = 'clients';
         <div style="margin-top:18px"><button class="btn" type="submit">Save store profile</button></div>
         <p class="hint">Saving here overwrites what the store owner typed, because you asked for it. Provisioning never does that.</p>
     </form>
-    <?= sp_form_js() ?>
+    <?= function_exists('sp_form_js') ? sp_form_js() : '' ?>
     <script>
     (function () {
         var ph = document.getElementById('f_phone'), wa = document.getElementById('f_wa'), same = document.getElementById('f_same');
