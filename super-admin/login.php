@@ -45,31 +45,44 @@ $uri     = (string) ($_SERVER['REQUEST_URI'] ?? '');
 $locked  = false;
 $waitSec = 0;
 
-/* Lockout MINUTES at the 5th, 10th, 15th and 20th consecutive failure. These are minutes; the
-   two spots that use them multiply by 60 to get seconds. */
+/* Lockout MINUTES, indexed by how many lockouts this IP has already served: 1st -> 1 min,
+   2nd -> 5, 3rd -> 15, 4th and beyond -> 60. */
 $escalation = [1, 5, 15, 60];
 
-/* attempt state = one file per IP, so no new table and no DB dependency at the login gate */
-$stateDir = (string) (env('ADMIN_STATE_DIR', '') ?: sys_get_temp_dir() . '/optms-admin');
+/* attempt state = one file per IP. No new table, and no DB dependency at the login gate. */
+$stateDir = (string) (($env_dir ?? '') ?: (getenv('ADMIN_STATE_DIR') ?: '') ?: (sys_get_temp_dir() . '/optms-admin'));
 @mkdir($stateDir, 0700, true);
 $stateFile = $stateDir . '/att_' . substr(hash('sha256', $ra . '|' . (env('SUPER_ADMIN_KEY', '') ?: 'nokey')), 0, 32) . '.json';
 
 $readState = function () use ($stateFile) {
-    if (!is_file($stateFile)) { return ['n' => 0, 'u' => 0]; }
+    if (!is_file($stateFile)) { return ['fails' => 0, 'locks' => 0, 'until' => 0]; }
     $j = json_decode((string) @file_get_contents($stateFile), true);
-    return is_array($j) ? ['n' => (int) ($j['n'] ?? 0), 'u' => (int) ($j['u'] ?? 0)] : ['n' => 0, 'u' => 0];
+    if (!is_array($j)) { return ['fails' => 0, 'locks' => 0, 'until' => 0]; }
+    return ['fails' => (int) ($j['fails'] ?? 0), 'locks' => (int) ($j['locks'] ?? 0), 'until' => (int) ($j['until'] ?? 0)];
 };
-$writeState = function ($n) use ($stateFile) {
-    @file_put_contents($stateFile, json_encode(['n' => $n, 'u' => time()]), LOCK_EX);
+$writeState = function (array $v) use ($stateFile) {
+    @file_put_contents($stateFile, json_encode($v), LOCK_EX);
 };
 
 $st = $readState();
-$lockedTill = ($st['n'] >= 5)
-    ? $st['u'] + 60 * $escalation[min(intdiv($st['n'] - 5, 5), count($escalation) - 1)]
-    : 0;
-if ($st['n'] >= 5 && time() < $lockedTill) {
+
+/* THE WHOLE POINT: compare against an absolute unlock timestamp.
+   The previous version recomputed  last_failure_time + 60 * escalation[($fails - 5) / 5]  on every
+   request. It kept the right answer but was easy to get wrong and impossible to eyeball — an earlier
+   draft of it locked a user for an hour when it meant one minute, and the report a user saw ("locked
+   for about 1 minute") did not match the time actually enforced. Storing `until` makes the page, the
+   log and the enforcement read the same single number. */
+if ($st['until'] > time()) {
     $locked  = true;
-    $waitSec = $lockedTill - time();
+    $waitSec = $st['until'] - time();
+} else {
+    $locked  = false;
+    $waitSec = 0;
+    if ($st['until'] !== 0 && $st['fails'] > 0) {
+        /* the lockout has been served and has expired: start a clean window so a single
+           future typo can never stack on top of months-old failures */
+        $st = ['fails' => 0, 'locks' => $st['locks'], 'until' => 0];
+    }
 }
 
 /* CSRF: the token lives in the session, so it also proves the browser loaded the page first.
@@ -87,20 +100,25 @@ if (!$locked && $_SERVER['REQUEST_METHOD'] === 'POST') {
             error_log('[super-admin] SUPER_ADMIN_KEY shorter than 16 chars - the portal is guessable');
         }
         if ($expected !== '' && hash_equals($expected, $sent)) {
-            $writeState(0);
+            $writeState(['fails' => 0, 'locks' => $st['locks'], 'until' => 0]);
             session_regenerate_id(true);                 /* stop session fixation */
             $_SESSION['super_admin'] = true;
-            header('Location: /super-admin/clients.php');
+            $GLOBALS['redirect'] = '/super-admin/clients.php'; header('Location: /super-admin/clients.php');
             exit;
         }
-        $n       = $st['n'] + 1;
-        $writeState($n);
-        $locked  = ($n >= 5);
-        $waitSec = $locked ? 60 * $escalation[min(intdiv($n - 5, 5), count($escalation) - 1)] : 0;
-        $error   = $locked
-            ? 'Too many incorrect keys. This address is locked out for about ' . (int) ceil($waitSec / 60) . ' minute(s).'
-            : 'Incorrect key. (' . $n . ' of 5 before a lockout)';
-        error_log("[super-admin] bad key attempt #{$n} from {$ra} on {$uri}");
+        $st['fails']++;
+        if ($st['fails'] >= 5) {
+            $mins       = $escalation[min($st['locks'], count($escalation) - 1)];
+            $st['locks']++;
+            $st['until'] = time() + 60 * $mins;
+            $locked      = true;
+            $waitSec     = $st['until'] - time();
+            $error       = 'Too many incorrect keys. This address is locked out for about ' . (int) ceil($waitSec / 60) . ' minute(s).';
+        } else {
+            $error = 'Incorrect key. (' . $st['fails'] . ' of 5 before a lockout)';
+        }
+        $writeState($st);
+        error_log("[super-admin] bad key attempt #{$st['fails']} from {$ra} on {$uri}");
     }
 } elseif ($locked && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $error = 'Too many incorrect keys. Try again in about ' . (int) ceil($waitSec / 60) . ' minute(s).';
