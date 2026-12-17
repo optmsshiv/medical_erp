@@ -149,7 +149,7 @@ $nav = 'clients';
         <input type="hidden" name="client_id" value="<?= $id ?>">
         <div class="grid">
             <div class="field"><label for="f_name">Store name (on invoices)</label>
-                <input id="f_name" name="store_name" maxlength="120" value="<?= htmlspecialchars($val('store_name')) ?>"><?= $errFor('store_name') ?>></div>
+                <input id="f_name" name="store_name" maxlength="120" value="<?= htmlspecialchars($val('store_name')) ?>"><?= $errFor('store_name') ?></div>
             <div class="field"><label for="f_type">Store type</label>
                 <select id="f_type" name="store_type"><option value="">— not set —</option>
                     <?php foreach (sp_types() as $t): $lab = ['retail' => 'Retail pharmacy (counter)', 'wholesale' => 'Wholesale / distributor',
@@ -157,28 +157,28 @@ $nav = 'clients';
                     <option value="<?= $t ?>" <?= $val('store_type') === $t ? 'selected' : '' ?>><?= $lab ?></option>
                     <?php endforeach; ?></select><?= $errFor('store_type') ?></div>
             <div class="field full"><label for="f_addr">Address</label>
-                <input id="f_addr" name="address" maxlength="250" value="<?= htmlspecialchars($val('store_address')) ?>"><?= $errFor('store_address') ?>></div>
+                <input id="f_addr" name="address" maxlength="250" value="<?= htmlspecialchars($val('store_address')) ?>"><?= $errFor('store_address') ?></div>
             <div class="field"><label for="f_city">City</label>
-                <input id="f_city" name="city" maxlength="60" value="<?= htmlspecialchars($val('store_city')) ?>"><?= $errFor('store_city') ?>></div>
+                <input id="f_city" name="city" maxlength="60" value="<?= htmlspecialchars($val('store_city')) ?>"><?= $errFor('store_city') ?></div>
             <div class="field"><label for="f_state">State</label>
                 <select id="f_state" name="state"><option value="">— not set —</option>
                     <?php foreach (sp_state_names() as $sn): ?>
                     <option value="<?= htmlspecialchars($sn) ?>" <?= $val('store_state') === $sn ? 'selected' : '' ?>><?= htmlspecialchars($sn) ?></option>
                     <?php endforeach; ?></select><?= $errFor('store_state') ?></div>
             <div class="field"><label for="f_gstin">GSTIN</label>
-                <input id="f_gstin" name="gstin" maxlength="15" autocapitalize="characters" value="<?= htmlspecialchars($val('store_gstin')) ?>"><?= $errFor('store_gstin') ?>></div>
+                <input id="f_gstin" name="gstin" maxlength="15" autocapitalize="characters" value="<?= htmlspecialchars($val('store_gstin')) ?>"><?= $errFor('store_gstin') ?></div>
             <div class="field"><label for="f_pan">PAN</label>
-                <input id="f_pan" name="pan" maxlength="10" autocapitalize="characters" value="<?= htmlspecialchars($val('store_pan')) ?>"><?= $errFor('store_pan') ?>></div>
+                <input id="f_pan" name="pan" maxlength="10" autocapitalize="characters" value="<?= htmlspecialchars($val('store_pan')) ?>"><?= $errFor('store_pan') ?></div>
             <div class="field"><label for="f_dl20b">Drug licence 20B</label>
-                <input id="f_dl20b" name="dl20b" maxlength="20" autocapitalize="characters" value="<?= htmlspecialchars($val('store_dl20b')) ?>"><?= $errFor('store_dl20b') ?>></div>
+                <input id="f_dl20b" name="dl20b" maxlength="20" autocapitalize="characters" value="<?= htmlspecialchars($val('store_dl20b')) ?>"><?= $errFor('store_dl20b') ?></div>
             <div class="field"><label for="f_dl21b">Drug licence 21B</label>
-                <input id="f_dl21b" name="dl21b" maxlength="20" autocapitalize="characters" value="<?= htmlspecialchars($val('store_dl21b')) ?>"><?= $errFor('store_dl21b') ?>></div>
+                <input id="f_dl21b" name="dl21b" maxlength="20" autocapitalize="characters" value="<?= htmlspecialchars($val('store_dl21b')) ?>"><?= $errFor('store_dl21b') ?></div>
             <div class="field"><label for="f_phone">Contact number</label>
-                <input id="f_phone" name="contact_phone" maxlength="20" value="<?= htmlspecialchars($val('store_phone')) ?>"><?= $errFor('store_phone') ?>></div>
+                <input id="f_phone" name="contact_phone" maxlength="20" value="<?= htmlspecialchars($val('store_phone')) ?>"><?= $errFor('store_phone') ?></div>
             <div class="field"><label for="f_wa">WhatsApp number</label>
-                <input id="f_wa" name="whatsapp" maxlength="20" value="<?= htmlspecialchars($val('whatsapp')) ?>"><?= $errFor('whatsapp') ?>></div>
+                <input id="f_wa" name="whatsapp" maxlength="20" value="<?= htmlspecialchars($val('whatsapp')) ?>"><?= $errFor('whatsapp') ?></div>
             <div class="field"><label for="f_email">E-mail</label>
-                <input id="f_email" name="email" type="email" maxlength="90" value="<?= htmlspecialchars($val('store_email')) ?>"><?= $errFor('store_email') ?>></div>
+                <input id="f_email" name="email" type="email" maxlength="90" value="<?= htmlspecialchars($val('store_email')) ?>"><?= $errFor('store_email') ?></div>
             <div class="field"><label>&nbsp;</label>
                 <label class="tick"><input type="checkbox" id="f_same" name="wa_same" value="1"> Same number for WhatsApp</label>
                 <div class="hint">Ticks itself when both already match.</div></div>
