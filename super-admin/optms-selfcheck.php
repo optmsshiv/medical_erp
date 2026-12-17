@@ -303,13 +303,13 @@ block at the anchor instead — the anchor column counts how many times each ins
 <tr><th>File</th><th>Your live md5</th><th>Verdict / what to do</th></tr>
 <?php
 $base = [
-    // path => [md5 of the file I started from, md5 of the file I shipped, what to upload]
-    'super-admin/clients.php'               => ['dec3b48a8633ce90d41d17c316606dce', 'fa5b6abff2257d7d4f4b9d61813102ad', 'store-profile-upgrade/super-admin/clients.php'],
-    'super-admin/actions/create-client.php' => ['217da37bc929f72d7dd8c6d618efbad3', '9f10941287eaa29ea480132576ab9f46', 'store-profile-upgrade/super-admin/actions/create-client.php'],
-    'bootstrap.php'                         => ['f4b60865d69d7700c712b7330af11dde', 'e37190519b7424c408f7753542db0a42', 'store-profile-upgrade/bootstrap.php'],
-    'wholesale-billing.php'                 => ['074ecaa35f8b482e4284d8fd3296d8ab', '0ce9347baa4013087540d7bb223f5a4c', 'store-profile-upgrade/wholesale-billing.php'],
-    'assets/js/app.js'                      => ['247dafc1e48311ec73a488ceb64b607f', '00fdca17a06aa256d4a899f6540e6727', 'store-profile-upgrade/assets/js/app.js'],
-    'assets/js/app-v11.js'                  => ['247dafc1e48311ec73a488ceb64b607f', '00fdca17a06aa256d4a899f6540e6727', 'store-profile-upgrade/assets/js/app-v11.js'],
+    // path => [md5 I started from, md5 of the build already on your server, md5 I am shipping now, file to upload]
+    'super-admin/clients.php'               => ['dec3b48a8633ce90d41d17c316606dce', 'fa5b6abff2257d7d4f4b9d61813102ad', 'ffcfa2eef6ded9cad0ff81ae54802272', 'store-profile-upgrade/super-admin/clients.php'],
+    'super-admin/actions/create-client.php' => ['217da37bc929f72d7dd8c6d618efbad3', '9f10941287eaa29ea480132576ab9f46', 'a2d7a8d049d37658536c93b118599b4b', 'store-profile-upgrade/super-admin/actions/create-client.php'],
+    'bootstrap.php'                         => ['f4b60865d69d7700c712b7330af11dde', '', 'e37190519b7424c408f7753542db0a42', 'store-profile-upgrade/bootstrap.php'],
+    'wholesale-billing.php'                 => ['074ecaa35f8b482e4284d8fd3296d8ab', '', '0ce9347baa4013087540d7bb223f5a4c', 'store-profile-upgrade/wholesale-billing.php'],
+    'assets/js/app.js'                      => ['247dafc1e48311ec73a488ceb64b607f', '', '00fdca17a06aa256d4a899f6540e6727', 'store-profile-upgrade/assets/js/app.js'],
+    'assets/js/app-v11.js'                  => ['247dafc1e48311ec73a488ceb64b607f', '', '00fdca17a06aa256d4a899f6540e6727', 'store-profile-upgrade/assets/js/app-v11.js'],
 ];
 $anchorNeedles = [
     'super-admin/clients.php'                  => ['for="whatsapp"', 'client-backup.php', 'if (!empty($flashSuccess[\'db_name\']))'],
@@ -322,25 +322,36 @@ foreach ($base as $rel => [$orig, $done, $sh]) {
     $body = read_file_at($root . '/' . $rel);
     if ($body === null) { row(null, $rel, 'file not found at ' . $root . '/' . $rel . ' — tell me and I will aim at the right one'); continue; }
     $h = md5($body);
+    [$orig, $prev, $done, $sh] = $base[$rel];
     $notes = [];
-    foreach ($anchorNeedles[$rel] as $nd) {
+    foreach ($anchorNeedles[$rel] ?? [] as $nd) {
         $c = substr_count($body, $nd);
         if ($c !== 1) { $notes[] = 'anchor "' . $nd . '" appears ' . $c . 'x'; }
     }
     /* An anchor that appears twice in a file I already replaced is expected, so it is only
        reported when the file still needs work — otherwise every upgraded file looks broken. */
     if ($h === $done) { row(true, $rel, $h . '  = ALREADY UPGRADED — this is the exact version I tested, nothing to do'); continue; }
+    if ($prev !== '' && $h === $prev) { row(true, $rel, $h . '  = the PREVIOUS build, which worked — this round changed the layout, so upload ' . $sh); }
     $anchorTxt = $notes ? ('  ·  ' . implode('; ', $notes)) : '  ·  anchors ok';
     if ($h === $orig) { row(true, $rel, $h . '  = my base copy, not upgraded yet → upload ' . $sh . $anchorTxt); }
     else              { row(false, $rel, $h . '  ≠ both my base and my result → paste the block from paste-ins.txt' . $anchorTxt); }
 }
 echo "\n</table>\n<table>\n<tr><th>New file</th><th>Status</th></tr>\n";
+$newHash = [
+    'super-admin/actions/_profile.php'      => '869c98021bbb5f381c8c76469750ca4e',
+    'super-admin/actions/_profile-hook.php' => '615f0862638b9443434b894a171169d9',
+    'super-admin/client-store.php'          => 'b6ae9e8c5c36d99df2c45170c8d6d1f4',
+];
 foreach (['super-admin/actions/_profile.php' => 'shared validation + seeding rules',
           'super-admin/actions/_profile-hook.php' => 'glue called by create-client.php',
           'super-admin/client-store.php' => 'per-client Store Profile page'] as $rel => $why) {
     $seen = is_file($root . '/' . $rel);
-    row($seen, $rel, $seen ? 'uploaded (' . number_format(filesize($root . '/' . $rel)) . ' bytes)'
-        : 'NOT uploaded yet — ' . $why);
+    if (!$seen) { row(false, $rel, 'NOT uploaded yet — ' . $why); continue; }
+    $got = md5((string) file_get_contents($root . '/' . $rel));
+    $exp = $newHash[$rel];
+    row($got === $exp, $rel, number_format(filesize($root . '/' . $rel)) . ' bytes · ' . $got
+        . ($got === $exp ? '  = the exact copy I tested'
+           : '  ≠ ' . $exp . ' — NOT the file I tested, re-upload ' . $rel));
 }
 echo "\n</table>\n<table>\n<tr><th>Store profile in this tenant</th><th>Detail</th></tr>\n";
 if (!empty($pdo) && $pdo instanceof PDO) {
@@ -359,6 +370,80 @@ if (!empty($pdo) && $pdo instanceof PDO) {
 } else {
     row(null, 'settings table', 'no database connection was made above, so this cannot be checked');
 }
+?>
+
+<?php
+/* -----------------------------------------------------------------------------
+   SECTION 6 — is the store-profile validator actually wired on THIS server?
+   The form printed no red flash for a 5-character GSTIN. Two things can cause
+   that and they look identical from the browser, so this runs the real code:
+   it loads the hook and calls sp_check_input() with bad input. Nothing here
+   touches the database or creates anything — it is the validation function only.
+   ----------------------------------------------------------------------------- */
+echo "\n<h2>6. Store-profile validation, executed here</h2>\n";
+echo "<div class=\"note\">The create-client form must refuse a GSTIN that is not 15 characters, and it must do it BEFORE creating the tenant. "
+   . "If a row below says <b>NOT refused</b> that is the bug you saw, and the file named next to it is the reason.</div>\n";
+echo "<table>\n<tr><th>Step</th><th>Result</th></tr>\n";
+
+$wantHash = [
+    'super-admin/actions/_profile.php'       => '869c98021bbb5f381c8c76469750ca4e',
+    'super-admin/actions/_profile-hook.php'  => '615f0862638b9443434b894a171169d9',
+    'super-admin/actions/create-client.php'  => 'a2d7a8d049d37658536c93b118599b4b',
+];
+$prof = $root . '/super-admin/actions/_profile.php';
+$hook = $root . '/super-admin/actions/_profile-hook.php';
+$cc   = $root . '/super-admin/actions/create-client.php';
+
+foreach (['_profile.php' => $prof, '_profile-hook.php' => $hook, 'create-client.php' => $cc] as $nm => $path) {
+    $rel = 'super-admin/actions/' . $nm;
+    if (!is_file($path)) { row(false, $nm . ' on disk', 'NOT FOUND at ' . $path); continue; }
+    $h = md5((string) file_get_contents($path));
+    $exp = $wantHash[$rel];
+    $verdict = ($h === $exp) ? '= the exact copy I tested' : '≠ my copy (' . $exp . ') — an older or hand-edited file';
+    row($h === $exp, $nm . ' on disk', number_format(filesize($path)) . ' bytes · ' . $h . '  ' . $verdict);
+}
+
+$ccBody = read_file_at($cc);
+if ($ccBody !== null) {
+    row(strpos($ccBody, 'sp_check_input()') !== false, 'create-client.php calls sp_check_input()',
+        strpos($ccBody, 'sp_check_input()') !== false ? 'found — validation runs before provisioning'
+        : 'ABSENT: your create-client.php has no validation call at all. Upload store-profile-upgrade/super-admin/actions/create-client.php');
+    row(strpos($ccBody, '$spHook') !== false, 'create-client.php reports a missing hook instead of hiding it',
+        strpos($ccBody, '$spHook') !== false ? 'found' : 'absent — this build still fails silently if the hook file goes missing');
+    row(strpos($ccBody, 'sp_after_provision') !== false, 'create-client.php seeds the tenant after provisioning',
+        strpos($ccBody, 'sp_after_provision') !== false ? 'found' : 'absent — the Store tab would stay blank');
+}
+
+if (is_file($prof) && is_file($hook)) {
+    require_once $prof;
+    require_once $hook;
+    if (!function_exists('sp_check_input')) {
+        row(false, 'sp_check_input() is callable', 'the hook loaded but the function is missing — wrong file at ' . $hook);
+    } else {
+        $keep = $_POST;
+        $_POST = ['gstin' => '12345', 'contact_phone' => '12345', 'pan' => 'ABC'];
+        $msg = null;
+        try { sp_check_input(); } catch (Throwable $e) { $msg = $e->getMessage(); }
+        $_POST = $keep;
+        row($msg !== null, 'this server refuses GSTIN = 12345', $msg === null
+            ? 'NOT REFUSED — the code that should have thrown did not. The form will create the client instead.'
+            : 'refused: ' . $msg);
+        row($msg !== null && stripos($msg, 'GSTIN') !== false, 'the refusal names GSTIN', $msg === null ? 'nothing was thrown' : (stripos($msg, 'GSTIN') !== false ? 'yes' : 'threw without naming the field: ' . $msg));
+
+        $_POST = ['gstin' => '10ABCDE1234F1Z5', 'contact_phone' => '9876543210'];
+        $clean = null;
+        try { sp_check_input(); } catch (Throwable $e) { $clean = $e->getMessage(); }
+        $_POST = $keep;
+        row($clean === null, 'a correct GSTIN passes the same code', $clean === null ? 'accepted, as it must be' : 'unexpectedly refused: ' . $clean);
+
+        $r = sp_validate(['gstin' => '25ABCDE1234F1Z5', 'state' => 'Bihar']);
+        row(!isset($r['e']['store_gstin']) && !empty($r['w']['store_gstin']),
+            'a discontinued code (25) warns instead of blocking', json_encode([$r['e'], $r['w']]));
+    }
+} else {
+    row(false, 'validation could not be executed', 'one of the two files above is missing, so this section cannot run');
+}
+echo "\n</table>\n";
 ?>
 
 <div class="note">
