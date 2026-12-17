@@ -376,12 +376,11 @@ INSERT IGNORE INTO categories (name) VALUES
 
 -- Default role permission matrix for a NEW client. Generated from the app's own two lists —
 -- settings.php MATRIX_MENUS (the checkboxes the owner sees) and core/MenuGate.php's enforced labels
--- (the ones that actually gate a page) — so a fresh tenant cannot be born with a checkbox that
--- enforces nothing. 220 rows: 5 roles x 44 modules. Modules are MenuGate labels, roles are slugs.
-/* INSERT IGNORE, not a bare INSERT: this template is applied once per new client, but it is also
-   the file people re-run after editing. With UNIQUE KEY (role, module) a plain INSERT would abort the
-   load on the second run, and a partial load is what produced the broken databases in the first
-   place. Seeded rows are defaults, so leaving an owner's edited row untouched is the correct merge. */
+-- (the ones that actually gate a page) — by tools/roletest/mkseed.py, so a fresh tenant cannot be
+-- born with a checkbox that enforces nothing. 230 rows: 5 roles x 46 modules. Roles are
+-- SLUGS, modules are MenuGate labels; that is the pair role-identity.sql converges every tenant on.
+-- Owner keeps everything; WhatsApp / Offline Billing live in Administration so only Owner starts
+-- ticked for them, and every non-owner row below can be changed in Settings on day one.
 INSERT IGNORE INTO role_permissions (role, module, allowed) VALUES
 
 -- owner_admin (Owner / Admin)
@@ -424,6 +423,8 @@ INSERT IGNORE INTO role_permissions (role, module, allowed) VALUES
     ('owner_admin', 'Due Reports', 1),
     ('owner_admin', 'Users', 1),
     ('owner_admin', 'Roles & Permissions', 1),
+    ('owner_admin', 'WhatsApp', 1),
+    ('owner_admin', 'Offline Billing', 1),
     ('owner_admin', 'Store Settings', 1),
     ('owner_admin', 'Invoice Settings', 1),
     ('owner_admin', 'Tax Settings', 1),
@@ -470,6 +471,8 @@ INSERT IGNORE INTO role_permissions (role, module, allowed) VALUES
     ('pharmacist', 'Due Reports', 1),
     ('pharmacist', 'Users', 0),
     ('pharmacist', 'Roles & Permissions', 0),
+    ('pharmacist', 'WhatsApp', 0),
+    ('pharmacist', 'Offline Billing', 0),
     ('pharmacist', 'Store Settings', 0),
     ('pharmacist', 'Invoice Settings', 0),
     ('pharmacist', 'Tax Settings', 0),
@@ -516,6 +519,8 @@ INSERT IGNORE INTO role_permissions (role, module, allowed) VALUES
     ('billing_clerk', 'Due Reports', 1),
     ('billing_clerk', 'Users', 0),
     ('billing_clerk', 'Roles & Permissions', 0),
+    ('billing_clerk', 'WhatsApp', 0),
+    ('billing_clerk', 'Offline Billing', 0),
     ('billing_clerk', 'Store Settings', 0),
     ('billing_clerk', 'Invoice Settings', 0),
     ('billing_clerk', 'Tax Settings', 0),
@@ -562,6 +567,8 @@ INSERT IGNORE INTO role_permissions (role, module, allowed) VALUES
     ('purchase_manager', 'Due Reports', 1),
     ('purchase_manager', 'Users', 0),
     ('purchase_manager', 'Roles & Permissions', 0),
+    ('purchase_manager', 'WhatsApp', 0),
+    ('purchase_manager', 'Offline Billing', 0),
     ('purchase_manager', 'Store Settings', 0),
     ('purchase_manager', 'Invoice Settings', 0),
     ('purchase_manager', 'Tax Settings', 0),
@@ -608,6 +615,8 @@ INSERT IGNORE INTO role_permissions (role, module, allowed) VALUES
     ('staff', 'Due Reports', 0),
     ('staff', 'Users', 0),
     ('staff', 'Roles & Permissions', 0),
+    ('staff', 'WhatsApp', 0),
+    ('staff', 'Offline Billing', 0),
     ('staff', 'Store Settings', 0),
     ('staff', 'Invoice Settings', 0),
     ('staff', 'Tax Settings', 0),
