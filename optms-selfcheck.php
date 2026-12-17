@@ -205,7 +205,22 @@ function parse_env($path)
         if ($gate === null) {
             row(null, 'core/MenuGate.php readable', 'NOT FOUND — this file is what every page loads (settings.php-adjacent pages require ./core/MenuGate.php).');
         } else {
-            row(md5($gate) === 'dabfc3f49400729469dfd4f2f42bcd53', 'core/MenuGate.php md5', 'md5 ' . md5($gate) . ' (built copy: dabfc3f4…)');
+            /* Naming the exact build is far more useful than "hash mismatch": the two historical md5s below
+       are real files in this workspace, and identifying which one you have tells us precisely which
+       fixes are and are not on your server. */
+            $known = [
+                'dabfc3f49400729469dfd4f2f42bcd53' => 'the full build from this workspace (35 gated pages, includes dashboard.php + ownerExists)',
+                'e2413d91a1609a67f70a69e860f3e8f7' => 'PRE-R81 build: blank-role privilege hole still open, dashboard.php not gated',
+                '14355cae916976efb87f767734f661f1' => 'PRE-R81 build + the two-line WhatsApp/Offline Billing fix — labels gate, but ownerExists() and dashboard.php are still absent',
+                'f9359cb7' . str_repeat('0', 24) => 'reserved',
+            ];
+            $h = md5($gate);
+            $hit = $known[$h] ?? null;
+            if ($hit) {
+                row($h === 'dabfc3f49400729469dfd4f2f42bcd53', 'core/MenuGate.php identity', $h . '  = ' . $hit);
+            } else {
+                row(null, 'core/MenuGate.php md5', $h . ' — unrecognised build (not any file this workspace has produced); read the label rows below, they matter more than the hash');
+            }
             row(
                 (bool) preg_match("/'whatsapp\.php'\s*=>\s*\[\s*'WhatsApp'/", $gate),
                 'whatsapp.php gated on its OWN label',
@@ -304,39 +319,106 @@ function parse_env($path)
         if (!$pdo && $fallback) {
             [$pdo, $connected] = $fallback;
         }
-        if (!$pdo) {
-            row(null, 'matrix read from the database', 'SKIPPED — could not connect with the credentials above. Do these by hand in phpMyAdmin (select the tenant database first): the queries in new-client-check.sql. Expected: 230 rows / 46 modules / 5 WhatsApp / 5 Offline Billing / 0 NULL role_id / 40 tables / 10 views.');
-        } else {
-            row(true, 'connected, reading matrix from', $connected);
-            $q = function ($sql, $fallback = 0) use ($pdo) {
-                try {
-                    return (int) $pdo->query($sql)->fetchColumn();
-                } catch (Throwable $e) {
-                    return -1;
-                }
-            };
-            $rp = $q('SELECT COUNT(*) FROM role_permissions');
-            $md = $q('SELECT COUNT(DISTINCT module) FROM role_permissions');
-            row($rp === 230, 'role_permissions rows', $rp . ' (want 230 = 5 roles x 46 modules; 220 = the pre-R84 template is applied here)');
-            row($md === 46, 'distinct modules', $md . ' (want 46)');
-            foreach (['WhatsApp', 'Offline Billing'] as $mod) {
-                $c = $q('SELECT COUNT(*) FROM role_permissions WHERE module=' . $pdo->quote($mod));
-                row($c === 5, $mod . ' rows', $c . ' (want 5; 0 = this tenant has no checkbox for it, so it cannot be restricted)');
-            }
-            row($q('SELECT COUNT(*) FROM role_permissions WHERE role_id IS NULL') === 0, 'rows missing role_id', $q('SELECT COUNT(*) FROM role_permissions WHERE role_id IS NULL') . ' (want 0)');
-            $tb = $q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'");
-            $vw = $q("SELECT COUNT(*) FROM information_schema.VIEWS WHERE TABLE_SCHEMA=DATABASE()");
-            row($tb === 40, 'base tables', $tb . ' (want 40)');
-            row($vw === 10, 'views', $vw . ' (want 10)');
-            row($q('SELECT COUNT(*) FROM role_permissions WHERE role NOT IN (SELECT slug FROM roles)') === 0, 'matrix rows for unknown roles', $q('SELECT COUNT(*) FROM role_permissions WHERE role NOT IN (SELECT slug FROM roles)') . ' (want 0)');
+
+        /* THE FIX FOR A REAL MISTAKE IN THE PREVIOUS VERSION.
+   On your server the .env credentials point at the MASTER registry (edrppymy_optms_pharma),
+   which by design holds no role_permissions and only 8 tables. The last build fell back to that
+   connection and reported "-1" for every matrix question — a tool reading the wrong database and
+   calling it a failure. role_permissions lives in EACH CLIENT database, listed in clients.db_name
+   with its own credentials (written by ClientProvisioner.php:84-93). So: if this connection has no
+   role_permissions but DOES have a clients table, walk the tenants. */
+        $tenants = [];
+        if ($pdo) {
+            $hasRP = 0;
             try {
-                $bare = $pdo->query("SELECT id, IF(TRIM(role)='', '(empty)', role) shown FROM users WHERE role IS NULL OR TRIM(role)='' OR LOWER(TRIM(role)) NOT IN ('owner / admin','owner_admin','admin','pharmacist','billing clerk','billing_clerk','purchase manager','purchase_manager','staff') LIMIT 5")->fetchAll(PDO::FETCH_ASSOC);
-                /* THIS is the one that needs the new MenuGate: on the deployed build (no ownerExists()) any
-           of these users is treated as owner whenever the tenant has matrix rows missing. */
-                row(count($bare) === 0, 'users with blank/unknown role', count($bare) === 0 ? 'none' : implode(', ', array_map(fn($r) => '#' . $r['id'] . ' "' . $r['shown'] . '"', $bare)) . '  <- privileged on the CURRENTLY DEPLOYED core/MenuGate.php; set role=staff or give them one of the five labels');
-                row($q("SELECT COUNT(*) FROM users WHERE LOWER(role) LIKE '%owner%' OR LOWER(role) LIKE '%admin%'") >= 1, 'an owner exists', $q("SELECT COUNT(*) FROM users WHERE LOWER(role) LIKE '%owner%' OR LOWER(role) LIKE '%admin%'") . ' owner-shaped row(s)');
+                $hasRP = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='role_permissions'")->fetchColumn();
             } catch (Throwable $e) {
-                row(null, 'users table', $e->getMessage());
+            }
+            $hasClients = 0;
+            try {
+                $hasClients = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='clients'")->fetchColumn();
+            } catch (Throwable $e) {
+            }
+            printf(
+                '<tr><td class="m">INFO</td><td>connected to</td><td class="d">%s — role_permissions here: %s, clients here: %s%s</td></tr>' . "\n",
+                htmlspecialchars($connected),
+                $hasRP ? 'yes' : 'NO',
+                $hasClients ? 'yes' : 'no',
+                ($hasRP === 0 && $hasClients) ? '  <- that is the MASTER registry, so the matrix is checked per tenant below' : ''
+            );
+            if ($hasRP === 0 && $hasClients) {
+                try {
+                    foreach ($pdo->query('SELECT subdomain, db_name, db_user, db_password, db_host, status FROM clients ORDER BY id DESC LIMIT 12') as $cl) {
+                        $tenants[] = $cl;
+                    }
+                } catch (Throwable $e) {
+                    row(null, 'clients list', $e->getMessage());
+                }
+            } elseif ($hasRP === 1) {
+                $tenants[] = ['subdomain' => $connected, 'db_name' => $connected, 'db_user' => '', 'db_password' => '', 'db_host' => '', 'status' => ''];
+            }
+        }
+        if (!$tenants) {
+            row(null, 'matrix read', 'SKIPPED — no tenant database was reachable or listed. Run new-client-check.sql in phpMyAdmin with the client database selected.');
+        } else {
+            /* one block of numbers per client, since each tenant owns its own matrix */
+            foreach ($tenants as $cl) {
+                $name = (string) ($cl['db_name'] ?: $cl['subdomain']);
+                try {
+                    $tp = $cl['db_user'] !== '' ? new PDO(
+                        'mysql:host=' . ($cl['db_host'] ?: 'localhost') . ';dbname=' . $name . ';charset=utf8mb4',
+                        (string) $cl['db_user'],
+                        (string) $cl['db_password'],
+                        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+                    )
+                        : $pdo;
+                    if ($cl['db_user'] !== '') {
+                        $tries[] = 'tenant ' . $name . ' -> connected with its own credentials';
+                    }
+                } catch (Throwable $e) {
+                    row(false, $name, 'cannot connect: ' . $e->getMessage());
+                    continue;
+                }
+                $q = function ($sql) use ($tp) {
+                    try {
+                        return (int) $tp->query($sql)->fetchColumn();
+                    } catch (Throwable $e) {
+                        return -1;
+                    }
+                };
+                $fmt = function ($v, $want, $note) {
+                    return $v . ' (want ' . $want . ')' . ($v === $want ? '' : '  ' . $note);
+                };
+                $rp = $q('SELECT COUNT(*) FROM role_permissions');
+                printf(
+                    '<tr class="%s"><td class="m">%s</td><td><b>%s</b> <span class="d">[%s]</span></td><td class="d">rows %s · modules %s</td></tr>' . "\n",
+                    $rp === 230 ? 'ok' : 'bad',
+                    $rp === 230 ? 'PASS' : 'FAIL',
+                    htmlspecialchars((string) $cl['subdomain']),
+                    htmlspecialchars((string) ($cl['status'] ?: 'n/a')),
+                    $rp,
+                    $q('SELECT COUNT(DISTINCT module) FROM role_permissions')
+                );
+                foreach ([['WhatsApp', 5], ['Offline Billing', 5]] as $pair) {
+                    $c = $q('SELECT COUNT(*) FROM role_permissions WHERE module=' . $tp->quote($pair[0]));
+                    row($c === $pair[1], '  ' . $pair[0] . ' rows', $fmt($c, $pair[1], '0 = this tenant has no checkbox for it, so the role cannot be restricted'));
+                }
+                row($q('SELECT COUNT(*) FROM role_permissions WHERE role_id IS NULL') === 0, '  rows missing role_id', $q('SELECT COUNT(*) FROM role_permissions WHERE role_id IS NULL') . ' (want 0)');
+                $tb = $q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'");
+                $vw = $q("SELECT COUNT(*) FROM information_schema.VIEWS WHERE TABLE_SCHEMA=DATABASE()");
+                row($tb === 40, '  base tables', $fmt($tb, 40, 'the schema template did not fully apply'));
+                row($vw === 10, '  views', $fmt($vw, 10, 'v_* views missing — reports will fail'));
+                $orph = $q('SELECT COUNT(*) FROM role_permissions WHERE role NOT IN (SELECT slug FROM roles)');
+                row($orph === 0, '  matrix rows for unknown roles', $orph . ' (want 0)');
+                $bare = -1;
+                try {
+                    $bare = $tp->query("SELECT id, IF(TRIM(role)='', '(empty)', role) shown FROM users WHERE role IS NULL OR TRIM(role)='' OR LOWER(TRIM(role)) NOT IN ('owner / admin','owner_admin','admin','pharmacist','billing clerk','billing_clerk','purchase manager','purchase_manager','staff') LIMIT 5")->fetchAll(PDO::FETCH_ASSOC);
+                    row(count($bare) === 0, '  users with blank/unknown role', count($bare) === 0 ? 'none' : implode(', ', array_map(fn($r) => '#' . $r['id'] . ' "' . $r['shown'] . '"', $bare)) . '  <- on this server (no ownerExists()) an empty role is OWNER whenever the tenant has no matrix rows');
+                } catch (Throwable $e) {
+                    row(null, '  users table', $e->getMessage());
+                }
+                $adm = $q("SELECT COUNT(*) FROM users WHERE LOWER(role) LIKE '%owner%' OR LOWER(role) LIKE '%admin%'");
+                row($adm >= 1, '  an owner exists', $adm . ' owner-shaped row(s); with 0, any blank role resolves to owner by elimination');
             }
         }
         ?>
