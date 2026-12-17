@@ -854,9 +854,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         </style>
         <div class="wi-rc">
           <div class="wi-lh">
-            <div class="wi-logo">+</div>
+            <div class="wi-logo">${store.logo ? `<img src="/${String(store.logo).replace(/^\/+/, '')}" alt="" style="max-width:100%;max-height:100%;object-fit:contain">` : '+'}</div>
             <div>
-              <div class="wi-shop">${MF.esc(String(store.name || 'Pharmacy').toUpperCase())}</div>
+              <div class="wi-shop">${MF.esc(String(store.name || 'Pharmacy').toUpperCase())}${store.code ? ` <span class="wi-tag" style="letter-spacing:.08em">${MF.esc(store.code)}</span>` : ''}</div>
               <div class="wi-tag">Wholesale Distribution · Pharmaceuticals</div>
               <div class="wi-addr">
                 ${store.address ? `${MF.esc(store.address)}<br>` : ''}

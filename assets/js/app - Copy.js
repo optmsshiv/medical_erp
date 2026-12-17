@@ -31,7 +31,10 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot13';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  /* Set when the SERVER answered with an error. A 500 is not an offline condition, and saying so
+     in one place only is what let a broken bootstrap.php masquerade as "sign in with internet". */
+  MF.serverError = 0; MF.failedEndpoint = '';
+  MF.build = 'app-v11.pilot18';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -55,6 +58,7 @@ window.MF = window.MF || {};
     const b = document.getElementById('mf-offline');
     if (b && b.parentNode) b.parentNode.removeChild(b);
     if (MF._retryT) { clearTimeout(MF._retryT); MF._retryT = 0; }
+    MF.serverError = 0; MF.failedEndpoint = '';   /* only _offlineBanner sets it again on a new failure */
   };
 
   /* Recover the CURRENT page without throwing away where the user was. A successful boot
@@ -102,6 +106,10 @@ window.MF = window.MF || {};
       + '<span>' + (fresh
         ? 'OFFLINE \u00b7 no synced data on this device \u00b7 nothing can be billed until the connection returns'
         : 'OFFLINE \u00b7 data synced ' + t + ' \u00b7 billing &amp; saves disabled until the connection returns')
+      + (MF.serverError
+        ? ' \u00b7 <b>SERVER ERROR ' + MF.serverError + (MF.failedEndpoint ? ' on ' + MF.failedEndpoint : '')
+          + '</b> \u00b7 the server answered, so this is not your connection'
+        : '')
       + '<a href="#" id="mf-retry" style="margin-left:10px;text-decoration:underline">Retry now</a></span>';
   };
   /* One retry is cheap and it is the difference between "blank until you think of
@@ -223,6 +231,13 @@ window.MF = window.MF || {};
       return false;
     },
     refuseMsg() {
+      /* A server error is not a missing ticket, and "sign in once with internet" is the wrong
+         advice when the internet is fine and the endpoint is failing. Checked FIRST because this
+         message is what a fresh account actually sees. */
+      if (window.MF && MF.serverError) {
+        return 'SERVER ERROR ' + MF.serverError + (MF.failedEndpoint ? ' on ' + MF.failedEndpoint : '')
+          + ' - the server is reachable but failing, this is not your connection';
+      }
       const m = { policy_off: 'offline billing is switched off by the owner',
         no_ticket: 'no offline ticket on this machine yet - sign in once with internet',
         ticket_unreadable: 'offline ticket is unreadable - re-pair this counter',
@@ -527,7 +542,14 @@ window.MF = window.MF || {};
             if (!onLoginPage()) location.replace('login.php');
             throw new Error('Session expired');
           }
-          if (!live || !live.ok) throw new Error('probe-unreachable');
+          if (!live || !live.ok) {
+            /* Reproduced live: a new client's bootstrap.php returned 500 (it joins
+               generic_groups, a table nothing in the migrations creates) and the UI told the user
+               to "sign in once with internet" while their connection was fine. Keep the status. */
+            MF.serverError = (live && live.status) ? Number(live.status) : 0;
+            MF.failedEndpoint = 'bootstrap.php';
+            throw new Error(MF.serverError ? 'server-error' : 'probe-unreachable');
+          }
           res = await live.json();
         } catch (e) {
           if (e && e.message === 'Session expired') throw e;
@@ -1191,7 +1213,25 @@ window.MF = window.MF || {};
        against its real file: chips present, one topbar, no duplicate ids, no script errors.
        settings/prescriptions/medicine-master stay OUT: deferred deliberately, not forgotten. */
     'cash-book.php', 'payments.php', 'schedules.php', 'subscription.php', 'whatsapp.php',
-    'sales-return.php', 'compliance-reports.php', 'offline-admin.php'];
+    'sales-return.php', 'compliance-reports.php', 'offline-admin.php',
+    /* batch 3 (2026-09): the last two shell pages that audit clean. prescriptions.php is still
+       OUT — it appends #mf-print-root straight to document.body at :993-996 (after navCollect
+       has snapshotted, so it survives every later swap) and jumps with location.href at :802. */
+    'settings.php', 'medicine-master.php',
+    /* batch 4 (2026-09): the six menu pages whose files the user sent. Audited by
+       tools/phpparse/allowlist.cjs against the same rules, then swapped into by
+       tools/phpparse/pages.cjs using these very files. NOTE they arrived as SAVED HTML
+       (uploads/*.html), i.e. server OUTPUT — good for structure, but a PHP conditional that
+       renders different markup in another state would not show here.
+       reports.php also serves 7 other menu links as reports.php?tab=... */
+    'purchase-return.php', 'batch-management.php', 'expiry-management.php',
+    'stock-adjustment.php', 'stock-transfer.php', 'reports.php',
+    /* last shell page. Its two flags were resolved, not waved away: the :802
+       location.href to the till is a post-dispense action jump (retail-pos is deliberately
+       non-interceptable, so a hard load there is correct), and the runtime #mf-print-root is
+       now removed by navTeardown via MF.navLeaveSel above. */
+    'prescriptions.php'];
+  MF.navInitTimeout = 2500;   /* ms to wait for a page's own init before calling the swap done */
   MF.navGuards = [];                     /* fn({to,from}) -> reason to veto   */
   /* A page script that never finishes loading must not freeze the rest of the page.
      Without this guard a dead CDN or a blocked subresource leaves the swap awaiting an
@@ -1202,10 +1242,34 @@ window.MF = window.MF || {};
      resolved URL alone would let a swap append app-v11.js next to a live app.js and boot
      the app twice. These names are shared by every page, so their basename is what matters. */
   MF.navShared = ['app.js', 'app-v11.js', 'data.js', 'config.js'];
+  /* Nodes a page appends to document.body AFTER navCollect has snapshotted it: teardown cannot
+     see them in navPageNodes, so they survive into every page visited afterwards, and returning
+     re-creates a second copy. Selectors, not ids, because two of the three real cases have no id.
+     Verified case by case across all 30 pages:
+       #mf-print-root  prescriptions.php:996   print modal host   (no self-removal)
+       #mf-print-frame prescriptions.php:1027  print iframe       (no self-removal)
+       #rxx            prescriptions.php:1081  photo viewer       (no self-removal)
+       .mm-select-menu medicine-master.php:2736 shared dropdown panel, appended at script eval
+     DELIBERATELY NOT listed: the print iframes in sales-invoices.php:535, sales-return.php:580
+     and compliance-reports.php:290 self-remove via `done()` (frame.remove(), :540/:585/:295) even
+     if a swap happens first, and customer-dues.php:308 removes its QR host in `finally` (:314).
+     settings.php's body append is a browser-extension blob captured in a saved page, not app code. */
+  MF.navLeaveSel = ['#mf-print-root', '#mf-print-frame', '#rxx', '.mm-select-menu',
+    '#siDocDialog'];   /* sales-invoices.php:623-633 creates a <dialog> on body at script eval and
+     never removes it, so a second visit appended a SECOND #siDocDialog: a duplicate id and a
+     dialog stacked on a dialog. This was live on an already-shipped page, found by the audit. */
 
   let navPageNodes = [];   /* nodes belonging to the page currently displayed */
   let navPageHooks = [];   /* window/document listeners that page added       */
   let navPageTimers = [];  /* intervals that page started                     */
+  /* Deferred page inits, one promise per page. THE RACE THIS FIXES: the shim below runs a
+     page's DOMContentLoaded init in a microtask and, until now, the swap never waited for it.
+     A second click landing while that init was still awaiting MF.boot() let the FIRST page's
+     continuation touch DOM the SECOND swap had already replaced — reproduced as
+     sales-invoices.php:710 `$('#siSearch').addEventListener` throwing on null while another
+     page was on screen. Awaiting here makes a swap mean "the page is live", not "the HTML is
+     pasted". Bounded by MF.navInitTimeout so a slow page can never cause a dead click. */
+  let navPageInits = [];
   let navStyleNodes = [];  /* <style>/<link> that page shipped in its <head>   */
   /* Page-owned <script src> nodes we appended. They MUST leave with the page:
      navScripts() skips anything still present in the live document, so a script that
@@ -1237,6 +1301,20 @@ window.MF = window.MF || {};
      with login.php -> 301 -> /login -> replaces itself again: an endless refresh. */
   function onPage(name) { return navKey(location.href) === name; }
   function onLoginPage() { return onPage('login'); }
+
+  /* THE PUSHED URL. Your .htaccess 301s every GET /name.php to /name (:43-45) and maps /name
+     back to name.php internally (:53-55), so a REFRESHED page always sits extension-less while a
+     SWAPPED one stayed at /name.php. The address bar was the one place a swap and a refresh were
+     still visibly different — and it is the place bookmarks, back-button history and a pasted link
+     come from. Membership is unaffected: navKey() strips .php on both sides (app.js:1817). */
+  function navPushUrl(href) {
+    try {
+      const u = new URL(href, location.href);
+      const clean = u.pathname.replace(/\.php$/i, '');
+      if (!clean || clean === '/' || /\/$/.test(u.pathname)) return u.pathname + u.search + u.hash;
+      return clean + u.search + u.hash;
+    } catch (e) { return href; }
+  }
 
   function navKey(url) {
     return navBase(url).replace(/\.php$/, '');
@@ -1401,6 +1479,23 @@ window.MF = window.MF || {};
     if (typeof wireRxChips === 'function') wireRxChips(false);
   }
 
+  /* Let the page currently on screen FINISH its own init before anything tears it down.
+     Awaiting at the END of a swap is not enough: a second click runs concurrently, and the
+     first page's `await MF.boot()` continuation then lands on DOM the second swap replaced.
+     Bounded by MF.navInitTimeout — a page that hangs must never become a dead click. */
+  function navDrain() {
+    if (!navPageInits.length) return Promise.resolve();
+    /* Snapshot, do NOT splice: my first version emptied the list here, so an init that was
+       still running dropped off the books and a second click draining concurrently waited
+       for nothing. Measured as __SAW="GONE". Entries retire when they settle instead. */
+    const pend = navPageInits.slice();
+    const cap = Math.max(0, Number(MF.navInitTimeout) || 2500);
+    return Promise.race([
+      Promise.allSettled(pend),
+      new Promise(function (r) { setTimeout(r, cap); }),
+    ]);
+  }
+
   function navTeardown(keep) {
     navAttributing = false;
     if (navHoldT) { clearTimeout(navHoldT); navHoldT = 0; }
@@ -1438,6 +1533,13 @@ window.MF = window.MF || {};
     navStyleNodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
     navStyleNodes = [];
     navPageNodes = [];
+    (MF.navLeaveSel || []).forEach(function (sel) {
+      /* Never let the list reach chrome, whatever it contains. */
+      if (/#mf-(topbar|sidebar)|#mfRxChips/.test(sel)) return;
+      document.querySelectorAll('body > ' + sel).forEach(function (el) {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      });
+    });
     document.querySelectorAll('.modal-backdrop').forEach(function (b) { b.remove(); });
     document.body.classList.remove('modal-open');
   }
@@ -1491,18 +1593,21 @@ window.MF = window.MF || {};
              customers.php was on screen. Skipping a stale init is correct; a browser never
              replays DOMContentLoaded for a page that has already been replaced. */
           const atSeq = navSeq;
-          Promise.resolve().then(function () {
-            if (atSeq !== navSeq) return;
-            navAttributingRun(function () {
+          const p11 = Promise.resolve().then(function () {
+            if (atSeq !== navSeq) return;   /* superseded while the microtask was queued */
+            return navAttributingRun(function () {
               try {
-                /* the RETURN is load-bearing: a page's init is `async`, and attribution
-                   has to survive its awaits. Without it navPageHooks stayed empty and
-                   every page listener leaked — measured, not guessed. */
+                /* the RETURN is load-bearing twice: a page's init is `async`, so attribution
+                   has to survive its awaits, AND the caller has to be able to await it. */
                 if (typeof fn === 'function') return fn.call(document, { type: type, target: document });
                 if (fn && fn.handleEvent) return fn.handleEvent({ type: type, target: document });
               } catch (e) { console.error('[nav] page init failed', e); }
             });
           });
+          navPageInits.push(p11);
+          /* retire when settled, not when awaited */
+          p11.then(function () { const i = navPageInits.indexOf(p11); if (i > -1) navPageInits.splice(i, 1); },
+                  function () { const i = navPageInits.indexOf(p11); if (i > -1) navPageInits.splice(i, 1); });
           return;
         }
         navPageHooks.push([this, type, fn, opt]);
@@ -1627,6 +1732,7 @@ window.MF = window.MF || {};
     const liveMain = document.querySelector('main.mf-main');
     const newMain = doc.querySelector('main.mf-main');
 
+    await navDrain();          /* previous page's init first, while its DOM is still there */
     navTeardown(liveMain);
 
     /* replaceWith keeps <main> inside its real wrapper (.mf-layout etc), so the
@@ -1649,7 +1755,11 @@ window.MF = window.MF || {};
 
     if (doc.title) document.title = doc.title;
     try { document.body.dataset.page = navBase(url.href).replace(/\.php$/, ''); } catch (e) {}
-    if (doPush) { try { history.pushState({ mfNav: url.href }, '', url.href); } catch (e) {} }
+    if (doPush) {
+      /* mfNav keeps the .php identity on purpose: popstate re-swaps from it and navScripts
+         dedupes against the live document by that key. */
+      try { history.pushState({ mfNav: url.href }, '', navPushUrl(url.href)); } catch (e) {}
+    }
     navMarkActive();   /* AFTER pushState: the matcher reads window.location */
     try { window.scrollTo(0, 0); } catch (e) {}
 
@@ -1694,6 +1804,9 @@ window.MF = window.MF || {};
       console.error('[nav] page script error', e);
       if (MF.toast) { try { MF.toast('This page reported an error: ' + e.message, 'err'); } catch (x) {} }
     }
+    /* Await this page's init (see navPageInits). Skipped when a newer click has already
+       superseded this one, and capped so a page that never settles cannot hang the nav. */
+    await navDrain();
     /* The chips are always-on chrome, but wireRxChips() runs once at boot and the POS branch
        returns early without injecting them. Re-wire after each swap — cheap, idempotent, and
        it refuses to double up: if the slot already holds buttons (adopted or global) we leave

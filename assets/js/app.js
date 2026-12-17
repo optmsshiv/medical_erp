@@ -1879,8 +1879,8 @@ window.MF = window.MF || {};
     const hrefActiveHere = allNavItems.some((it) => it.href && hrefMatches(it.href));
     let html = `
       <div class="mf-brand">
-        <img src="assets/images/logo.svg" alt="Optms Rx">
-        <div class="mf-brand-name">Optms Rx<span>by Optms Tech</span></div>
+        <img src="${(D && D.store && D.store.logo) ? '/' + String(D.store.logo).replace(/^\/+/, '') : 'assets/images/logo.svg'}" alt="${MF.esc((D && D.store && D.store.name) || 'Optms Rx')}" onerror="this.onerror=null;this.src='assets/images/logo.svg'">
+        <div class="mf-brand-name">${MF.esc((D && D.store && D.store.name) || 'Optms Rx')}<span>by Optms Tech</span></div>
       </div>
       <nav class="mf-sidebar-nav">`;
     NAV.forEach((sec) => {
