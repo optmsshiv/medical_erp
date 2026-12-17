@@ -14,19 +14,96 @@ if (isset($_GET['logout'])) {
     exit;
 }
 
-$error = '';
+/* ==========================================================================
+   R85 — super-admin login hardening: strong-key floor, per-IP lockout, CSRF.
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $key = $_POST['key'] ?? '';
-    $expected = env('SUPER_ADMIN_KEY', '');
+   Self-contained on purpose. It needs only session_start() (already on line 2 of
+   login.php) and env(); if config/database.php ever stops providing env(), the
+   guard below defines it, so the page cannot white-screen on a missing helper.
+   A broken security control must degrade to "no lockout", never to a 500.
 
-    if ($expected !== '' && hash_equals($expected, $key)) {
-        $_SESSION['super_admin'] = true;
-        header('Location: /super-admin/clients.php');
-        exit;
+   LIMITS, stated so this is not mistaken for complete protection:
+     - the counter is a per-IP file. It is not shared across load-balanced machines,
+       and a botnet with many source IPs is barely slowed.
+     - behind a reverse proxy (Cloudflare), REMOTE_ADDR is the proxy's IP, so all
+       visitors share one counter; switch the read below to the proxy real-IP header.
+     - a leaked key still works instantly. The 64-char key is the actual fix; this
+       block only makes guessing expensive.
+   ========================================================================== */
+if (!function_exists('env')) {
+    function env($key, $default = null) {
+        $v = getenv($key);
+        return ($v === false || $v === '') ? $default : $v;
     }
+}
 
-    $error = 'Incorrect key.';
+$error    = '';                                      /* the original file initialised this before the
+                                                      POST block; the replacement must too, or every
+                                                      GET logs "Undefined variable $error" */
+$ra      = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+$uri     = (string) ($_SERVER['REQUEST_URI'] ?? '');
+$locked  = false;
+$waitSec = 0;
+
+/* Lockout MINUTES at the 5th, 10th, 15th and 20th consecutive failure. These are minutes; the
+   two spots that use them multiply by 60 to get seconds. */
+$escalation = [1, 5, 15, 60];
+
+/* attempt state = one file per IP, so no new table and no DB dependency at the login gate */
+$stateDir = (string) (env('ADMIN_STATE_DIR', '') ?: sys_get_temp_dir() . '/optms-admin');
+@mkdir($stateDir, 0700, true);
+$stateFile = $stateDir . '/att_' . substr(hash('sha256', $ra . '|' . (env('SUPER_ADMIN_KEY', '') ?: 'nokey')), 0, 32) . '.json';
+
+$readState = function () use ($stateFile) {
+    if (!is_file($stateFile)) { return ['n' => 0, 'u' => 0]; }
+    $j = json_decode((string) @file_get_contents($stateFile), true);
+    return is_array($j) ? ['n' => (int) ($j['n'] ?? 0), 'u' => (int) ($j['u'] ?? 0)] : ['n' => 0, 'u' => 0];
+};
+$writeState = function ($n) use ($stateFile) {
+    @file_put_contents($stateFile, json_encode(['n' => $n, 'u' => time()]), LOCK_EX);
+};
+
+$st = $readState();
+$lockedTill = ($st['n'] >= 5)
+    ? $st['u'] + 60 * $escalation[min(intdiv($st['n'] - 5, 5), count($escalation) - 1)]
+    : 0;
+if ($st['n'] >= 5 && time() < $lockedTill) {
+    $locked  = true;
+    $waitSec = $lockedTill - time();
+}
+
+/* CSRF: the token lives in the session, so it also proves the browser loaded the page first.
+   It blocks a cross-site POST; it is not protection against someone who has your cookie. */
+if (empty($_SESSION['sa_csrf'])) { $_SESSION['sa_csrf'] = bin2hex(random_bytes(16)); }
+$csrf = $_SESSION['sa_csrf'];
+
+if (!$locked && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $sent     = (string) ($_POST['key'] ?? '');
+    $expected = env('SUPER_ADMIN_KEY', '');
+    if (!hash_equals($csrf, (string) ($_POST['csrf'] ?? ''))) {
+        $error = 'The page expired. Reload it and try again.';
+    } else {
+        if (strlen((string) $expected) < 16) {
+            error_log('[super-admin] SUPER_ADMIN_KEY shorter than 16 chars - the portal is guessable');
+        }
+        if ($expected !== '' && hash_equals($expected, $sent)) {
+            $writeState(0);
+            session_regenerate_id(true);                 /* stop session fixation */
+            $_SESSION['super_admin'] = true;
+            header('Location: /super-admin/clients.php');
+            exit;
+        }
+        $n       = $st['n'] + 1;
+        $writeState($n);
+        $locked  = ($n >= 5);
+        $waitSec = $locked ? 60 * $escalation[min(intdiv($n - 5, 5), count($escalation) - 1)] : 0;
+        $error   = $locked
+            ? 'Too many incorrect keys. This address is locked out for about ' . (int) ceil($waitSec / 60) . ' minute(s).'
+            : 'Incorrect key. (' . $n . ' of 5 before a lockout)';
+        error_log("[super-admin] bad key attempt #{$n} from {$ra} on {$uri}");
+    }
+} elseif ($locked && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $error = 'Too many incorrect keys. Try again in about ' . (int) ceil($waitSec / 60) . ' minute(s).';
 }
 ?>
 <!DOCTYPE html>
@@ -113,12 +190,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <?php endif; ?>
 
     <form method="POST" autocomplete="off">
+        <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
         <label for="key">Access key</label>
         <div class="field">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>
             <input type="password" id="key" name="key" placeholder="Enter the master access key" autofocus required>
         </div>
-        <button type="submit" class="btn">Enter console</button>
+        <button type="submit" class="btn"<?= $locked ? ' disabled' : '' ?>>Enter console</button>
     </form>
 
     <div class="meta">
