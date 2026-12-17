@@ -353,23 +353,63 @@ foreach (['super-admin/actions/_profile.php' => 'shared validation + seeding rul
         . ($got === $exp ? '  = the exact copy I tested'
            : '  ≠ ' . $exp . ' — NOT the file I tested, re-upload ' . $rel));
 }
-echo "\n</table>\n<table>\n<tr><th>Store profile in this tenant</th><th>Detail</th></tr>\n";
-if (!empty($pdo) && $pdo instanceof PDO) {
-    $want = ['store_name', 'store_code', 'store_address', 'store_city', 'store_state', 'store_type',
-             'store_gstin', 'store_pan', 'store_dl20b', 'store_dl21b', 'store_phone', 'store_email', 'whatsapp', 'store_logo'];
-    try {
-        $flat = [];
-        foreach ($pdo->query('SELECT setting_key, setting_value FROM settings')->fetchAll() as $r) { $flat[$r['setting_key']] = (string) $r['setting_value']; }
-        $have = array_values(array_filter($want, function ($k) use ($flat) { return trim((string) ($flat[$k] ?? '')) !== ''; }));
-        $miss = array_values(array_diff($want, $have));
-        row(count($have) > 0, 'filled store-profile keys', count($have) . ' of ' . count($want)
-            . '  ·  ' . (count($have) ? implode(', ', $have) : 'none — this is the blank-profile state new clients are born with'));
-        row(null, 'still empty', $miss ? implode(', ', $miss) : 'nothing — fully filled');
-        row(count($flat) > 0, 'settings rows in this database', (string) count($flat) . ' rows total');
-    } catch (Throwable $e) { row(null, 'settings table', $e->getMessage()); }
-} else {
-    row(null, 'settings table', 'no database connection was made above, so this cannot be checked');
+echo "\n</table>\n<table>\n<tr><th>Store profile, read from a TENANT database</th><th>Detail</th></tr>\n";
+/* THE FIX FOR A REAL MISTAKE IN THE PREVIOUS BUILD.
+   This block used to query settings through $pdo, and on your server $pdo is the MASTER
+   registry (edrppymy_optms_pharma) — the same wrong-database trap documented above at
+   section 2. The master has no settings table by design, so the honest output was
+   "Table 'edrppymy_optms_pharma.settings' doesn\'t exist", which looked like your data
+   being broken. settings lives in EACH client database, so connect with that row\'s own
+   credentials, exactly as the app does (actions/_lib.php:176 tenantDb()). */
+$want = ['store_name', 'store_code', 'store_address', 'store_city', 'store_state', 'store_type',
+         'store_gstin', 'store_pan', 'store_dl20b', 'store_dl21b', 'store_phone', 'store_email', 'whatsapp', 'store_logo'];
+$picked = null;
+$pool = $tenants ?: [];
+if ($pool) {
+    /* newest first: clients ORDER BY id DESC was how $tenants was built, so [0] is the most
+       recently provisioned tenant — the one a fresh create-client run would have seeded */
+    $picked = $pool[0];
+    foreach ($pool as $c) { if (is_array($c) && ($c['db_user'] ?? '') !== '') { $picked = $c; break; } }
 }
+if (!$picked) {
+    row(null, 'which tenant', 'no tenant database was reachable from the clients registry, so nothing was read here');
+} else {
+    $dbname = (string) ($picked['db_name'] ?: $picked['subdomain']);
+    $sub = (string) $picked['subdomain'];
+    row(null, 'reading tenant', $dbname . '  (client: ' . $sub . ', status ' . ($picked['status'] ?: '?') . ')');
+    $tp = null; $why = '';
+    try {
+        if (($picked['db_user'] ?? '') !== '') {
+            $tp = new PDO('mysql:host=' . (($picked['db_host'] !== '' ? $picked['db_host'] : 'localhost')) . ';dbname=' . $dbname . ';charset=utf8mb4',
+                (string) $picked['db_user'], (string) $picked['db_password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+            $why = 'connected with this tenant\'s own credentials';
+        } elseif ($pdo instanceof PDO) {
+            $tp = $pdo; $why = 'reusing the connection already open (that db IS the connected one)';
+        }
+    } catch (Throwable $e) { $why = 'cannot connect: ' . $e->getMessage(); }
+    if (!$tp) {
+        row(false, 'settings table', $why ?: 'this tenant row carries no db credentials, so it could not be opened');
+    } else {
+        $hasSettings = -1;
+        try { $hasSettings = (int) $tp->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='settings'")->fetchColumn(); }
+        catch (Throwable $e) { $hasSettings = -2; }
+        row($hasSettings === 1, 'settings table exists in this tenant', $hasSettings === 1 ? 'yes' : ($hasSettings === 0
+            ? 'NO — this tenant was created without it, so the Store Profile tab cannot save. Run the settings DDL from schema.sql on ' . $dbname
+            : 'could not be asked: ' . $hasSettings));
+        try {
+            $flat = [];
+            foreach ($tp->query('SELECT setting_key, setting_value FROM settings')->fetchAll() as $r) { $flat[$r['setting_key']] = (string) $r['setting_value']; }
+            $have = array_values(array_filter($want, function ($k) use ($flat) { return trim((string) ($flat[$k] ?? '')) !== ''; }));
+            $miss = array_values(array_diff($want, $have));
+            row(count($have) > 0, 'filled store-profile keys', count($have) . ' of ' . count($want)
+                . '  ·  ' . (count($have) ? implode(', ', $have) : 'none — this is the blank-profile state new clients are born with'));
+            row(null, 'still empty', $miss ? implode(', ', $miss) : 'nothing — fully filled');
+            row(count($flat) > 0, 'settings rows in this database', (string) count($flat) . ' rows total');
+            if (isset($flat['store_code'])) { row(true, 'store_code on file', $flat['store_code'] !== '' ? $flat['store_code'] : 'empty string — the old MAIN placeholder is gone, but nothing has filled it yet'); }
+        } catch (Throwable $e) { row(false, 'settings rows', $e->getMessage()); }
+    }
+}
+
 ?>
 
 <?php
