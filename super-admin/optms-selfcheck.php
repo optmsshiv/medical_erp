@@ -509,7 +509,7 @@ echo '<table><tr><th>state</th><th>file</th><th>what is here</th></tr>';
 $sp_files = [
         'settings.php'           => [67999, '1aee4a90f6f59b2310ac914eac9cbfb3', 76800, 'a7026dfb6f41abcdf45e749fbb06e957'],
         'api/v1/settings.php'    => [4548, 'c09d1d526cd22c0be5e8d6ce30e7619b', 15143, 'c190a1fa6fb09562f2f10fcb0c4ddbf8'],
-        'api/v1/users.php'       => [20054, 'd57a4836b731d34d85fd072f339551a8', 25452, '9f14f1d9b23c980f1b4fbfb1876510e1'],
+        'api/v1/users.php'       => [20054, 'd57a4836b731d34d85fd072f339551a8', 26249, '7569e826bc069b3a27d0f55051f10025'],
         'api/v1/wholesale.php'   => [15854, '57049b7152d9a564b9769bdcca412f86', 17014, 'e73b7b6d373789679420d910c1e4ba83']
 ];
 $sp_needles = [
@@ -557,7 +557,9 @@ if (!is_file($authPath)) {
     } elseif ($readsDb) {
         row(true, 'verdict', 'live read: changing a role re-gates that user immediately, no logout needed.');
     } elseif ($usesSess) {
-        row(false, 'verdict', 'session copy: a changed role applies when that user signs out and back in. Tell them, or they will report "permissions did not change".');
+        /* CHECK, not FAIL: a session-copy Auth is a design property of their app, not a defect
+           and nothing for them to repair — it only decides what the Users tab has to promise. */
+        row(null, 'verdict', 'session copy: a changed role applies when that user signs out and back in. Unticking a PERMISSION for a role still applies on the next page load, because MenuGate reads role_permissions per request — only the role itself is cached at login.');
     } else {
         row(null, 'verdict', 'could not classify this Auth::user(); paste it to me if the Users tab behaves oddly after a role change.');
     }
