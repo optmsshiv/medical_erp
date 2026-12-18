@@ -260,6 +260,13 @@ switch ($method) {
            as the update path, and it rejects out loud instead of defaulting. */
         $newRole = MenuGate::canonicalRole((string) ($input['role'] ?? 'Staff'));
         if ($newRole === null) { Json::error('Unknown role: ' . $input['role'], 422); }
+        /* R107c — same rule on the way in: a new account is never created as the Owner. The store's
+           Owner row is made at onboarding (core/ClientProvisioner.php), and a hand-over goes through
+           the super-admin side, so there is no tenant path that mints unbypassable access. */
+        if (preg_match('/owner|admin/i', (string) $newRole)) {
+            Audit::log('USER_ROLE_LOCKED', "new user {$email} — Owner / Admin refused at creation from the tenant side");
+            Json::error('A new account cannot be created as Owner / Admin. Create the person as Pharmacist or Staff, then ask MedFra to hand the Owner role over.', 403);
+        }
 
         $tempPassword = substr(bin2hex(random_bytes(6)), 0, 10);
 
@@ -309,7 +316,7 @@ switch ($method) {
             if ($newStatus === 'disabled' && preg_match('/owner|admin/i', (string) ($user['role'] ?? ''))
                 && usersOwnerCountExcept($id) === 0) {
                 Audit::log('USER_LOCKOUT_BLOCKED', "{$user['name']} — disable refused: the store's only Owner");
-                Json::error("This is the store's only Owner account. Disabling it would leave nobody who can open Settings. Promote another user to Owner / Admin first.", 422);
+                Json::error("This is the store's only Owner account. Disabling it would leave nobody who can open Settings, and this page cannot hand Owner / Admin to anyone else — ask MedFra to set a second owner (or re-enable this account) first.", 422);
             }
             User::update($id, ['status' => $newStatus]);
             Audit::log('USER_STATUS', "{$user['name']} set to {$newStatus}");
@@ -334,6 +341,25 @@ switch ($method) {
             if (isset($patch['role'])) {
                 $canonical = MenuGate::canonicalRole($patch['role']);
                 if ($canonical === null) { Json::error('Unknown role: ' . $patch['role'], 422); }
+                /* R107c — WHO MAY CHANGE THE OWNER / ADMIN ROLE: the super-admin, and nobody else.
+                   That role is the only one that bypasses the permission matrix (core/MenuGate.php:305),
+                   so whoever can write it effectively owns the store account: granting it turns a clerk
+                   into an unbypassable admin, and revoking it can strand the shop with no way back into
+                   Settings. R106 stopped the tenant UI from EMPTYING the role (the last Owner cannot be
+                   demoted or disabled); this stops it from MOVING the role at all — into Owner, out of
+                   Owner, including your own row. The Users tab now locks that select and the super-admin
+                   side has sp_set_owner() for the hand-over that used to be done here.
+                   Only a real CHANGE is refused: the payload always echoes the current role back (the
+                   select is part of the form even when disabled), and an owner must still be able to save
+                   their name, email, mobile, address, licence and photo. */
+                $fromOwner = (bool) preg_match('/owner|admin/i', (string) ($user['role'] ?? ''));
+                $toOwner   = (bool) preg_match('/owner|admin/i', (string) $canonical);
+                if ($fromOwner !== $toOwner) {
+                    Audit::log('USER_ROLE_LOCKED', "{$user['name']} — role change "
+                        . ($toOwner ? 'INTO' : 'OUT OF') . " Owner / Admin refused from the tenant side (posted '"
+                        . $patch['role'] . "', stored '" . ($user['role'] ?? '') . "')");
+                    Json::error('Owner / Admin is assigned by MedFra, not from this page — it is the one role that bypasses the permission matrix, so it changes only on the super-admin side. Everything else on this form saves normally.', 403);
+                }
                 /* Stored as the display label, which is what the other four already were. Safe to
                    normalise: every consumer of this column compares case-insensitively or by
                    substring -- app.js:688 (String(r.role).toLowerCase()), MenuGate.php:251 and

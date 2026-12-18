@@ -382,7 +382,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div class="col-7"><label class="form-label"><i class="bi bi-phone me-1 text-success"></i>Mobile</label><input class="form-control" id="stEditMobile"></div>
             <div class="col-5"><label class="form-label"><i class="bi bi-person-badge me-1 text-success"></i>Role</label>
               <select class="form-select" id="stEditRole"><option>Staff</option><option>Owner / Admin</option><option>Pharmacist</option><option>Billing Clerk</option><option>Purchase Manager</option></select>
-              <!-- this hint moved to the modal footer; inline, it cost the modal a row of height -->
+              <div class="form-text d-none" id="stRoleLock"><i class="bi bi-lock me-1"></i>Owner / Admin is assigned by MedFra — this page cannot change it, in either direction.</div>
             </div>
           </div>
           <div><label class="form-label"><i class="bi bi-envelope me-1 text-success"></i>Email <span class="req">*</span></label><input type="email" class="form-control" id="stEditEmail"></div>
@@ -402,7 +402,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           </div>
         </div>
         <div class="modal-footer flex-column align-items-stretch gap-2">
-          <div class="small text-2 text-start"><i class="bi bi-shield-exclamation me-1"></i>A store always keeps one <b>Owner / Admin</b> — the only role that can never be locked out of Settings, so the server refuses to demote or disable the last one. A changed role applies when that user signs in again. <b>Owner / Admin</b> is not offered for other staff: it is created at onboarding, and only your own row keeps the option — ask MedFra support to hand ownership over.</div>
+          <div class="small text-2 text-start"><i class="bi bi-shield-exclamation me-1"></i>A store always keeps one <b>Owner / Admin</b> — the only role that can never be locked out of Settings, so the server refuses to demote or disable the last one. A changed role applies when that user signs in again. <b>Owner / Admin is different:</b> it is the one role that bypasses the permission matrix, so this page cannot grant it, revoke it, or move it — not even on your own row. Every other field on a locked row still saves. Ask MedFra to hand ownership over.</div>
           <div class="d-flex justify-content-end gap-2">
           <button class="btn btn-light-mf" data-bs-dismiss="modal">Cancel</button>
           <button class="btn btn-mf" id="stEditSave"><i class="bi bi-check2 me-1"></i>Save Changes</button>
@@ -808,21 +808,26 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         const d = new Date(String(v).replace(' ', 'T'));
         return isNaN(d.getTime()) ? String(v).slice(0, 10) : d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
       }
-      function ownerAllowedFor(u) {
-        if (!u) { return !(users || []).some((x) => /owner|admin/i.test(String(x.role || ''))); }
-        if (MF._me && String(MF._me.id) === String(u.id)) { return true; }
-        return /owner|admin/i.test(String(u.role || ''));
-      }
+      const isOwnerRole = (r) => /owner|admin/i.test(String(r || ''));
+      /* R107c — Owner / Admin is not editable from this page in EITHER direction, and the API now
+         refuses it too (403 + USER_ROLE_LOCKED in audit). So instead of hiding an option that would
+         fail on Save, the whole select is locked for a row that holds the role: the value stays
+         readable in normal ink (a locked field is not a blank field), and the hint under it says who
+         can change it. Every other role keeps its full dropdown. */
       function applyRolePolicy(sel, u) {
         const el = $(sel); if (!el) { return; }
-        const keep = ownerAllowedFor(u);
+        const locked = !!u && isOwnerRole(u.role);
         Array.prototype.slice.call(el.options).forEach((o) => {
           if (String(o.value) !== 'Owner / Admin') { return; }
-          o.hidden = !keep;
-          o.disabled = !keep;
-          o.title = keep ? '' : 'Owner / Admin is assigned when the store is onboarded — ask MedFra support to hand ownership over.';
+          o.hidden = !locked;
+          o.disabled = !locked;
+          o.title = locked ? 'Set by MedFra — this page cannot change it' : 'Owner / Admin is assigned by MedFra, not here';
         });
-        if (!keep && el.value === 'Owner / Admin') { el.value = 'Staff'; }
+        if (!locked && el.value === 'Owner / Admin') { el.value = 'Staff'; }
+        el.disabled = locked;
+        el.classList.toggle('mf-locked', locked);
+        const hint = $('#stRoleLock');
+        if (hint) { hint.classList.toggle('d-none', !locked); }
       }
       function openUserView(u) {
         if (!u) return;
@@ -860,17 +865,15 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
            browsers resolve to '', and api/v1/users.php:254 then rejected the whole save with
            "Unknown role: " — the tab could not save those users at all. Now: match case-insensitively,
            and if the stored role is genuinely unknown, add it to the list rather than change it. */
-        /* R107b — WHO IS SHOWN THE OWNER / ADMIN OPTION.
-           That role is created when your store is onboarded and it is the only one that always
-           bypasses the permission matrix, so offering it for every person invites an accidental
-           second owner — and one accidental demotion when you edit the real one. It is hidden by
-           default and kept visible in exactly the three cases where hiding it would be a trap:
-             (1) you are editing your own row (you must be able to see and keep your own role);
-             (2) the row already holds Owner / Admin — hiding it would leave the first option selected
-                 and saving would silently demote that person;
-             (3) the add-user form, when the store has NO owner row at all — the last recovery path.
-           The server rules from R106 (a store never loses its last Owner) are unchanged and still
-           enforce themselves; this is only about not offering what should not be offered. */
+        /* R107c — WHO CAN CHANGE THE OWNER / ADMIN ROLE: the super-admin, and nobody else. The role
+           select above is LOCKED on any row that holds it (readable, not editable, your own row
+           included) because api/v1/users.php now answers 403 for a change in either direction — a
+           dropdown that offered what the server refuses is just a Save button that errors. Hiding the
+           option (R107b) would also have been wrong twice over: on an Owner row it preselects Staff,
+           so saving an unrelated field would have DEMOTED that person.
+           The R106 rule is still in the file on the status route (a store never loses its last Owner),
+           but with the role route closed a tenant can now only reach it by disabling, not demoting.
+           Everything else on the row — name, email, mobile, address, licence, photo — still saves. */
         applyRolePolicy('#stEditRole', u);
         const erEl = $('#stEditRole');
         const wantRole = String(u.role || 'Staff');
@@ -947,7 +950,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       });
 
       $('#stAddUser').addEventListener('click', () => {
-        applyRolePolicy('#stUserRole', null);      // R107b: no Owner on a new account, unless the store has none
+        applyRolePolicy('#stUserRole', null);      // R107c: a new account is never the Owner
         new bootstrap.Modal($('#stUserModal')).show();
       });
       $('#stUserSave').addEventListener('click', async () => {

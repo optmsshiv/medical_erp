@@ -313,6 +313,46 @@ function sp_seed(PDO $pdo, array $values, bool $overwrite = false): array
     return ['written' => $written, 'skipped' => $skipped];
 }
 
+/**
+ * R107c — THE SUPER-ADMIN SIDE OF THE OWNER ROLE.
+ * api/v1/users.php now refuses any tenant change into or out of 'Owner / Admin', so this is the only
+ * way a store's ownership moves. It is deliberately narrow: it never deletes a user, never touches a
+ * password, and returns the names it displaced so the caller can print what changed. $pdo MUST be the
+ * tenant connection (the same handle sp_seed/sp_read use) — running it against the master registry
+ * would create an owner nobody can log in as.
+ * @return array{ok: bool, error?: string, user?: string, granted?: bool, demoted?: string[]}
+ */
+function sp_set_owner(PDO $pdo, int $userId): array
+{
+    $st = $pdo->prepare('SELECT id, name, role, status FROM users WHERE id = ?');
+    $st->execute([$userId]);
+    $row = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$row) { return ['ok' => false, 'error' => 'No such user in this store.']; }
+    if ($row['status'] !== 'active') {
+        return ['ok' => false, 'error' => $row['name'] . ' is disabled — re-enable the account before handing over ownership.'];
+    }
+    if (preg_match('/owner|admin/i', (string) $row['role'])) {
+        return ['ok' => true, 'user' => $row['name'], 'granted' => false, 'demoted' => []];
+    }
+    $was = [];
+    foreach ($pdo->query("SELECT id, name FROM users
+                          WHERE LOWER(role) LIKE '%owner%' OR LOWER(role) LIKE '%admin%'")->fetchAll(PDO::FETCH_ASSOC) as $o) {
+        $was[] = (string) $o['name'];
+    }
+    /* Ownership MOVES: leaving two Owner rows behind would mean two accounts that no permission matrix
+       can ever restrict, which is the very thing this restriction exists to prevent. */
+    $demoted = [];
+    $un = $pdo->prepare("UPDATE users SET role = 'Pharmacist' WHERE id = ?");
+    foreach ($pdo->query("SELECT id, name, role FROM users
+                          WHERE LOWER(role) LIKE '%owner%' OR LOWER(role) LIKE '%admin%'")->fetchAll(PDO::FETCH_ASSOC) as $o) {
+        $un->execute([(int) $o['id']]);
+        $demoted[] = $o['name'];
+    }
+    $up = $pdo->prepare("UPDATE users SET role = 'Owner / Admin' WHERE id = ?");
+    $up->execute([$userId]);
+    return ['ok' => true, 'user' => (string) $row['name'], 'granted' => true, 'demoted' => $demoted];
+}
+
 /** Read back the current profile so the Store Profile page shows what is really stored. */
 function sp_read(PDO $pdo): array
 {
