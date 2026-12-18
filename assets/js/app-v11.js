@@ -34,7 +34,7 @@ window.MF = window.MF || {};
   /* Set when the SERVER answered with an error. A 500 is not an offline condition, and saying so
      in one place only is what let a broken bootstrap.php masquerade as "sign in with internet". */
   MF.serverError = 0; MF.failedEndpoint = '';
-  MF.build = 'app-v11.pilot18';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot19';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1036,6 +1036,12 @@ window.MF = window.MF || {};
       ]
     },
     {
+      label: 'Help', icon: 'life-preserver', items: [
+        { label: 'Notifications', icon: 'bell', page: 'notifications', href: 'notifications.php' },
+        { label: 'Help & Support', icon: 'question-circle', page: 'help-support', href: 'help-support.php' }
+      ]
+    },
+    {
       label: 'Administration', icon: 'gear', items: [
         { label: 'Users', icon: 'person-badge', href: 'settings.php?tab=users' },
         { label: 'Roles & Permissions', icon: 'shield-lock', href: 'settings.php?tab=roles' },
@@ -1932,15 +1938,9 @@ window.MF = window.MF || {};
   function renderTopbar() {
     const el = document.getElementById('mf-topbar');
     if (!el) return;
-    const notifHtml = D.notifications.map((n) => `
-      <a href="#" class="mf-notif mf-notif-link">
-        <div class="mf-notif-icon kpi-icon tone-${n.tone === 'primary' ? 'primary' : n.tone}"><i class="bi bi-${n.icon}"></i></div>
-        <div class="flex-grow-1">
-          <div class="fw-semibold" style="font-size:.78rem;color:var(--mf-text)">${MF.esc(n.title)}</div>
-          <div class="text-2 small-xs">${MF.esc(n.body)}</div>
-          <div class="text-2 small-xs mt-1"><i class="bi bi-clock me-1"></i>${n.time}</div>
-        </div>
-      </a>`).join('');
+    /* R114: the feed is built by api/v1/topbar.php and painted into #mfNotifList after the
+       shell has painted, so a slow feed never delays first paint and a re-render never
+       closes an open dropdown under the cursor. */
 
     const topHtml = `
       <div class="mf-topbar-inner">
@@ -1952,50 +1952,80 @@ window.MF = window.MF || {};
         </div>
         <div class="ms-auto d-flex align-items-center gap-2">
           <span id="mfRxChips" class="d-flex align-items-center gap-2"></span>
-          <div class="dropdown">
-            <button class="mf-icon-btn" data-bs-toggle="dropdown" aria-label="Quick actions"><i class="bi bi-lightning-charge"></i></button>
-            <div class="dropdown-menu dropdown-menu-end shadow" style="min-width:230px">
-              <h6 class="dropdown-header small-xs text-uppercase">Quick Actions</h6>
-              <a class="dropdown-item" href="retail-pos.php"><i class="bi bi-cart-plus"></i>New Retail Sale</a>
-              <a class="dropdown-item" href="wholesale-billing.php"><i class="bi bi-receipt"></i>New Wholesale Bill</a>
-              <a class="dropdown-item" href="purchase.php"><i class="bi bi-bag-plus"></i>New Purchase Entry</a>
-              <a class="dropdown-item" href="medicine-master.php?action=add"><i class="bi bi-capsule"></i>Add Medicine</a>
-              <a class="dropdown-item" href="customers.php?action=add"><i class="bi bi-person-plus"></i>Add Customer</a>
-            </div>
-          </div>
-          <div class="dropdown">
-            <button class="mf-icon-btn" data-bs-toggle="dropdown" aria-label="Notifications">
-              <i class="bi bi-bell"></i><span class="mf-dot"></span>
+
+          <!-- FY / calendar chip — the year the invoices are numbered with, not a decoration -->
+          <div class="dropdown d-none d-md-block">
+            <button class="mf-chip" id="mfFyBtn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="true"
+              aria-label="Financial year and calendar">
+              <i class="bi bi-calendar3 mf-chip-ico" style="--c:#B45309;--b:#FEF3E2"></i>
+              <span class="mf-chip-txt"><span class="mf-chip-k">FY</span><b id="mfFyLabel">…</b></span>
             </button>
-            <div class="dropdown-menu dropdown-menu-end shadow p-0" style="width:330px">
-              <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
-                <span class="fw-bold small">Notifications</span>
-                <button class="btn btn-link btn-sm text-decoration-none p-0" id="mfNotifRead" style="font-size:.7rem">Mark all read</button>
-              </div>
-              <div style="max-height:340px;overflow:auto">${notifHtml}</div>
-              <div class="text-center border-top py-2">
-                <button class="btn btn-link btn-sm text-decoration-none" id="mfNotifAll" style="font-size:.72rem">View all activity</button>
-              </div>
-            </div>
+            <div class="dropdown-menu dropdown-menu-end shadow mf-drop" id="mfFyMenu" style="min-width:264px"></div>
           </div>
-          <div class="mf-vr d-none d-sm-block"></div>
-          <div class="dropdown">
-            <button class="btn btn-light-mf d-flex align-items-center gap-2 px-2 py-1" data-bs-toggle="dropdown">
-              <span class="mf-avatar" id="mfUserIni">··</span>
-              <span class="d-none d-md-block text-start" style="line-height:1.15">
-                <span class="d-block fw-semibold" style="font-size:.78rem" id="mfUserName"></span>
-                <span class="d-block text-2 small-xs" id="mfUserRole"></span>
-              </span>
-              <i class="bi bi-chevron-down text-2 small d-none d-md-block"></i>
+
+          <!-- Branch chip — honest about what a branch means here today -->
+          <div class="dropdown d-none d-lg-block">
+            <button class="mf-chip" id="mfBranchBtn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="true"
+              aria-label="Branches">
+              <i class="bi bi-diagram-3 mf-chip-ico" style="--c:#0E7490;--b:#E0F2FE"></i>
+              <span class="mf-chip-txt"><b id="mfBranchLabel">Store</b></span>
             </button>
-            <div class="dropdown-menu dropdown-menu-end shadow" style="min-width:200px">
-              <a class="dropdown-item" href="settings.php?tab=users"><i class="bi bi-person"></i>My Profile</a>
-              <a class="dropdown-item" href="settings.php?tab=store"><i class="bi bi-gear"></i>Store Settings</a>
-              <a class="dropdown-item" href="settings.php?tab=audit"><i class="bi bi-journal-check"></i>Audit Logs</a>
+            <div class="dropdown-menu dropdown-menu-end shadow mf-drop" id="mfBranchMenu" style="min-width:290px"></div>
+          </div>
+
+          <div class="dropdown">
+            <button class="mf-icon-btn mf-qa-btn" data-bs-toggle="dropdown" aria-label="Quick actions" title="Quick actions">
+              <i class="bi bi-lightning-charge-fill"></i>
+            </button>
+            <div class="dropdown-menu dropdown-menu-end shadow mf-drop" style="min-width:262px" id="mfQaMenu">
+              <h6 class="dropdown-header small-xs text-uppercase">Start something</h6>
+              <a class="dropdown-item mf-qa" href="retail-pos.php"><span class="mf-qa-ico" style="--c:#176B5B;--b:#E6F1EE"><i class="bi bi-cart-plus"></i></span>New retail sale</a>
+              <a class="dropdown-item mf-qa" href="wholesale-billing.php"><span class="mf-qa-ico" style="--c:#0E7490;--b:#E0F2FE"><i class="bi bi-receipt-cutoff"></i></span>New wholesale bill</a>
+              <a class="dropdown-item mf-qa" href="purchase.php"><span class="mf-qa-ico" style="--c:#5B21B6;--b:#F1EDFD"><i class="bi bi-bag-plus"></i></span>Enter purchase</a>
+              <a class="dropdown-item mf-qa" href="medicine-master.php?action=add"><span class="mf-qa-ico" style="--c:#C2417A;--b:#FDEDF4"><i class="bi bi-capsule"></i></span>Add medicine</a>
+              <a class="dropdown-item mf-qa" href="customers.php?action=add"><span class="mf-qa-ico" style="--c:#B45309;--b:#FEF3E2"><i class="bi bi-person-plus"></i></span>Add customer</a>
               <div class="dropdown-divider"></div>
-              <a class="dropdown-item text-danger" href="#" id="mfLogout"><i class="bi bi-box-arrow-right text-danger"></i>Sign out</a>
+              <h6 class="dropdown-header small-xs text-uppercase">Look something up</h6>
+              <a class="dropdown-item mf-qa" href="stock-overview.php"><span class="mf-qa-ico" style="--c:#1D4ED8;--b:#E8EEFD"><i class="bi bi-box-seam"></i></span>Stock position</a>
+              <a class="dropdown-item mf-qa" href="customer-dues.php"><span class="mf-qa-ico" style="--c:#DC3545;--b:#FDEBEC"><i class="bi bi-cash-stack"></i></span>Who owes me</a>
+              <a class="dropdown-item mf-qa" href="expiry-management.php"><span class="mf-qa-ico" style="--c:#198754;--b:#E7F5EE"><i class="bi bi-calendar2-x"></i></span>Expiry centre</a>
             </div>
           </div>
+
+          <div class="dropdown">
+            <button class="mf-icon-btn" id="mfBellBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside"
+              aria-label="Notifications" title="Notifications">
+              <i class="bi bi-bell"></i><span class="mf-badge d-none" id="mfBellCount">0</span>
+            </button>
+            <div class="dropdown-menu dropdown-menu-end shadow p-0 mf-drop" style="width:360px" id="mfBellMenu">
+              <div class="d-flex align-items-center justify-content-between px-3 pt-2 pb-1">
+                <span class="fw-bold small"><i class="bi bi-bell-fill me-1 mf-ic-primary"></i>Notifications</span>
+                <span class="d-flex align-items-center gap-2">
+                  <button class="btn btn-link btn-sm text-decoration-none p-0 mf-link-xs" id="mfNotifRefresh" title="Check again now"><i class="bi bi-arrow-clockwise"></i></button>
+                  <button class="btn btn-link btn-sm text-decoration-none p-0 mf-link-xs" id="mfNotifRead">Mark all read</button>
+                </span>
+              </div>
+              <div class="mf-nfilters px-3 pb-2" id="mfNotifFilters"></div>
+              <div id="mfNotifList" style="max-height:352px;overflow:auto"></div>
+              <div class="d-flex align-items-center justify-content-between border-top px-3 py-2">
+                <span class="small-xs text-2" id="mfNotifStamp"></span>
+                <a class="btn btn-link btn-sm text-decoration-none mf-link-xs" id="mfNotifAll" href="notifications.php">Open activity centre<i class="bi bi-chevron-right ms-1"></i></a>
+              </div>
+            </div>
+          </div>
+
+          <a class="mf-icon-btn d-none d-sm-flex" id="mfHelpBtn" href="help-support.php" title="Help &amp; support" aria-label="Help and support">
+            <i class="bi bi-question-circle"></i>
+          </a>
+          <div class="mf-vr d-none d-sm-block"></div>
+          <button class="btn mf-user-btn" id="mfProfileBtn" type="button" aria-label="My profile">
+            <span class="mf-avatar" id="mfUserIni">··</span>
+            <span class="d-none d-md-block text-start" style="line-height:1.15">
+              <span class="d-block fw-semibold" style="font-size:.78rem" id="mfUserName"></span>
+              <span class="d-block text-2 small-xs" id="mfUserRole"></span>
+            </span>
+            <i class="bi bi-chevron-down text-2 small d-none d-md-block"></i>
+          </button>
         </div>
       </div>`;
 
@@ -2007,28 +2037,416 @@ window.MF = window.MF || {};
       document.querySelector('.mf-layout')?.classList.toggle('sidebar-open'));
     el.querySelector('#mfSearchTrigger').addEventListener('click', openSearch);
     el.querySelector('#mfSearchTrigger').addEventListener('keydown', (e) => { if (e.key === 'Enter') openSearch(); });
+    /* ================= chrome module: feed, badge, profile, FY, branch =================
+       Everything below is driven by api/v1/topbar.php, fetched AFTER the shell paints.
+       Counts live in the DOM nodes, never in topHtml — a re-render that changed the markup
+       on every poll would close an open dropdown under the user's cursor. */
+    const READ_KEY = 'mf.notif.read.v1';
+    const readMap = () => {
+      try { const m = JSON.parse(localStorage.getItem(READ_KEY) || '{}'); return (m && typeof m === 'object') ? m : {}; }
+      catch (_) { return {}; }
+    };
+    const markRead = (keys) => {
+      try {
+        const m = readMap();
+        const now = Date.now();
+        keys.forEach((k) => { if (k) { m[k] = now; } });
+        const keep = Object.keys(m).slice(-500);          // never grow without bound
+        const out = {}; keep.forEach((k) => { out[k] = m[k]; });
+        localStorage.setItem(READ_KEY, JSON.stringify(out));
+      } catch (_) { /* private mode, quota — the badge just stays honest */ }
+    };
+
+    const feedItems = () => {
+      const f = MF._feed;
+      if (f && Array.isArray(f.items)) {
+        const rd = readMap();
+        return f.items.map((it) => Object.assign({}, it, { unread: !rd[it.key] }));
+      }
+      /* Demo mode (no PHP behind the page): data.js still ships a sample feed, and the mock-up
+         pages deserve a bell that is not empty. Named locally so nothing here keeps a live
+         dependency on the demo dataset. */
+      const demo = (!MF.Api.live && D && Array.isArray(D.notifications)) ? D.notifications : [];
+      if (demo.length) {
+        return demo.map((n, i) => ({
+          key: 'demo:' + i, group: 'compliance', priority: 2,
+          tone: n.tone === 'primary' ? 'primary' : (n.tone || 'info'), icon: n.icon || 'bell',
+          title: n.title, body: n.body, meta: n.time || '', href: 'notifications.php', unread: true,
+        }));
+      }
+      return [];
+    };
+
+    let nFilter = 'all';
+    const GROUPS = [
+      { id: 'compliance', label: 'Compliance', icon: 'shield-check', c: '#DC3545', b: '#FDEBEC' },
+      { id: 'money', label: 'Money', icon: 'cash-stack', c: '#B45309', b: '#FEF3E2' },
+      { id: 'rx', label: 'Prescriptions', icon: 'file-medical', c: '#5B21B6', b: '#F1EDFD' },
+      { id: 'system', label: 'Sync', icon: 'cloud-arrow-up', c: '#0E7490', b: '#E0F2FE' },
+    ];
+    const groupMeta = (id) => GROUPS.find((g) => g.id === id) || { label: id, icon: 'bell', c: '#6B7280', b: '#F1F3F5' };
+
+    function paintBell() {
+      const items = feedItems();
+      const unread = items.filter((i) => i.unread).length;
+      const b = document.getElementById('mfBellCount');
+      if (!b) return;
+      b.textContent = unread > 99 ? '99+' : String(unread);
+      b.classList.toggle('d-none', unread === 0);
+      const btn = document.getElementById('mfBellBtn');
+      if (btn) { btn.classList.toggle('has-unread', unread > 0); btn.title = unread ? unread + ' unread notification' + (unread === 1 ? '' : 's') : 'No unread notifications'; }
+    }
+
+    function paintNotifList() {
+      const box = document.getElementById('mfNotifList');
+      const bar = document.getElementById('mfNotifFilters');
+      if (!box) return;
+      const items = feedItems();
+      const counts = { all: items.length };
+      GROUPS.forEach((g) => { counts[g.id] = items.filter((i) => i.group === g.id).length; });
+      if (bar) {
+        bar.innerHTML = [`<button type="button" class="mf-nf ${nFilter === 'all' ? 'is-on' : ''}" data-f="all">All <span>${counts.all}</span></button>`]
+          .concat(GROUPS.filter((g) => counts[g.id]).map((g) =>
+            `<button type="button" class="mf-nf ${nFilter === g.id ? 'is-on' : ''}" data-f="${g.id}" style="--c:${g.c};--b:${g.b}">${g.label} <span>${counts[g.id]}</span></button>`)).join('');
+        bar.querySelectorAll('.mf-nf').forEach((b) => b.addEventListener('click', () => { nFilter = b.getAttribute('data-f'); paintNotifList(); }));
+      }
+      const shown = items.filter((i) => nFilter === 'all' || i.group === nFilter);
+      if (!shown.length) {
+        box.innerHTML = `<div class="mf-nempty">
+            <div class="mf-nempty-ico"><i class="bi bi-${items.length ? 'funnel' : 'check2-circle'}"></i></div>
+            <div class="fw-semibold" style="font-size:.85rem">${items.length ? 'Nothing in this group' : 'Nothing needs you right now'}</div>
+            <div class="small-xs text-2 mt-1">${items.length ? 'Pick another group above.' : 'The bell watches expiry, stock levels, overdue dues, pending prescriptions and unsynced offline bills.'}</div>
+          </div>`;
+        return;
+      }
+      box.innerHTML = shown.map((it) => {
+        const g = groupMeta(it.group);
+        return `<a class="mf-notif mf-notif-link ${it.unread ? 'is-unread' : ''}" href="${MF.esc(it.href || 'notifications.php')}" data-key="${MF.esc(it.key || '')}">
+            <div class="mf-notif-icon kpi-icon" style="background:${g.b};color:${g.c}"><i class="bi bi-${MF.esc(it.icon || g.icon)}"></i></div>
+            <div class="flex-grow-1">
+              <div class="fw-semibold" style="font-size:.79rem;color:var(--mf-text)">${MF.esc(it.title)}</div>
+              <div class="text-2 small-xs mt-1">${MF.esc(it.body)}</div>
+              <div class="d-flex align-items-center gap-2 mt-1">
+                <span class="mf-ntag" style="background:${g.b};color:${g.c}">${g.label}</span>
+                <span class="text-2 small-xs"><i class="bi bi-box-arrow-up-right me-1"></i>${MF.esc(it.meta || 'Open')}</span>
+              </div>
+            </div>
+            ${it.unread ? '<span class="mf-nun" title="Unread"></span>' : ''}
+          </a>`;
+      }).join('');
+      box.querySelectorAll('.mf-notif-link').forEach((a) => a.addEventListener('click', () => {
+        markRead([a.getAttribute('data-key')]);
+        setTimeout(() => { paintBell(); paintNotifList(); }, 0);   // back-navigations should not resurrect it
+      }));
+      const st = document.getElementById('mfNotifStamp');
+      if (st) {
+        const at = (MF._feed && MF._feed.generatedAt) ? new Date(MF._feed.generatedAt) : null;
+        st.textContent = at ? ('checked ' + at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : 'waiting for the first check';
+      }
+    }
+
+    function paintChrome() {
+      const c = MF._chrome || {};
+      const fy = c.fy || {};
+      const lbl = document.getElementById('mfFyLabel');
+      if (lbl) { lbl.textContent = fy.label || (c.fyFallback ? '' : ''); }
+      if (lbl && !lbl.textContent) {
+        const n = new Date(), sm = 4;
+        const s = (n.getMonth() + 1) >= sm ? n.getFullYear() : n.getFullYear() - 1;
+        lbl.textContent = s + '-' + String(s + 1).slice(-2);
+      }
+      const fm = document.getElementById('mfFyMenu');
+      if (fm) {
+        const today = new Date();
+        fm.innerHTML = `<div class="mf-fy-head">
+              <div><div class="small-xs text-uppercase text-2">Financial year</div>
+              <div class="mf-fy-big">FY ${MF.esc(fy.label || '—')}</div>
+              <div class="small-xs text-2">${fy.from ? MF.fmtDate(fy.from) + ' → ' + (fy.to ? MF.fmtDate(fy.to) : '') : ''}</div></div>
+              <div class="mf-fy-q">${MF.esc(fy.quarter || '')}</div>
+            </div>
+            <div class="px-3 py-2">
+              <div class="d-flex justify-content-between small-xs text-2 mb-1"><span>Year progress</span><span>${fy.daysLeft != null ? fy.daysLeft + ' days left' : ''}</span></div>
+              <div class="mf-fy-bar"><i style="width:${Math.round((fy.yearProgress || 0) * 100)}%"></i></div>
+            </div>
+            <div class="dropdown-divider"></div>
+            <h6 class="dropdown-header small-xs text-uppercase">Jump to</h6>
+            <a class="dropdown-item mf-qa" href="reports.php?tab=sales"><span class="mf-qa-ico" style="--c:#176B5B;--b:#E6F1EE"><i class="bi bi-graph-up"></i></span>Sales this year</a>
+            <a class="dropdown-item mf-qa" href="reports.php?tab=gst"><span class="mf-qa-ico" style="--c:#0E7490;--b:#E0F2FE"><i class="bi bi-percent"></i></span>GST returns for the year</a>
+            <a class="dropdown-item mf-qa" href="cash-book.php"><span class="mf-qa-ico" style="--c:#B45309;--b:#FEF3E2"><i class="bi bi-journal-text"></i></span>Cash book</a>
+            <a class="dropdown-item mf-qa" href="settings.php?tab=store"><span class="mf-qa-ico" style="--c:#5B21B6;--b:#F1EDFD"><i class="bi bi-sliders"></i></span>Change the year-start month</a>
+            ${fy.startMonthName ? `<div class="px-3 pb-2 small-xs text-2">Your invoices are numbered for a year that starts in ${MF.esc(fy.startMonthName)}.</div>` : ''}`;
+      }
+
+      const br = c.branch || {};
+      const bl = document.getElementById('mfBranchLabel');
+      const list = Array.isArray(br.list) ? br.list : [];
+      if (bl) {
+        bl.textContent = list.length ? (list[0].name || 'Branch') : ((c.store && c.store.name) || 'Store');
+      }
+      const bm = document.getElementById('mfBranchMenu');
+      if (bm) {
+        bm.innerHTML = `<h6 class="dropdown-header small-xs text-uppercase">Locations</h6>` +
+          (list.length ? list.map((b2) => `<div class="mf-branch">
+                <div class="mf-branch-ico"><i class="bi bi-geo-alt-fill"></i></div>
+                <div class="flex-grow-1">
+                  <div class="fw-semibold" style="font-size:.8rem">${MF.esc(b2.name)}</div>
+                  <div class="small-xs text-2">${MF.num(b2.sent || 0)} out · ${MF.num(b2.received || 0)} in${b2.lastMove ? ' · last ' + MF.esc(String(b2.lastMove).slice(0, 10)) : ''}</div>
+                </div>
+              </div>`).join('')
+            : `<div class="px-3 py-2 small-xs text-2">${MF.esc(br.note || 'This store runs as a single location.')}</div>`) +
+          `<div class="dropdown-divider"></div>
+           <div class="px-3 py-2 small-xs text-2"><i class="bi bi-info-circle me-1"></i>Stock, bills and dues are recorded for the ${list.length > 1 ? 'store as a whole' : 'store'}. ${MF.esc(br.note || '')}</div>
+           <a class="dropdown-item mf-qa" href="stock-transfer.php"><span class="mf-qa-ico" style="--c:#0E7490;--b:#E0F2FE"><i class="bi bi-arrow-left-right"></i></span>Move stock between locations</a>`;
+      }
+      /* A role with these unticked in Settings > Roles & Permissions loses the menu entry AND the
+         page (core/MenuGate.php has the rows). The chrome follows the same answer instead of
+         offering a link that throws a block page. */
+      const gate = (sel, label) => {
+        const n = document.querySelector(sel);
+        if (!n) return;
+        const on = !MF.menuAllowed || MF.menuAllowed(label);
+        n.classList.toggle('is-gated', !on);
+        if (on) { n.removeAttribute('title'); } else { n.title = 'Your role cannot open ' + label; n.removeAttribute('href'); }
+      };
+      gate('#mfNotifAll', 'Notifications');
+      gate('#mfHelpBtn', 'Help & Support');
+      paintBell();
+      paintNotifList();
+    }
+
+    /* ---- the profile modal: identity, access, and the doors that need it ---- */
+    function openProfileModal() {
+      const me = MF._me || {};
+      let host = document.getElementById('mf-profile-root');
+      if (!host) {
+        host = document.createElement('div');
+        host.id = 'mf-profile-root';
+        document.body.appendChild(host);
+        host.innerHTML = `
+          <div class="modal fade" id="mfProfileModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered mf-pmodal-dialog">
+              <div class="modal-content mf-pmodal">
+                <div class="mf-pmodal-head">
+                  <span class="mf-avatar mf-avatar-lg" id="mfPmIni">··</span>
+                  <div class="flex-grow-1 min-w-0">
+                    <div class="mf-pmodal-name text-truncate" id="mfPmName"></div>
+                    <div class="mt-1"><span class="mf-rolechip" id="mfPmRole"></span></div>
+                  </div>
+                  <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="mf-pmodal-meta" id="mfPmMeta"></div>
+                <div class="mf-pmodal-body">
+                  <div class="small-xs text-uppercase text-2 mb-2">Your access</div>
+                  <div class="mf-ptiles" id="mfPmTiles"></div>
+                </div>
+                <div class="modal-footer">
+                  <button type="button" class="btn btn-light-mf" data-bs-dismiss="modal">Close</button>
+                  <button type="button" class="btn btn-mf-outline" id="mfPmHelp"><i class="bi bi-question-circle me-1"></i>Help &amp; support</button>
+                  <button type="button" class="btn btn-danger" id="mfLogout"><i class="bi bi-box-arrow-right me-1"></i>Sign out</button>
+                </div>
+              </div>
+            </div>
+          </div>`;
+        host.querySelector('#mfPmHelp').addEventListener('click', () => { location.href = 'help-support.php'; });
+        host.querySelector('#mfLogout').addEventListener('click', async (e) => {
+          e.preventDefault();
+          const bs = bootstrap.Modal.getInstance(host.querySelector('#mfProfileModal'));
+          if (bs) { bs.hide(); }
+          const ok = await MF.confirm({ title: 'Sign out of Optms Rx?', message: 'Any unsaved bills will be lost.', confirmText: 'Sign out', tone: 'danger' });
+          if (!ok) return;
+          if (MF.Api.live) {
+            try { await MF.Api.post('auth/logout.php'); } catch (_) { /* session already gone */ }
+            MF.snapClear();
+            navCacheClear();
+            location.replace('login.php');
+          } else {
+            MF.toast('Signed out (demo). Session management ships with the PHP backend.', 'info', 'Demo mode');
+          }
+        });
+      }
+      const nm = String(me.name || document.getElementById('mfUserName')?.textContent || '').trim();
+      const role = String(me.role || document.getElementById('mfUserRole')?.textContent || '').trim();
+      host.querySelector('#mfPmIni').textContent = document.getElementById('mfUserIni')?.textContent || '··';
+      host.querySelector('#mfPmName').textContent = nm || 'Signed in';
+      const rc = host.querySelector('#mfPmRole');
+      rc.textContent = role ? roleLabel(role) : 'Role unknown';
+      rc.className = 'mf-rolechip ' + (/owner|admin/i.test(role) ? 'is-admin' : /pharmacist/i.test(role) ? 'is-rx' : 'is-staff');
+      const c = MF._chrome || {};
+      const st = c.store || {};
+      const br = c.branch || {};
+      const fy = c.fy || {};
+      const tiles = [
+        st.name ? { k: 'Store', v: st.name, i: 'shop', c: '#176B5B', b: '#E6F1EE' } : null,
+        st.code ? { k: 'Store code', v: st.code, i: 'hash', c: '#0E7490', b: '#E0F2FE' } : null,
+        st.state ? { k: 'State', v: st.state, i: 'map', c: '#5B21B6', b: '#F1EDFD' } : null,
+        st.type ? { k: 'Billing mode', v: st.type, i: 'toggle-on', c: '#B45309', b: '#FEF3E2' } : null,
+        fy.label ? { k: 'Financial year', v: 'FY ' + fy.label, i: 'calendar3', c: '#C2417A', b: '#FDEDF4' } : null,
+        (br.count ? { k: 'Locations', v: br.count + (br.count > 1 ? ' branches' : ' branch'), i: 'diagram-3', c: '#1D4ED8', b: '#E8EEFD' } : null),
+      ].filter(Boolean);
+      host.querySelector('#mfPmMeta').innerHTML = tiles.map((t) => `<div class="mf-pmeta">
+            <i class="bi bi-${t.i}" style="color:${t.c};background:${t.b}"></i>
+            <div class="min-w-0"><div class="small-xs text-2 text-truncate">${MF.esc(t.k)}</div><div class="mf-pmeta-v text-truncate">${MF.esc(String(t.v))}</div></div>
+          </div>`).join('') || '';
+      const links = [
+        { l: 'My profile & users', h: 'settings.php?tab=users', i: 'person-badge', g: 'Users' },
+        { l: 'Store settings', h: 'settings.php?tab=store', i: 'shop', g: 'Store Settings' },
+        { l: 'Audit logs', h: 'settings.php?tab=audit', i: 'journal-check', g: 'Audit Logs' },
+        { l: 'Activity centre', h: 'notifications.php', i: 'bell', g: 'Notifications' },
+        { l: 'My subscription', h: 'subscription.php', i: 'credit-card-2-front', g: 'My Subscription' },
+        { l: 'Help & support', h: 'help-support.php', i: 'life-preserver', g: 'Help & Support' },
+      ];
+      const openCount = links.filter((x) => MF.menuAllowed(x.g)).length;
+      host.querySelector('#mfPmTiles').innerHTML = links.map((x) => {
+        const on = MF.menuAllowed(x.g);
+        return `<a class="mf-ptile ${on ? '' : 'is-off'}" href="${on ? x.h : '#'}" ${on ? '' : 'aria-disabled="true" title="Your role cannot open this screen"'}>
+            <i class="bi bi-${x.i}"></i><span>${x.l}</span>${on ? '' : '<i class="bi bi-lock-fill ms-auto small"></i>'}
+          </a>`;
+      }).join('') + `<div class="mf-paccess small-xs text-2 mt-2"><i class="bi bi-shield-check me-1"></i>${openCount} of ${links.length} screens on this account are open to your role.</div>`;
+      new bootstrap.Modal(host.querySelector('#mfProfileModal')).show();
+    }
+
+    function roleLabel(r) {
+      return { 'owner / admin': 'Owner / Admin', owner: 'Owner', admin: 'Admin', pharmacist: 'Pharmacist',
+        billing_clerk: 'Billing Clerk', 'billing clerk': 'Billing Clerk', purchase_manager: 'Purchase Manager',
+        'purchase manager': 'Purchase Manager', staff: 'Staff', cashier: 'Cashier' }[String(r).toLowerCase()]
+        || String(r).charAt(0).toUpperCase() + String(r).slice(1);
+    }
+
+    /* ---- one round trip, after paint; late is fine, blocking boot is not ---- */
+    async function loadChrome() {
+      if (!MF.Api.live) { MF._chrome = MF._chrome || {}; MF._feed = MF._feed || null; paintChrome(); return; }
+      try {
+        const r = await MF.Api.get('topbar.php');
+        const d = (r && r.data) || {};
+        MF._chrome = { fy: d.fy, store: d.store, branch: d.branch };
+        MF._chromeSources = d.sources || {};
+        MF._feed = d.notifications || { items: [], counts: {}, total: 0 };
+      } catch (e) {
+        /* A missing topbar.php (not uploaded yet, or an old tenant DB) must not look like
+           "no notifications": say so, and leave the bell alone. */
+        MF._chromeError = String((e && e.message) || e);
+      }
+      paintChrome();
+      /* Activity centre / help page follow the same answer instead of asking twice. */
+      document.dispatchEvent(new CustomEvent('mf:chrome', { detail: MF._chrome || {} }));
+    }
+    MF.refreshChrome = loadChrome;
+
+    el.querySelector('#mfProfileBtn').addEventListener('click', openProfileModal);
+    el.querySelectorAll('#mfNotifRefresh').forEach((b) => b.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation(); loadChrome();
+    }));
     el.querySelector('#mfNotifRead').addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation();
-      document.querySelector('#mf-topbar .mf-dot')?.remove();
-      MF.toast('All notifications marked as read', 'info');
+      markRead(feedItems().map((i) => i.key));
+      MF.toast('Marked as read on this device', 'info', 'Notifications');
+      paintBell(); paintNotifList();
     });
-    el.querySelector('#mfNotifAll').addEventListener('click', () => MF.toast('Full activity center arrives with Stage 2', 'info', 'Notifications'));
-    el.querySelectorAll('.mf-notif-link').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); MF.toast('Opening related record is wired in Stage 2', 'info', 'Notification'); }));
-    el.querySelector('#mfLogout').addEventListener('click', async (e) => {
-      e.preventDefault();
-      const ok = await MF.confirm({ title: 'Sign out of Optms Rx?', message: 'Any unsaved bills will be lost.', confirmText: 'Sign out', tone: 'danger' });
-      if (!ok) return;
-      if (MF.Api.live) {
-        try { await MF.Api.post('auth/logout.php'); } catch (_) { /* session already gone */ }
-        MF.snapClear();
-        navCacheClear();
-        location.replace('login.php');
-      } else {
-        MF.toast('Signed out (demo). Session management ships with the PHP backend.', 'info', 'Demo mode');
-      }
-    });
+    paintChrome();
+    loadChrome();
+    if (!window.__mfChromeTimer) {
+      window.__mfChromeTimer = setInterval(() => { if (!document.hidden) { loadChrome(); } }, 90000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadChrome(); } });
+    }
+    chromeCss();
 
     hydrateUserChip();
+
+    /* Chrome styling lives here, not in style.css: the top bar is built by this file, so the
+       rules ship with the markup they describe, and one upload covers both. Same pattern the
+       Rx chips already use (#mfRxChipCss). */
+    function chromeCss() {
+      if (document.getElementById('mfChromeCss')) return;
+      const st = document.createElement('style');
+      st.id = 'mfChromeCss';
+      st.textContent = `
+      .mf-chip { display:inline-flex; align-items:center; gap:.45rem; height:36px; padding:0 .7rem;
+        border:1px solid var(--mf-border); border-radius:10px; background:#fff; color:var(--mf-text-2);
+        font-size:.76rem; font-weight:650; line-height:1; transition:background .15s,border-color .15s,box-shadow .15s; }
+      .mf-chip:hover { background:#F4F8F7; border-color:#BFD8D1; box-shadow:0 1px 2px rgba(16,32,64,.06); }
+      .mf-chip-ico { font-size:.95rem; color:var(--c,#6B7280); background:var(--b,#F1F3F5);
+        width:22px; height:22px; border-radius:7px; display:inline-flex; align-items:center; justify-content:center; }
+      .mf-chip-txt { display:flex; align-items:baseline; gap:.28rem; white-space:nowrap; }
+      .mf-chip-k { color:var(--mf-text-2); font-weight:600; font-size:.66rem; letter-spacing:.06em; text-transform:uppercase; }
+      .mf-chip b { color:var(--mf-text); font-weight:750; }
+      .mf-icon-btn { position:relative; }
+      .mf-badge { position:absolute; top:-4px; right:-5px; min-width:17px; height:17px; padding:0 4px;
+        border-radius:9px; background:var(--mf-danger); color:#fff; font-size:.62rem; font-weight:800;
+        line-height:17px; text-align:center; border:2px solid #fff; box-shadow:0 1px 3px rgba(220,53,69,.4); }
+      .mf-icon-btn.has-unread i { color:var(--mf-primary); }
+      .mf-qa-btn i { color:#B45309; }
+      .mf-user-btn { border:1px solid var(--mf-border); background:#fff; border-radius:11px; padding:.22rem .5rem .22rem .22rem;
+        transition:background .15s,border-color .15s; }
+      .mf-user-btn:hover { background:#F4F8F7; border-color:#BFD8D1; }
+      .mf-drop { border:1px solid var(--mf-border); border-radius:14px; padding:.35rem; }
+      .mf-drop .dropdown-item { border-radius:9px; padding:.45rem .55rem; font-size:.82rem; font-weight:600;
+        transition:background .14s; }
+      .mf-drop .dropdown-item:hover { background:#F3F7F6; }
+      .mf-qa { display:flex; align-items:center; gap:.6rem; }
+      .mf-qa-ico { width:26px; height:26px; flex:0 0 26px; border-radius:8px; display:inline-flex;
+        align-items:center; justify-content:center; font-size:.82rem; background:var(--b); color:var(--c); }
+      .mf-qa:hover .mf-qa-ico { transform:scale(1.06); }
+      .mf-link-xs { font-size:.7rem; color:var(--mf-accent); }
+      .mf-ic-primary { color:var(--mf-primary); }
+      .mf-nfilters { display:flex; flex-wrap:wrap; gap:.3rem; }
+      .mf-nf { border:1px solid var(--mf-border); background:#fff; color:var(--mf-text-2); border-radius:999px;
+        font-size:.68rem; font-weight:700; padding:.16rem .5rem; line-height:1.5; }
+      .mf-nf span { opacity:.7; margin-left:.15rem; }
+      .mf-nf:hover { background:var(--b,#F4F8F7); border-color:#BFD8D1; }
+      .mf-nf.is-on { background:var(--mf-primary-soft); border-color:#BFD8D1; color:var(--mf-primary-dark); }
+      .mf-notif { position:relative; text-decoration:none; border-bottom:1px solid #F1F4F8; }
+      .mf-notif:hover { background:#F6FAF9; }
+      .mf-notif.is-unread { background:#FCFDFE; }
+      .mf-notif.is-unread::before { content:''; position:absolute; left:0; top:8px; bottom:8px; width:3px;
+        border-radius:3px; background:var(--mf-accent); }
+      .mf-nun { width:7px; height:7px; border-radius:50%; background:var(--mf-danger); margin-top:6px; flex:0 0 7px; }
+      .mf-ntag { font-size:.6rem; font-weight:800; letter-spacing:.05em; text-transform:uppercase;
+        padding:.1rem .4rem; border-radius:999px; }
+      .mf-nempty { text-align:center; padding:1.7rem 1rem 1.5rem; }
+      .mf-link-xs.is-gated, a.is-gated { opacity:.5; cursor:not-allowed; }
+      .mf-nempty-ico { width:42px; height:42px; margin:0 auto .55rem; border-radius:50%; background:#E7F5EE;
+        color:#198754; display:flex; align-items:center; justify-content:center; font-size:1.2rem; }
+      .mf-fy-head { display:flex; align-items:flex-start; gap:.6rem; padding:.75rem .9rem .35rem; }
+      .mf-fy-big { font-size:1.15rem; font-weight:800; letter-spacing:-.02em; color:var(--mf-text); }
+      .mf-fy-q { margin-left:auto; font-size:.72rem; font-weight:800; color:#B45309; background:#FEF3E2;
+        border-radius:8px; padding:.2rem .5rem; }
+      .mf-fy-bar { height:5px; border-radius:999px; background:#F1F4F8; overflow:hidden; }
+      .mf-fy-bar i { display:block; height:100%; background:linear-gradient(90deg,#2E8B78,#176B5B); border-radius:999px; }
+      .mf-branch { display:flex; align-items:center; gap:.6rem; padding:.45rem .6rem; border-radius:10px; }
+      .mf-branch:hover { background:#F6FAF9; }
+      .mf-branch-ico { width:28px; height:28px; border-radius:9px; background:#E0F2FE; color:#0E7490;
+        display:inline-flex; align-items:center; justify-content:center; }
+      .mf-pmodal-dialog { max-width:420px; }
+      .mf-pmodal { border:0; border-radius:18px; overflow:hidden; box-shadow:0 24px 64px rgba(16,32,64,.24); }
+      .mf-pmodal-head { display:flex; align-items:center; gap:.85rem; padding:1.1rem 1.15rem .9rem;
+        background:linear-gradient(180deg,#F2F8F6,#fff); border-bottom:1px solid #ECF1F4; }
+      .mf-avatar-lg { width:46px; height:46px; font-size:1rem; }
+      .mf-pmodal-name { font-size:1.02rem; font-weight:800; letter-spacing:-.01em; color:var(--mf-text); }
+      .mf-rolechip { display:inline-block; font-size:.66rem; font-weight:800; letter-spacing:.05em;
+        text-transform:uppercase; padding:.16rem .5rem; border-radius:999px; background:#F1F4F8; color:#6B7280; }
+      .mf-rolechip.is-admin { background:#E6F1EE; color:#0F4D42; }
+      .mf-rolechip.is-rx { background:#F1EDFD; color:#5B21B6; }
+      .mf-rolechip.is-staff { background:#FEF3E2; color:#B45309; }
+      .mf-pmodal-meta { display:grid; grid-template-columns:1fr 1fr; gap:.5rem .75rem; padding:.9rem 1.15rem;
+        border-bottom:1px solid #F1F4F8; }
+      .mf-pmeta { display:flex; align-items:center; gap:.5rem; min-width:0; }
+      .mf-pmeta i { width:26px; height:26px; flex:0 0 26px; border-radius:8px; display:inline-flex;
+        align-items:center; justify-content:center; font-size:.8rem; font-style:normal; }
+      .mf-pmeta-v { font-size:.8rem; font-weight:700; color:var(--mf-text); }
+      .mf-pmodal-body { padding:.9rem 1.15rem 1.1rem; }
+      .mf-ptiles { display:grid; grid-template-columns:1fr 1fr; gap:.45rem; }
+      .mf-ptile { display:flex; align-items:center; gap:.5rem; padding:.55rem .65rem; border-radius:11px;
+        border:1px solid #ECF1F4; background:#fff; font-size:.79rem; font-weight:650; color:var(--mf-text);
+        text-decoration:none; transition:background .14s,border-color .14s; }
+      .mf-ptile > i:first-child { color:var(--mf-primary); }
+      .mf-ptile:hover { background:#F4F8F7; border-color:#BFD8D1; }
+      .mf-ptile.is-off { opacity:.55; background:#FAFBFC; cursor:not-allowed; }
+      .mf-ptile.is-off .bi-lock-fill { color:#9AA8B8; }
+      .mf-paccess { padding-top:.35rem; }
+      @media (max-width:575.98px) { .mf-chip { display:none; } }
+      `;
+      document.head.appendChild(st);
+    }
   }
 
   /* Top-right identity — real signed-in user from the session (whoami.php), never hardcoded. */

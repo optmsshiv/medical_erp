@@ -89,8 +89,8 @@ if ($settings === null) {
     $sg = md5($settings);
     if ($sg === '1aee4a90f6f59b2310ac914eac9cbfb3') {
         row(false, 'settings.php md5', 'md5 ' . $sg . '  = my untouched base copy — upload store-settings-admin/settings.php');
-    } elseif ($sg === '6ac6ce90b886ccfca9a43ee6694706f0') {
-        row(true, 'settings.php md5', 'md5 ' . $sg . '  = the exact build I tested (R107c, 91,437 B)');
+    } elseif ($sg === '0143039a7e266958593bcd15656c638d') {
+        row(true, 'settings.php md5', 'md5 ' . $sg . '  = the exact build I tested (R107c, 91,800 B)');
     } else {
         row(null, 'settings.php md5', 'md5 ' . $sg . ' — neither the base copy nor the build tested here; section 7 says exactly which files are current');
     }
@@ -517,16 +517,30 @@ echo '<h2><span class="num">7</span>Store Settings patch: version on this server
 echo '<table><tr><th>state</th><th>file</th><th>what is here</th></tr>';
 
 $sp_files = [
-        'settings.php' => [67999, '1aee4a90f6f59b2310ac914eac9cbfb3', 91437, '6ac6ce90b886ccfca9a43ee6694706f0'],
+        'settings.php' => [91437, '6ac6ce90b886ccfca9a43ee6694706f0', 91800, '0143039a7e266958593bcd15656c638d'],
         'api/v1/settings.php' => [4548, 'c09d1d526cd22c0be5e8d6ce30e7619b', 21341, '4ba447ca6a854c6ab86fd30de7208e71'],
         'api/v1/users.php' => [20054, 'd57a4836b731d34d85fd072f339551a8', 34460, 'be12b0e85e5e088a93362782ec6c4fb7'],
         'api/v1/wholesale.php' => [15854, '57049b7152d9a564b9769bdcca412f86', 17014, 'e73b7b6d373789679420d910c1e4ba83'],
+        'assets/js/app.js' => [136661, '00fdca17a06aa256d4a899f6540e6727', 164725, 'e013f73625be894b773dbb788843e8dc'],
+        'assets/js/app-v11.js' => [136661, '00fdca17a06aa256d4a899f6540e6727', 164725, 'e013f73625be894b773dbb788843e8dc'],
+        'core/MenuGate.php' => [30804, 'dabfc3f49400729469dfd4f2f42bcd53', 31234, 'b437999f05a242ca76f23b1df97c4ffc'],
+        'api/v1/topbar.php' => [0, '', 21406, 'a64bec315125831a054b476846540f67'],
+        'core/Fy.php' => [0, '', 5192, 'dcacb10b47e81988baabfe785f3a6d79'],
+        'help-support.php' => [0, '', 23857, '91bc2fb200fbfd0b1ca9fa6e6c8ae3b3'],
+        'notifications.php' => [0, '', 18244, 'e4bcd1a7f33f9f4bcd093962dfc881c4'],
 ];
 $sp_needles = [
     'settings.php' => ['setStateCode', 'setUpi', 'stEditLicense', 'mf-role-owner', 'applyRolePolicy(', 'form-control mf-locked', 'const locked = !!u && isOwnerRole(u.role);', 'stEditRoleLockIco', 'stUserRoleLockIco', 'bi-lock-fill', 'not even on your own row', 'set by Optms Rx support'],
     'api/v1/settings.php' => ['ST_MIRROR_KEYS', 'tax_state_code', 'st_norm_phone'],
     'api/v1/users.php' => ['\'license_no\'', 'SCHEMA_MIGRATE', 'usersOwnerCountExcept', 'USER_ROLE_LOCKED', 'set by Optms Rx support'],
     'api/v1/wholesale.php' => ['static $m = null;', 'setting_key = \'fy_start\''],
+    'assets/js/app.js' => ['mfBellCount', 'openProfileModal', 'mf.notif.read.v1', 'MF.Api.get(\'topbar.php\')', 'life-preserver', 'mfChromeCss'],
+    'assets/js/app-v11.js' => ['mfBellCount', 'openProfileModal', 'mf.notif.read.v1', 'MF.Api.get(\'topbar.php\')', 'life-preserver', 'mfChromeCss'],
+    'core/MenuGate.php' => ['Notifications', 'Help & Support', 'notifications.php', 'help-support.php'],
+    'api/v1/topbar.php' => ['tb_has', 'information_schema.TABLES', 'v_customer_due_bills', 'offline_journal', 'rx_inbox', 'applied_at'],
+    'core/Fy.php' => ['class Fy', 'static function info', 'startMonth', 'quarter'],
+    'help-support.php' => ['7282071620', 'support@optms.co.in', 'MenuGate::enforce', 'help-support', 'next sign-in'],
+    'notifications.php' => ['MF.Api.get(\'topbar.php\'', 'mf.notif.read.v1', 'ac-kpi', 'MenuGate::enforce', 'notifications'],
 ];
 $sp_patched = 0; $sp_foreign = 0;
 foreach ($sp_files as $rel => $h) {

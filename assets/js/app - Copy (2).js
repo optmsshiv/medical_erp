@@ -31,7 +31,10 @@ window.MF = window.MF || {};
      demo catalog. Writes stay hard-blocked until Phase C (offline sale journal +
      sync) lands; the design sits in OFFLINE-POS-DESIGN.md. */
   MF.offline = false; MF.snapAt = 0; MF.netDown = false;
-  MF.build = 'app-v11.pilot17';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  /* Set when the SERVER answered with an error. A 500 is not an offline condition, and saying so
+     in one place only is what let a broken bootstrap.php masquerade as "sign in with internet". */
+  MF.serverError = 0; MF.failedEndpoint = '';
+  MF.build = 'app-v11.pilot18';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -55,6 +58,7 @@ window.MF = window.MF || {};
     const b = document.getElementById('mf-offline');
     if (b && b.parentNode) b.parentNode.removeChild(b);
     if (MF._retryT) { clearTimeout(MF._retryT); MF._retryT = 0; }
+    MF.serverError = 0; MF.failedEndpoint = '';   /* only _offlineBanner sets it again on a new failure */
   };
 
   /* Recover the CURRENT page without throwing away where the user was. A successful boot
@@ -102,6 +106,10 @@ window.MF = window.MF || {};
       + '<span>' + (fresh
         ? 'OFFLINE \u00b7 no synced data on this device \u00b7 nothing can be billed until the connection returns'
         : 'OFFLINE \u00b7 data synced ' + t + ' \u00b7 billing &amp; saves disabled until the connection returns')
+      + (MF.serverError
+        ? ' \u00b7 <b>SERVER ERROR ' + MF.serverError + (MF.failedEndpoint ? ' on ' + MF.failedEndpoint : '')
+          + '</b> \u00b7 the server answered, so this is not your connection'
+        : '')
       + '<a href="#" id="mf-retry" style="margin-left:10px;text-decoration:underline">Retry now</a></span>';
   };
   /* One retry is cheap and it is the difference between "blank until you think of
@@ -223,6 +231,13 @@ window.MF = window.MF || {};
       return false;
     },
     refuseMsg() {
+      /* A server error is not a missing ticket, and "sign in once with internet" is the wrong
+         advice when the internet is fine and the endpoint is failing. Checked FIRST because this
+         message is what a fresh account actually sees. */
+      if (window.MF && MF.serverError) {
+        return 'SERVER ERROR ' + MF.serverError + (MF.failedEndpoint ? ' on ' + MF.failedEndpoint : '')
+          + ' - the server is reachable but failing, this is not your connection';
+      }
       const m = { policy_off: 'offline billing is switched off by the owner',
         no_ticket: 'no offline ticket on this machine yet - sign in once with internet',
         ticket_unreadable: 'offline ticket is unreadable - re-pair this counter',
@@ -527,7 +542,14 @@ window.MF = window.MF || {};
             if (!onLoginPage()) location.replace('login.php');
             throw new Error('Session expired');
           }
-          if (!live || !live.ok) throw new Error('probe-unreachable');
+          if (!live || !live.ok) {
+            /* Reproduced live: a new client's bootstrap.php returned 500 (it joins
+               generic_groups, a table nothing in the migrations creates) and the UI told the user
+               to "sign in once with internet" while their connection was fine. Keep the status. */
+            MF.serverError = (live && live.status) ? Number(live.status) : 0;
+            MF.failedEndpoint = 'bootstrap.php';
+            throw new Error(MF.serverError ? 'server-error' : 'probe-unreachable');
+          }
           res = await live.json();
         } catch (e) {
           if (e && e.message === 'Session expired') throw e;
@@ -1857,8 +1879,8 @@ window.MF = window.MF || {};
     const hrefActiveHere = allNavItems.some((it) => it.href && hrefMatches(it.href));
     let html = `
       <div class="mf-brand">
-        <img src="assets/images/logo.svg" alt="Optms Rx">
-        <div class="mf-brand-name">Optms Rx<span>by Optms Tech</span></div>
+        <img src="${(D && D.store && D.store.logo) ? '/' + String(D.store.logo).replace(/^\/+/, '') : 'assets/images/logo.svg'}" alt="${MF.esc((D && D.store && D.store.name) || 'Optms Rx')}" onerror="this.onerror=null;this.src='assets/images/logo.svg'">
+        <div class="mf-brand-name">${MF.esc((D && D.store && D.store.name) || 'Optms Rx')}<span>by Optms Tech</span></div>
       </div>
       <nav class="mf-sidebar-nav">`;
     NAV.forEach((sec) => {

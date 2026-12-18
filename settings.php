@@ -1167,6 +1167,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         { group: 'Accounts',       items: ['Payments', 'Expenses', 'Cash Book', 'GST'] },
         { group: 'Reports',        items: ['Sales Reports', 'Purchase Reports', 'Stock Reports', 'Expiry Reports', 'Profit Reports', 'GST Reports', 'Due Reports'] },
         { group: 'Administration', items: ['Users', 'Roles & Permissions', 'WhatsApp', 'Offline Billing', 'Store Settings', 'Invoice Settings', 'Tax Settings', 'Audit Logs', 'My Subscription'] },
+        /* R114: two new sidebar items. A role with these unticked loses the menu entry AND the page
+           (core/MenuGate.php has the matching rows); the top-bar bell still counts, it just cannot open
+           the full centre — the dropdown says so rather than failing. */
+        { group: 'Support',        items: ['Notifications', 'Help & Support'] },
       ];
       async function loadRoles() {
         try { const res = await MF.Api.get('role-permissions.php'); rolePerms = res.data ?? res ?? []; }
