@@ -486,6 +486,93 @@ if (is_file($prof) && is_file($hook)) {
 echo "\n</table>\n";
 ?>
 
+<?php
+/* -----------------------------------------------------------------------------
+   SECTION 7 — the round-4 Store Settings patch: which version is actually here.
+
+   WHY THIS SECTION EXISTS. The last two rounds were both lost to the same mistake:
+   an upload list naming files by relative path, so the file that got uploaded was a
+   DIFFERENT file with the same name (my pristine baseline of create-client.php, and
+   the original clients.php). Sizes were quoted from memory once too. So this section
+   reads these four paths on your server and prints three states, never a guess:
+     NOT PATCHED  — matches the baseline this patch was written against. Safe to upload.
+     PATCHED      — matches what I tested. Nothing to do.
+     FOREIGN      — neither. Do not upload blind: your copy has edits I have not seen.
+   It also answers a question I could not answer from my side at all: whether
+   Auth::user() reads the users table or the session row, which is what decides if a
+   role change lands on the next request or at the next login. core/Auth.php was never
+   in this workspace, so the honest options were guessing or asking your server.
+   ------------------------------------------------------------------------- */
+echo '<h2><span class="num">7</span>Store Settings patch: version on this server</h2>';
+echo '<table><tr><th>state</th><th>file</th><th>what is here</th></tr>';
+
+$sp_files = [
+        'settings.php'           => [67999, '1aee4a90f6f59b2310ac914eac9cbfb3', 76800, 'a7026dfb6f41abcdf45e749fbb06e957'],
+        'api/v1/settings.php'    => [4548, 'c09d1d526cd22c0be5e8d6ce30e7619b', 15143, 'c190a1fa6fb09562f2f10fcb0c4ddbf8'],
+        'api/v1/users.php'       => [20054, 'd57a4836b731d34d85fd072f339551a8', 25452, '9f14f1d9b23c980f1b4fbfb1876510e1'],
+        'api/v1/wholesale.php'   => [15854, '57049b7152d9a564b9769bdcca412f86', 17014, 'e73b7b6d373789679420d910c1e4ba83']
+];
+$sp_needles = [
+    'settings.php'         => ['Financial Year Ends', 'id="setLogoFile"', 'id="setStoreType" readonly'],
+    'api/v1/settings.php'  => ['ST_LOCKED_KEYS', 'action === \'logo\'', 'fy_end'],
+    'api/v1/users.php'     => ['usersOwnerCountExcept', 'USER_LOCKOUT_BLOCKED'],
+    'api/v1/wholesale.php' => ['static $m = null;', "setting_key = 'fy_start'"],
+];
+$sp_patched = 0; $sp_foreign = 0;
+foreach ($sp_files as $rel => $h) {
+    list($bsize, $bmd5, $psize, $pmd5) = $h;
+    $path = $root . '/' . $rel;
+    if (!is_file($path)) {
+        row(null, $rel, 'NOT PRESENT at ' . $path . ' — wrong app root? section 2 picks it');
+        continue;
+    }
+    $body = (string) file_get_contents($path);
+    $md5  = md5_file($path);
+    if ($md5 === $pmd5)          { $state = 'PATCHED';     row(true, $rel, number_format(filesize($path)) . ' B · ' . $md5 . ' = the exact copy I tested'); }
+    elseif ($md5 === $bmd5)      { $state = 'NOT PATCHED'; row(false, $rel, number_format(filesize($path)) . ' B · ' . $md5 . ' = my baseline; upload store-settings-admin/' . $rel); }
+    else                         { $state = 'FOREIGN';     $sp_foreign++; row(null, $rel, number_format(filesize($path)) . ' B · ' . $md5 . ' — matches neither (baseline ' . number_format($bsize) . ' B, patched ' . number_format($psize) . ' B). Send me this line before uploading.'); }
+    if ($state === 'PATCHED') { $sp_patched++; }
+    $miss = [];
+    foreach ($sp_needles[$rel] as $n) { if (strpos($body, $n) === false) { $miss[] = $n; } }
+    if ($miss) { row(null, $rel . ' needles', 'absent from this copy: ' . implode(', ', $miss)); }
+    else { row(true, $rel . ' needles', 'all ' . count($sp_needles[$rel]) . ' present'); }
+}
+echo '</table>';
+
+echo '<h2><span class="num">7b</span>When does a role change take effect here?</h2>';
+echo '<table><tr><th>check</th><th>result</th><th>detail</th></tr>';
+$authPath = $root . '/core/Auth.php';
+if (!is_file($authPath)) {
+    row(null, 'core/Auth.php', 'not readable at ' . $authPath . ' — cannot tell; test by hand instead');
+} else {
+    $ab = (string) file_get_contents($authPath);
+    $i = strpos($ab, 'function user');
+    $body = $i === false ? '' : substr($ab, $i, 1400);
+    $readsDb = (bool) preg_match('/(SELECT|prepare|query|->find\(|User::)/i', $body);
+    $usesSess = (bool) preg_match('/\$_SESSION/', $body);
+    row(true, 'Auth::user() reads the database', $readsDb ? 'yes — a role change lands on that user\'s NEXT REQUEST' : 'no SELECT/prepare seen in its body');
+    row(true, 'Auth::user() reads the session', $usesSess ? 'yes — and a session copy means the change lands at their NEXT LOGIN' : 'no $_SESSION in its body');
+    if ($readsDb && $usesSess) {
+        row(null, 'verdict', 'both appear: whichever line runs first decides. Treat "next page load" as the promise and "sign out and back in" as the fix.');
+    } elseif ($readsDb) {
+        row(true, 'verdict', 'live read: changing a role re-gates that user immediately, no logout needed.');
+    } elseif ($usesSess) {
+        row(false, 'verdict', 'session copy: a changed role applies when that user signs out and back in. Tell them, or they will report "permissions did not change".');
+    } else {
+        row(null, 'verdict', 'could not classify this Auth::user(); paste it to me if the Users tab behaves oddly after a role change.');
+    }
+    row(true, 'core/Auth.php', number_format(filesize($authPath)) . ' B · ' . md5_file($authPath) . ' (not modified by this patch set)');
+}
+if ($sp_foreign > 0) {
+    row(null, 'one or more files are FOREIGN', 'do not overwrite them yet — the md5 lines above tell me what your copy contains that mine does not');
+} elseif ($sp_patched === count($sp_files)) {
+    row(true, 'all four patched files match', 'nothing left to upload from store-settings-admin/');
+} else {
+    row(null, 'upload status', $sp_patched . ' of ' . count($sp_files) . ' patched files match my tested copies');
+}
+echo '</table>';
+?>
+
 <div class="note">
   <b>Then delete this file.</b> cPanel &gt; File Manager &gt; right-click <code>optms-selfcheck.php</code> &gt; Delete.
   Anything that reports your schema and env key lengths to a browser must not stay public.

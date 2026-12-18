@@ -4,6 +4,7 @@ require dirname(__DIR__, 2) . '/middleware/tenant.php';
 require dirname(__DIR__, 2) . '/core/Auth.php';
 require dirname(__DIR__, 2) . '/core/Json.php';
 require dirname(__DIR__, 2) . '/core/Audit.php';
+require_once dirname(__DIR__, 2) . '/core/MenuGate.php';   // requireLabel(): one rule, shared with the pages
 require dirname(__DIR__, 2) . '/models/User.php';
 
 if (!Auth::check()) {
@@ -14,10 +15,19 @@ $method = $_SERVER['REQUEST_METHOD'];
 
 /* Profile fields the settings UI edits; each entry = validator. */
 const EDITABLE_PROFILE_FIELDS = ['name', 'email', 'mobile', 'role'];
-const USER_ROLES = ['Owner / Admin', 'Pharmacist', 'Billing Clerk', 'Purchase Manager', 'staff'];
+/* 'staff' here was a slug in a list of display labels, and the guard below compared with
+   in_array(..., true) -- strict, so case-sensitive. MenuGate::roleLabel() returns 'Staff' for that
+   role, meaning the API refused the very string it hands out, and Settings could not save a Staff
+   user. Validation now goes through MenuGate::canonicalRole() (one list, in MenuGate); this constant
+   is the canonical label set, and tools/roletest/role_write.py asserts it still equals
+   array_values(MenuGate::ROLE_LABELS) so the two cannot drift apart unnoticed. */
+const USER_ROLES = ['Owner / Admin', 'Pharmacist', 'Billing Clerk', 'Purchase Manager', 'Staff'];
 
 switch ($method) {
     case 'GET':
+        /* The whole staff roster (names, emails, roles) was readable by any signed-in user,
+           because only the PAGE was gated. The tab it belongs to is 'Users'. */
+        MenuGate::requireLabel('Users');
         $rows = User::all('name');
         $rows = array_map(function ($u) {
             unset($u['password_hash']);
@@ -164,6 +174,12 @@ switch ($method) {
             Json::ok(['data' => ['tempPassword' => $temp, 'emailed' => $emailed, 'email' => $target['email'] ?? '']]);
         }
 
+        /* User management is an owner/admin privilege — the same trust the
+           Settings ▸ Users tab assumes. The password/OTP actions handled
+           above stay open to every signed-in user (they are self-service). */
+        if (!MenuGate::isPrivileged()) {   // R78: a blank role is no longer an owner (core/MenuGate.php)
+            Json::error('User management is restricted to Owner / Admin.', 403);
+        }
         $name = trim($input['name'] ?? '');
         $email = trim($input['email'] ?? '');
 
@@ -177,6 +193,14 @@ switch ($method) {
             Json::error('A user with this email already exists.', 422);
         }
 
+        /* The create path validated nothing at all: any string a caller typed went straight into
+           users.role, while the update path rejected unknown roles. A typo here ('billing-clerk',
+           'Pharmacist' with a trailing space) produced a user matching no permission row -- and the
+           fallback for an unmatched role is "allow", so that user got everything. Same single list
+           as the update path, and it rejects out loud instead of defaulting. */
+        $newRole = MenuGate::canonicalRole((string) ($input['role'] ?? 'Staff'));
+        if ($newRole === null) { Json::error('Unknown role: ' . $input['role'], 422); }
+
         $tempPassword = substr(bin2hex(random_bytes(6)), 0, 10);
 
         $id = User::create([
@@ -184,11 +208,11 @@ switch ($method) {
             'email'         => $email,
             'mobile'        => trim($input['mobile'] ?? ''),
             'password_hash' => password_hash($tempPassword, PASSWORD_DEFAULT),
-            'role'          => $input['role'] ?? 'staff',
+            'role'          => $newRole,
             'status'        => 'active',
         ]);
 
-        Audit::log('USER_CREATE', "{$name} ({$email}) — role: " . ($input['role'] ?? 'staff'));
+        Audit::log('USER_CREATE', "{$name} ({$email}) — role: " . $newRole);   // what was actually stored
 
         // Temp password is shown ONCE here — it's hashed immediately above
         // and never retrievable again, same principle as client provisioning.
@@ -201,6 +225,18 @@ switch ($method) {
         $user = User::find($id);
         if (!$user) {
             Json::error('User not found.', 404);
+        }
+        /* Non-owners may touch exactly one thing: their own profile photo. */
+        /* $meP is still needed below for the self-service id, so it stays even though the role test
+           moved into MenuGate. (Deleting it was my own regression at first pass: php -l cannot see an
+           undefined variable, only a test of the self-avatar path can.) */
+        $meP = Auth::user();
+        if (!MenuGate::isPrivileged()) {   // R78: same rule as the create gate above
+            $selfId = (int) ($meP['id'] ?? $_SESSION['user_id'] ?? 0);
+            $ownOnly = ((int) $id === $selfId) && !array_diff(array_keys($input), ['id', 'avatar']);
+            if (!$ownOnly) {
+                Json::error('You may only change your own profile photo.', 403);
+            }
         }
 
         /* (a) status lifecycle — unchanged behavior from the original deploy */
@@ -228,8 +264,15 @@ switch ($method) {
                 $taken = User::first('email', '=', $patch['email']);
                 if ($taken && (int) $taken['id'] !== $id) { Json::error('A user with this email already exists.', 422); }
             }
-            if (isset($patch['role']) && !in_array($patch['role'], USER_ROLES, true)) {
-                Json::error('Unknown role: ' . $patch['role'], 422);
+            if (isset($patch['role'])) {
+                $canonical = MenuGate::canonicalRole($patch['role']);
+                if ($canonical === null) { Json::error('Unknown role: ' . $patch['role'], 422); }
+                /* Stored as the display label, which is what the other four already were. Safe to
+                   normalise: every consumer of this column compares case-insensitively or by
+                   substring -- app.js:688 (String(r.role).toLowerCase()), MenuGate.php:251 and
+                   api/v1/whoami.php:54 (strpos 'owner'/'admin'), api/v1/offline.php:38
+                   (preg '/owner|admin/') -- and no code anywhere compares it to 'staff' exactly. */
+                $patch['role'] = $canonical;
             }
             if (isset($patch['mobile']) && mb_strlen($patch['mobile']) > 20) {
                 Json::error('Mobile number is too long.', 422);
