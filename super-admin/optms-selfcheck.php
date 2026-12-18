@@ -83,14 +83,14 @@ $settings = read_file_at($root . '/settings.php');
 if ($settings === null) {
     row(null, 'settings.php readable', 'NOT FOUND next to this file — upload this script into the app root, not a subfolder.');
 } else {
-    /* R107b — this row used to PASS only while settings.php was still my untouched base copy,
+    /* R107c — this row used to PASS only while settings.php was still my untouched base copy,
        so it turned itself into a FAIL the moment the patch was installed correctly. It now names
        the build it sees instead of demanding one particular age of the file. */
     $sg = md5($settings);
     if ($sg === '1aee4a90f6f59b2310ac914eac9cbfb3') {
         row(false, 'settings.php md5', 'md5 ' . $sg . '  = my untouched base copy — upload store-settings-admin/settings.php');
-    } elseif ($sg === 'd48592c70008c622c446434a91680089') {
-        row(true, 'settings.php md5', 'md5 ' . $sg . '  = the exact build I tested (R107b, 90,464 B)');
+    } elseif ($sg === '792370b12abee2e9ee7c96b6a406d00b') {
+        row(true, 'settings.php md5', 'md5 ' . $sg . '  = the exact build I tested (R107c, 90,952 B)');
     } else {
         row(null, 'settings.php md5', 'md5 ' . $sg . ' — neither the base copy nor the build tested here; section 7 says exactly which files are current');
     }
@@ -348,7 +348,7 @@ foreach ($base as $rel => [$orig, $done, $sh]) {
 }
 echo "\n</table>\n<table>\n<tr><th>New file</th><th>Status</th></tr>\n";
 $newHash = [
-    'super-admin/actions/_profile.php'      => '9378017933104befb821b087c79e660b',
+    'super-admin/actions/_profile.php'      => '1276bedfe640e639046efbd13fe9f571',
     'super-admin/actions/_profile-hook.php' => '615f0862638b9443434b894a171169d9',
     'super-admin/client-store.php'          => '5bfd47446cb1ac07e98f51efac89fc7f',
 ];
@@ -436,7 +436,7 @@ echo "<div class=\"note\">The create-client form must refuse a GSTIN that is not
 echo "<table>\n<tr><th>Step</th><th>Result</th></tr>\n";
 
 $wantHash = [
-    'super-admin/actions/_profile.php'       => '9378017933104befb821b087c79e660b',
+    'super-admin/actions/_profile.php'       => '1276bedfe640e639046efbd13fe9f571',
     'super-admin/actions/_profile-hook.php'  => '615f0862638b9443434b894a171169d9',
     'super-admin/actions/create-client.php'  => 'a2d7a8d049d37658536c93b118599b4b',
 ];
@@ -517,15 +517,15 @@ echo '<h2><span class="num">7</span>Store Settings patch: version on this server
 echo '<table><tr><th>state</th><th>file</th><th>what is here</th></tr>';
 
 $sp_files = [
-        'settings.php' => [67999, '1aee4a90f6f59b2310ac914eac9cbfb3', 90464, 'd48592c70008c622c446434a91680089'],
+        'settings.php' => [67999, '1aee4a90f6f59b2310ac914eac9cbfb3', 90952, '792370b12abee2e9ee7c96b6a406d00b'],
         'api/v1/settings.php' => [4548, 'c09d1d526cd22c0be5e8d6ce30e7619b', 21351, '060f371bf405d6cacf845e44cd38f5eb'],
-        'api/v1/users.php' => [20054, 'd57a4836b731d34d85fd072f339551a8', 31780, '44e0a359dc827069a93ed48e031b3d7d'],
+        'api/v1/users.php' => [20054, 'd57a4836b731d34d85fd072f339551a8', 34426, '3e30bc95e540f96c132a00a7655be552'],
         'api/v1/wholesale.php' => [15854, '57049b7152d9a564b9769bdcca412f86', 17014, 'e73b7b6d373789679420d910c1e4ba83'],
 ];
 $sp_needles = [
-    'settings.php' => ['id="setStateCode" readonly', 'id="setUpi"', 'id="stEditLicense"', 'mf-role-owner', 'applyRolePolicy(', 'class="form-control mf-locked"'],
+    'settings.php' => ['setStateCode', 'setUpi', 'stEditLicense', 'mf-role-owner', 'applyRolePolicy(', 'form-control mf-locked', 'const locked = !!u && isOwnerRole(u.role);', 'stRoleLock', 'Owner / Admin is different'],
     'api/v1/settings.php' => ['ST_MIRROR_KEYS', 'tax_state_code', 'st_norm_phone'],
-    'api/v1/users.php' => ['\'license_no\'', 'SCHEMA_MIGRATE', 'usersOwnerCountExcept'],
+    'api/v1/users.php' => ['\'license_no\'', 'SCHEMA_MIGRATE', 'usersOwnerCountExcept', 'USER_ROLE_LOCKED', 'assigned by MedFra'],
     'api/v1/wholesale.php' => ['static $m = null;', 'setting_key = \'fy_start\''],
 ];
 $sp_patched = 0; $sp_foreign = 0;
