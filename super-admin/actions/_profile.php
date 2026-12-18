@@ -285,6 +285,31 @@ function sp_seed(PDO $pdo, array $values, bool $overwrite = false): array
         /* rowCount(): 1 = inserted, 2 = updated, 0 = the IF() kept the old value. */
         if ($stmt->rowCount() >= 1) { $written++; } else { $skipped++; }
     }
+    /* R107 — ONE IDENTITY, WHICHEVER SIDE EDITS IT.
+       api/v1/settings.php re-derives tax_gstin / tax_pan / tax_home_state / tax_state_code from the
+       store_* keys on every tenant save, and section 8 of the self-check reports the pair. The
+       super-admin Store Profile writes those SAME store_* keys through this function, so without the
+       matching derivation a GSTIN corrected here would leave the tenant's Tax tab showing the old
+       number until somebody pressed Save in Store Settings.
+       Mirrored through the same prepared $stmt, so the two existing modes keep their meaning:
+       provisioning ($overwrite = false) still fills only empty keys, an explicit admin save still
+       saves. Blank values are skipped — an empty field on this form means "not supplied", and it
+       must not wipe a value the tenant typed. */
+    $live = sp_read($pdo);
+    $mir  = [
+        'tax_gstin'      => strtoupper(trim((string) (isset($live['store_gstin']) ? $live['store_gstin'] : ''))),
+        'tax_pan'        => strtoupper(trim((string) (isset($live['store_pan']) ? $live['store_pan'] : ''))),
+        'tax_home_state' => trim((string) (isset($live['store_state']) ? $live['store_state'] : '')),
+    ];
+    $mir['tax_state_code'] = preg_match('/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/', $mir['tax_gstin'])
+        ? substr($mir['tax_gstin'], 0, 2)
+        : (string) (sp_code_for_state($mir['tax_home_state']) ?? '');
+    foreach ($mir as $k => $mv) {
+        if ($mv === '') { continue; }
+        $stmt->execute(['k' => $k, 'v' => $mv, 'v2' => $mv]);
+        if ($stmt->rowCount() >= 1) { $written++; } else { $skipped++; }
+    }
+
     return ['written' => $written, 'skipped' => $skipped];
 }
 

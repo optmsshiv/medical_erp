@@ -507,16 +507,16 @@ echo '<h2><span class="num">7</span>Store Settings patch: version on this server
 echo '<table><tr><th>state</th><th>file</th><th>what is here</th></tr>';
 
 $sp_files = [
-        'settings.php'           => [67999, '1aee4a90f6f59b2310ac914eac9cbfb3', 76800, 'a7026dfb6f41abcdf45e749fbb06e957'],
-        'api/v1/settings.php'    => [4548, 'c09d1d526cd22c0be5e8d6ce30e7619b', 15143, 'c190a1fa6fb09562f2f10fcb0c4ddbf8'],
-        'api/v1/users.php'       => [20054, 'd57a4836b731d34d85fd072f339551a8', 26249, '7569e826bc069b3a27d0f55051f10025'],
-        'api/v1/wholesale.php'   => [15854, '57049b7152d9a564b9769bdcca412f86', 17014, 'e73b7b6d373789679420d910c1e4ba83']
+        'settings.php' => [67999, '1aee4a90f6f59b2310ac914eac9cbfb3', 86309, '3f4c971949923ef0744e6bf02190b7ce'],
+        'api/v1/settings.php' => [4548, 'c09d1d526cd22c0be5e8d6ce30e7619b', 21351, '060f371bf405d6cacf845e44cd38f5eb'],
+        'api/v1/users.php' => [20054, 'd57a4836b731d34d85fd072f339551a8', 31780, '44e0a359dc827069a93ed48e031b3d7d'],
+        'api/v1/wholesale.php' => [15854, '57049b7152d9a564b9769bdcca412f86', 17014, 'e73b7b6d373789679420d910c1e4ba83'],
 ];
 $sp_needles = [
-    'settings.php'         => ['Financial Year Ends', 'id="setLogoFile"', 'id="setStoreType" readonly'],
-    'api/v1/settings.php'  => ['ST_LOCKED_KEYS', 'action === \'logo\'', 'fy_end'],
-    'api/v1/users.php'     => ['usersOwnerCountExcept', 'USER_LOCKOUT_BLOCKED'],
-    'api/v1/wholesale.php' => ['static $m = null;', "setting_key = 'fy_start'"],
+    'settings.php' => ['id="setStateCode" readonly', 'id="setUpi"', 'id="stEditLicense"', 'id="setStorePincode"'],
+    'api/v1/settings.php' => ['ST_MIRROR_KEYS', 'tax_state_code', 'st_norm_phone'],
+    'api/v1/users.php' => ['\'license_no\'', 'SCHEMA_MIGRATE', 'usersOwnerCountExcept'],
+    'api/v1/wholesale.php' => ['static $m = null;', 'setting_key = \'fy_start\''],
 ];
 $sp_patched = 0; $sp_foreign = 0;
 foreach ($sp_files as $rel => $h) {
@@ -572,6 +572,112 @@ if ($sp_foreign > 0) {
 } else {
     row(null, 'upload status', $sp_patched . ' of ' . count($sp_files) . ' patched files match my tested copies');
 }
+echo '</table>';
+
+/* ---------------------------------------------------------------------------
+ * 8 · Same fact, two places — do they actually agree in THIS database?
+ * The R107 build stops the Settings tabs from holding a second copy of the store's identity:
+ * tax_gstin / tax_pan / tax_home_state are re-derived from store_* on every save, and the GST state
+ * code is computed from the GSTIN. This section reads the rows as they are right now and reports
+ * any pair that disagrees, which is exactly what an owner cannot see from the page: two tabs that
+ * each look correct.
+ * ------------------------------------------------------------------------- */
+echo '<h2><span class="num">8</span>Duplicated fields: cross-tab sync audit</h2>';
+echo '<table><tr><th>check</th><th>result</th><th>detail</th></tr>';
+
+$sset = [];
+if ($pdo) {
+    try {
+        foreach ($pdo->query('SELECT setting_key, setting_value FROM settings')->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $sset[$r['setting_key']] = (string) $r['setting_value'];
+        }
+        row(true, 'settings table read', count($sset) . ' keys in ' . $connected);
+    } catch (Throwable $e) {
+        row(false, 'settings table read', $e->getMessage());
+    }
+} else {
+    row(null, 'settings table read', 'no database connection was made in section 2, so this audit cannot run');
+}
+
+/** compare one fact stored under two keys */
+$pair = function ($canon, $mirror, $meaning) use ($sset) {
+    $a = isset($sset[$canon]) ? trim((string) $sset[$canon]) : null;
+    $b = isset($sset[$mirror]) ? trim((string) $sset[$mirror]) : null;
+    if ($a === null && $b === null) { row(null, $canon . ' / ' . $mirror, 'neither key is stored yet (' . $meaning . ')'); return; }
+    if ($b === null)                { row(null, $canon . ' / ' . $mirror, 'no ' . $mirror . ' row yet — it is written the first time any setting is saved after the R107 upload'); return; }
+    if ($a === null || $a === '')   { row(null, $canon . ' / ' . $mirror, 'store side is empty, tax side holds "' . $b . '" — fill it on Store Settings and save'); return; }
+    if (strcasecmp($a, $b) === 0)   { row(true, $canon . ' / ' . $mirror, 'agree: ' . $a); return; }
+    row(false, $canon . ' / ' . $mirror, 'DIFFERENT: ' . $canon . '="' . $a . '" but ' . $mirror . '="' . $b . '" — with R107 uploaded, open Store Settings and press Save once; the tax copy is rewritten from the store side');
+};
+$pair('store_gstin', 'tax_gstin', 'the store GSTIN');
+$pair('store_pan', 'tax_pan', 'the store PAN');
+$pair('store_state', 'tax_home_state', 'the home state');
+$pair('whatsapp', 'store_whatsapp', 'the WhatsApp number (POS tab vs Store tab)');
+
+/* the state code: digits 1-2 of a valid GSTIN win, otherwise the state name */
+$g = isset($sset['store_gstin']) ? strtoupper(trim($sset['store_gstin'])) : '';
+$expect = '';
+if (preg_match('/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/', $g)) { $expect = substr($g, 0, 2); }
+else {
+    $apiSrc = read_file_at($root . '/api/v1/settings.php');
+    $map = [];
+    if ($apiSrc && preg_match('/\$ST_STATE_CODES = \[(.*?)\];/s', $apiSrc, $ms)) {
+        preg_match_all("/'([^']+)'\s*=>\s*'(\d{2})'/", $ms[1], $mm);
+        foreach ($mm[1] as $i => $nm) { $map[$nm] = $mm[2][$i]; }
+    }
+    $stName = isset($sset['store_state']) ? trim($sset['store_state']) : '';
+    if (isset($map[$stName])) { $expect = $map[$stName]; }
+    row(true, 'state map source', count($map) . ' entries parsed from api/v1/settings.php (not retyped here)');
+}
+$have = isset($sset['tax_state_code']) ? trim($sset['tax_state_code']) : null;
+if ($expect === '')      { row(null, 'GST state code', 'cannot be worked out yet — no valid GSTIN and no known state name; the field stays blank on the Tax tab'); }
+elseif ($have === null)  { row(null, 'GST state code', 'expected ' . $expect . ', no tax_state_code row yet — it appears the first time a setting is saved after the upload'); }
+elseif ($have === $expect) { row(true, 'GST state code', 'tax_state_code = ' . $have . ', exactly what the GSTIN implies'); }
+else { row(false, 'GST state code', 'stored ' . $have . ' but the GSTIN implies ' . $expect . ' — saving any setting overwrites it with the right one'); }
+
+/* the staff record: three new columns, created by the app on first save */
+foreach (['address' => 'staff address', 'license_no' => 'pharmacist registration number', 'verified' => 'documents-verified tick'] as $col => $what) {
+    try {
+        $hit = $pdo ? $pdo->query("SHOW COLUMNS FROM users LIKE " . $pdo->quote($col))->fetch() : null;
+        if ($hit) {
+            $nulls = 'unknown';
+            try { $nulls = (int) $pdo->query('SELECT COUNT(*) FROM users WHERE `' . $col . "` IS NULL OR CAST(`" . $col . "` AS CHAR) = ''")->fetchColumn(); } catch (Throwable $e) { }
+            row(true, 'users.' . $col, 'present (' . $hit['Type'] . ') — ' . $what . '; ' . $nulls . ' user(s) have not filled it yet');
+        } else {
+            row(null, 'users.' . $col, 'not created yet — the Users tab adds it the first time you save a staff profile with the new fields');
+        }
+    } catch (Throwable $e) {
+        row(null, 'users.' . $col, 'could not be checked: ' . $e->getMessage());
+    }
+}
+try {
+    $ca = $pdo ? (bool) $pdo->query("SHOW COLUMNS FROM users LIKE 'created_at'")->fetch() : false;
+    row($ca, 'users.created_at (member since)', $ca ? 'present — the profile card can show the joining month' : 'MISSING — that column is not one this patch creates, tell me and I will add it');
+} catch (Throwable $e) { row(null, 'users.created_at (member since)', $e->getMessage()); }
+
+/* does the UPI you save in Settings reach the POS QR? bootstrap.php decides, not this page */
+$boot = read_file_at($root . '/bootstrap.php');
+if ($boot === null) {
+    row(null, 'POS QR plumbing', 'bootstrap.php not readable from ' . $root . ' — cannot tell whether D.store carries upi');
+} else {
+    $i = strpos($boot, "\$store = [");
+    $seg = $i === false ? '' : substr($boot, $i, 900);
+    if ($i !== false && preg_match("/'upi'\s*=>/", $seg)) {
+        row(true, 'POS QR plumbing', "bootstrap.php already exposes 'upi' inside \$store, so POS reads the saved value directly");
+    } else {
+        row(null, 'POS QR plumbing',
+            "bootstrap.php's \$store array has no 'upi' key, so D.store.upi is empty and pos.js falls back to localStorage. "
+            . "Add one line after 'email' => ...: 'upi' => \$settingsFlat['store_upi'] ?? '', "
+            . "(and the same for 'city', 'state', 'pincode' if the invoice header needs them). "
+            . "Until then the Settings page writes the browser's copy so bills on THAT machine are right.");
+    }
+    printf('<tr><td class="m">INFO</td><td>bootstrap.php</td><td class="d">%s B · %s — NOT touched by this patch set</td></tr>' . "\n",
+        number_format(filesize($root . '/bootstrap.php')), md5_file($root . '/bootstrap.php'));
+}
+row(null, 'the two QR pages', 'wholesale-billing.php and customer-dues.php still read localStorage only ('
+    . 'their live md5s differ from my copies, so I did not patch them blind). Send them to me, or add '
+    . "D.store.upi in bootstrap.php and they will pick it up the moment that file is updated.");
+echo '</table>';
 echo '</table>';
 ?>
 

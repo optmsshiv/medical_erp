@@ -14,7 +14,14 @@ if (!Auth::check()) {
 $method = $_SERVER['REQUEST_METHOD'];
 
 /* Profile fields the settings UI edits; each entry = validator. */
-const EDITABLE_PROFILE_FIELDS = ['name', 'email', 'mobile', 'role'];
+const EDITABLE_PROFILE_FIELDS = ['name', 'email', 'mobile', 'role', 'address', 'license_no'];
+/* R107 — a pharmacy's staff record needed three things it never had:
+     address     who is dispensing (kept for the register; never printed on a bill)
+     license_no  that person's pharmacist / D.Pharm registration — the one number an inspector
+                 asks for by name, and which is NOT the shop's 20B/21B
+     verified    has the store owner seen those documents (drives the green tick)
+   All three self-migrate on first save, exactly the way users.avatar already does, so nothing has
+   to be run by hand on the live server. */
 /* 'staff' here was a slug in a list of display labels, and the guard below compared with
    in_array(..., true) -- strict, so case-sensitive. MenuGate::roleLabel() returns 'Staff' for that
    role, meaning the API refused the very string it hands out, and Settings could not save a Staff
@@ -61,6 +68,27 @@ switch ($method) {
            because only the PAGE was gated. The tab it belongs to is 'Users'. */
         MenuGate::requireLabel('Users');
         $rows = User::all('name');
+        /* core/User::all() decides its own column list, and it predates the R107 fields — so the
+           roster would save an address and then show a blank one. Merge the columns directly here
+           (one extra query, on a roster of a few dozen staff) so the page can never be the reason
+           a saved value looks lost. Fails soft: before the columns exist, nothing changes. */
+        try {
+            $pdor = Tenant::db();
+            $extra = [];
+            $q = $pdor->query('SELECT id, address, license_no, verified, created_at FROM users');
+            if ($q) {
+                foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) { $extra[(int) $r['id']] = $r; }
+                foreach ($rows as &$r) {
+                    $id = (int) (isset($r['id']) ? $r['id'] : 0);
+                    if (isset($extra[$id])) {
+                        foreach (['address', 'license_no', 'verified', 'created_at'] as $k) {
+                            if (!array_key_exists($k, $r)) { $r[$k] = $extra[$id][$k]; }
+                        }
+                    }
+                }
+                unset($r);
+            }
+        } catch (Throwable $e) { /* the columns are not there yet — the tab simply shows em-dashes */ }
         $rows = array_map(function ($u) {
             unset($u['password_hash']);
             return $u;
@@ -324,6 +352,52 @@ switch ($method) {
             if (isset($patch['mobile']) && mb_strlen($patch['mobile']) > 20) {
                 Json::error('Mobile number is too long.', 422);
             }
+            if (isset($patch['address'])) {
+                $patch['address'] = trim((string) $patch['address']);
+                if (mb_strlen($patch['address']) > 190) { Json::error('Address is too long (190 characters).', 422); }
+            }
+            if (isset($patch['license_no'])) {
+                $lic = preg_replace('/\s+/', '', strtoupper((string) $patch['license_no']));
+                if ($lic !== '' && !preg_match('/^[A-Z0-9\/\-\.]{3,40}$/', $lic)) {
+                    Json::error('A registration number uses letters, digits, / - and . — e.g. PBA/PH/2016/12345.', 422);
+                }
+                $patch['license_no'] = $lic;
+            }
+
+        /* (b2) R107 — the three new columns, added on demand exactly as users.avatar is. The tenant
+               database user owns its schema, so an ALTER needs no extra privilege, and doing it in code
+               means the field works the moment this file is uploaded instead of after somebody remembers
+               to run a script. If the ALTER fails (a read-only replica, a user without DDL) the request
+               is refused with the reason rather than quietly dropping what the admin just typed.
+               It runs BEFORE the write on purpose: the first time an address is saved the column does not
+               exist yet, and an UPDATE against a missing column is a fatal error, not a silent miss. */
+            $needsCols = [];
+            if (array_key_exists('address', $input)) { $needsCols['address'] = 'VARCHAR(190) NULL'; }
+            if (array_key_exists('license_no', $input) || array_key_exists('verified', $input)) {
+                $needsCols['license_no'] = 'VARCHAR(40) NULL';
+                $needsCols['verified']   = 'TINYINT(1) NOT NULL DEFAULT 0';
+            }
+            if ($needsCols) {
+                try {
+                    $pdoo = Tenant::db();
+                    foreach ($needsCols as $col => $decl) {
+                        $chk = $pdoo->query("SHOW COLUMNS FROM users LIKE '" . $col . "'");
+                        if (!$chk || !$chk->fetch()) {
+                            $pdoo->exec('ALTER TABLE users ADD COLUMN `' . $col . '` ' . $decl);
+                            Audit::log('SCHEMA_MIGRATE', 'users.' . $col . ' added by the Users tab');
+                        }
+                    }
+                } catch (Throwable $e) {
+                    Json::error('The staff fields could not be prepared in this store: ' . $e->getMessage(), 500);
+                }
+            }
+            /* '1'/'0' as STRINGS: the loop underneath compares strictly against the row it just read, and
+               PDO hands MySQL integers back as strings — an int here would make every save look like the
+               verification changed, and bury the role notice in audit noise. */
+            if (array_key_exists('verified', $input)) {
+                $vv = $input['verified'];
+                $patch['verified'] = (!empty($vv) && (string) $vv !== '0') ? '1' : '0';
+            }
 
             // only write fields that actually changed — the audit line stays truthful
             $changed = [];
@@ -345,6 +419,15 @@ switch ($method) {
                    instead of from me guessing. What is unambiguous is the self-service case, so
                    that one is fixed in code: refresh the session copy of the role of whoever
                    just changed their own. */
+                /* Deliberately before the role block: if one save changes both, the role sentence is
+                   the one the admin has to read. And it only speaks when the tick really moved —
+                   un-verifying somebody who was never verified is not news. */
+                if (array_key_exists('verified', $changed)) {
+                    $nowV = (string) $changed['verified'] === '1';
+                    $wasV = !empty($user['verified']);
+                    if ($nowV && !$wasV) { $notice = 'Marked as verified — the green tick now shows on their profile.'; }
+                    elseif ($wasV && !$nowV) { $notice = 'Verification removed from this account.'; }
+                }
                 if (isset($changed['role'])) {
                     $meId = 0;
                     try { $meId = (int) (Auth::user()['id'] ?? ($_SESSION['user_id'] ?? 0)); } catch (Throwable $e) { }

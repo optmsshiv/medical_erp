@@ -78,6 +78,44 @@ const ST_FY_MONTHS = ['January' => 1, 'February' => 2, 'March' => 3, 'April' => 
 /** Keys the MedFra super-admin decides. The tenant UI shows them and never posts them. */
 const ST_LOCKED_KEYS = ['store_type' => 'Store Type', 'store_code' => 'Store Code'];
 
+/* R107 — ONE IDENTITY, SEVERAL TABS.
+   tax_gstin / tax_pan / tax_home_state existed as their own editable settings, and nothing in the
+   application ever read them: the invoice header takes store_gstin from bootstrap.php:200-208. So
+   the Tax tab could hold a different GSTIN from the Store tab indefinitely. They are DERIVED from
+   the store keys now, and the GST state code is stored next to them so every consumer reads the
+   number the GSTIN implies. If a business ever genuinely needs a second GSTIN, that is a branch —
+   a different store row — not a second copy of the same identity in one store's settings. */
+const ST_MIRROR_KEYS = [
+    'tax_gstin'      => 'store_gstin',
+    'tax_pan'        => 'store_pan',
+    'tax_home_state' => 'store_state',
+];
+
+/* Inverse of sp_gst_codes() in super-admin/actions/_profile.php, keyed on the exact spellings the
+   state dropdown uses (IN_STATES in settings.php). Only states that dropdown offers are listed; the
+   GSTIN itself always wins, this map is the fallback while no GSTIN is saved yet. */
+$ST_STATE_CODES = [
+    'Jammu and Kashmir' => '01', 'Himachal Pradesh' => '02', 'Punjab' => '03', 'Chandigarh' => '04',
+    'Uttarakhand' => '05', 'Haryana' => '06', 'Delhi' => '07', 'Rajasthan' => '08',
+    'Uttar Pradesh' => '09', 'Bihar' => '10', 'Sikkim' => '11', 'Arunachal Pradesh' => '12',
+    'Nagaland' => '13', 'Manipur' => '14', 'Mizoram' => '15', 'Tripura' => '16', 'Meghalaya' => '17',
+    'Assam' => '18', 'West Bengal' => '19', 'Jharkhand' => '20', 'Odisha' => '21',
+    'Chhattisgarh' => '22', 'Madhya Pradesh' => '23', 'Gujarat' => '24', 'Maharashtra' => '27',
+    'Karnataka' => '29', 'Goa' => '30', 'Lakshadweep' => '31', 'Kerala' => '32', 'Tamil Nadu' => '33',
+    'Puducherry' => '34', 'Telangana' => '36', 'Andhra Pradesh' => '37', 'Ladakh' => '38',
+];
+
+/** Contact numbers arrive as '+91 6242231234', '0624-2231234' or '6242231234' depending on who
+    typed them, and two tabs store the same WhatsApp number. Normalising to 10 digits here is what
+    stops the Store tab and the POS tab disagreeing about one number. */
+function st_norm_phone($v)
+{
+    $d = preg_replace('/\D+/', '', (string) $v);
+    if (strlen($d) === 12 && strpos($d, '91') === 0) { $d = substr($d, 2); }
+    if (strlen($d) === 11 && $d[0] === '0')          { $d = substr($d, 1); }
+    return strlen($d) === 10 ? $d : trim((string) $v);
+}
+
 /** All settings of this tenant: one query, cached for the request. */
 function st_flat(PDO $pdo): array
 {
@@ -215,6 +253,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         Json::error($label . ' is set by your MedFra administrator and cannot be changed from Settings. '
             . ($stored === '' ? 'It has not been set for this store yet — ask them to set it.'
                               : 'Current value: ' . $cur[$key] . '.'), 422);
+    }
+
+    /* ---- 1b. mirrors: the identity lives once, in the store keys ---- */
+    foreach (ST_MIRROR_KEYS as $dk => $src) {
+        $incoming = trim((string) (isset($input[$dk]) ? $input[$dk] : (isset($cur[$src]) ? $cur[$src] : '')));
+        $canon    = trim(isset($cur[$src]) ? $cur[$src] : '');
+        unset($input[$dk]);
+        if ($incoming !== '' && $canon !== '' && strcasecmp($incoming, $canon) !== 0) {
+            Audit::log('SETTINGS_REFUSED', "$dk write refused: it mirrors $src ('" . $canon . "'), posted '" . $incoming . "'");
+            Json::error(ucfirst(str_replace('_', ' ', $dk)) . ' always matches the Store Profile value (' . $canon
+                . '). Change it on the Store Settings tab — one store, one GSTIN.', 422);
+        }
+    }
+    $gstin = strtoupper(trim((string) (isset($input['store_gstin']) ? $input['store_gstin'] : (isset($cur['store_gstin']) ? $cur['store_gstin'] : ''))));
+    $st    = trim((string) (isset($input['store_state']) ? $input['store_state'] : (isset($cur['store_state']) ? $cur['store_state'] : '')));
+    $input['tax_gstin']      = $gstin;
+    $input['tax_pan']        = strtoupper(trim((string) (isset($input['store_pan']) ? $input['store_pan'] : (isset($cur['store_pan']) ? $cur['store_pan'] : ''))));
+    $input['tax_home_state'] = $st;
+    $input['tax_state_code'] = (preg_match('/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/', $gstin)
+        ? substr($gstin, 0, 2) : (isset($ST_STATE_CODES[$st]) ? $ST_STATE_CODES[$st] : ''));
+
+    /* ---- 1c. the new store fields, checked where they are read ---- */
+    /* The page upper-cases GSTIN and PAN before posting, but a POST is not a browser: an import, a
+       script or an older cached tab could store 'aaapb5050a'. A PAN printed in lower case on a GST
+       acknowledgement is a real problem, so it is normalised here too. Only characters that can
+       never belong are refused — a half-typed value must stay saveable. */
+    foreach (['store_gstin' => 'GSTIN', 'store_pan' => 'PAN'] as $nk => $nn) {
+        if (array_key_exists($nk, $input)) {
+            $nv = strtoupper(preg_replace('/\s+/', '', (string) $input[$nk]));
+            if ($nv !== '' && !preg_match('/^[A-Z0-9]+$/', $nv)) { Json::error($nn . ' uses letters and digits only — no spaces or punctuation.', 422); }
+            $input[$nk] = $nv;
+        }
+    }
+    if (array_key_exists('store_pincode', $input)) {
+        $pin = preg_replace('/\s+/', '', (string) $input['store_pincode']);
+        if ($pin !== '' && !preg_match('/^[1-9][0-9]{5}$/', $pin)) { Json::error('PIN code is 6 digits and cannot start with 0.', 422); }
+        $input['store_pincode'] = $pin;
+    }
+    if (array_key_exists('store_upi', $input)) {
+        $upi = strtolower(preg_replace('/\s+/', '', (string) $input['store_upi']));
+        if ($upi !== '' && !preg_match('/^[\w.\-]{2,}@[a-z0-9]{2,64}$/', $upi)) {
+            Json::error('That UPI ID is not a valid VPA — it should look like shopname@bank.', 422);
+        }
+        $input['store_upi'] = $upi;
+    }
+    if (array_key_exists('store_upi_phone', $input)) { $input['store_upi_phone'] = st_norm_phone($input['store_upi_phone']); }
+    if (array_key_exists('whatsapp', $input))       { $input['whatsapp'] = st_norm_phone($input['whatsapp']); }
+    if (array_key_exists('store_whatsapp', $input)) { $input['store_whatsapp'] = st_norm_phone($input['store_whatsapp']); }
+    /* 'whatsapp' (POS tab) and 'store_whatsapp' (Store tab) are the same fact; last write wins. */
+    if (array_key_exists('store_whatsapp', $input) && !array_key_exists('whatsapp', $input)) {
+        $input['whatsapp'] = $input['store_whatsapp'];
+    } elseif (array_key_exists('whatsapp', $input) && !array_key_exists('store_whatsapp', $input)) {
+        $input['store_whatsapp'] = $input['whatsapp'];
     }
 
     /* ---- 2. the financial year is a pair: start chosen here, end derived here ---- */
