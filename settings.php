@@ -78,14 +78,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                   <div class="col-md-8"><label class="form-label">Store Name</label><input class="form-control" id="setStoreName"></div>
                   <div class="col-md-4"><label class="form-label">Store Code</label><input class="form-control" id="setStoreCode" readonly></div>
                   <div class="col-md-8"><label class="form-label">Address</label><input class="form-control" id="setStoreAddress"></div>
-                  <div class="col-md-4"><label class="form-label"><i class="bi bi-tag me-1 text-success"></i>Store Type</label>
-                    <select class="form-select" id="setStoreType">
-                      <option value="retail">Retail pharmacy (counter)</option>
-                      <option value="wholesale">Wholesale / distributor</option>
-                      <option value="hybrid">Retail + wholesale (hybrid)</option>
-                      <option value="hospital">Hospital / institutional</option>
-                      <option value="echain">E-pharmacy / chain outlet</option>
-                    </select></div>
+                  <div class="col-md-4"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>Store Type</label>
+                    <input class="form-control bg-light text-secondary" id="setStoreType" readonly tabindex="-1" aria-readonly="true">
+                    <div class="form-text"><i class="bi bi-shield-check me-1"></i>Chosen by your MedFra administrator: it decides GST treatment and which billing screens this store gets, so it is not editable here.</div></div>
                 </div>
                 <div class="set-sec"><i class="bi bi-person-lines-fill me-1"></i>Contact</div>
                 <div class="row g-3">
@@ -100,8 +95,30 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                   <div class="col-md-6"><label class="form-label">PAN</label><input class="form-control mf-upper" id="setStorePan" maxlength="10" pattern="[A-Z]{5}[0-9]{4}[A-Z]" placeholder="AAAAA0000A" autocomplete="off"></div>
                   <div class="col-md-6"><label class="form-label">Drug License (20B)</label><input class="form-control" id="setStoreDl20b"></div>
                   <div class="col-md-6"><label class="form-label">Drug License (21B)</label><input class="form-control" id="setStoreDl21b"></div>
-                  <div class="col-md-6"><label class="form-label">Financial Year Start</label>
-                    <select class="form-select" id="setFyStart"><option value="April">April</option><option value="January">January</option></select></div>
+                  <div class="col-md-4"><label class="form-label">Financial Year Starts</label>
+                    <select class="form-select" id="setFyStart"></select>
+                    <div class="form-text">Most Indian pharmacies: April.</div></div>
+                  <div class="col-md-4"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>Financial Year Ends</label>
+                    <input class="form-control bg-light text-secondary" id="setFyEnd" readonly tabindex="-1" aria-readonly="true">
+                    <div class="form-text">Derived — the month before the start.</div></div>
+                  <div class="col-md-12"><label class="form-label">Current Financial Year</label>
+                    <input class="form-control bg-light text-secondary" id="setFyRange" readonly tabindex="-1" aria-readonly="true">
+                    <div class="form-text"><i class="bi bi-info-circle me-1"></i>Invoice numbers follow this span, so changing it starts a new numbering year — do it between bills, not mid-day.</div></div>
+                </div>
+                <div class="set-sec"><i class="bi bi-image me-1"></i>Logo</div>
+                <div class="row g-3 align-items-center">
+                  <div class="col-md-2">
+                    <div id="setLogoBox" class="border rounded bg-white d-flex align-items-center justify-content-center" style="height:76px;padding:6px">
+                      <img id="setLogoImg" alt="Store logo" style="max-width:100%;max-height:100%;object-fit:contain">
+                    </div>
+                    <div id="setLogoEmpty" class="small text-secondary mt-1" style="display:none">No logo yet.</div>
+                  </div>
+                  <div class="col-md-10">
+                    <input type="file" class="form-control" id="setLogoFile" accept="image/png,image/jpeg,image/webp">
+                    <div class="form-text">PNG, JPG or WebP, 400 KB or smaller. It prints in the header of wholesale invoices beside the store name. Saving one here replaces any logo your MedFra administrator uploaded for you.</div>
+                    <div id="setLogoMsg" class="small mt-1" style="display:none"></div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary mt-1" id="setLogoRemove"><i class="bi bi-trash me-1"></i>Remove logo</button>
+                  </div>
                 </div>
                 <div class="set-sec"><i class="bi bi-bank me-1"></i>Bank A/C — for invoices</div>
                 <div class="alert alert-light border small mb-2"><i class="bi bi-info-circle me-1"></i>Fill <b>Bank Name</b> + <b>A/C No.</b> and wholesale invoices print a <b>Payment — Bank A/C</b> block automatically (email also joins the Help line). Leave blank and invoices stay exactly as they are.</div>
@@ -314,7 +331,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           <div class="row g-2 mb-2">
             <div class="col-7"><label class="form-label"><i class="bi bi-phone me-1 text-success"></i>Mobile</label><input class="form-control" id="stEditMobile"></div>
             <div class="col-5"><label class="form-label"><i class="bi bi-person-badge me-1 text-success"></i>Role</label>
-              <select class="form-select" id="stEditRole"><option>Staff</option><option>Owner / Admin</option><option>Pharmacist</option><option>Billing Clerk</option><option>Purchase Manager</option></select></div>
+              <select class="form-select" id="stEditRole"><option>Staff</option><option>Owner / Admin</option><option>Pharmacist</option><option>Billing Clerk</option><option>Purchase Manager</option></select>
+              <div class="form-text"><i class="bi bi-shield-exclamation me-1"></i>A store always keeps one <b>Owner / Admin</b> — it is the only role that can always open Settings, so the server refuses to demote or disable the last one.</div></div>
           </div>
           <div><label class="form-label"><i class="bi bi-envelope me-1 text-success"></i>Email <span class="req">*</span></label><input type="email" class="form-control" id="stEditEmail"></div>
           <div class="alert alert-light border small mt-3 mb-0 d-flex align-items-center justify-content-between gap-2 flex-wrap">
@@ -406,6 +424,49 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       const MF = window.MF, D = window.MF_DATA;
       const $ = (s) => document.querySelector(s);
       let settings = {}, users = [], rolePerms = [];
+
+      /* ---- WHAT THIS PAGE MAY DECIDE ABOUT ITSELF (R106) ----
+         Store Type is no longer editable here. The super-admin chooses it at provisioning
+         because it drives GST treatment and which billing screens exist; a select here meant
+         a Billing Clerk holding the Store Settings label could relabel a retail pharmacy as
+         a distributor. api/v1/settings.php refuses the key outright — that is the
+         enforcement; this map only renders the stored value in words instead of a slug. */
+      const STORE_TYPES = {
+        retail: 'Retail pharmacy (counter)', wholesale: 'Wholesale / distributor',
+        hybrid: 'Retail + wholesale (hybrid)', hospital: 'Hospital / institutional',
+        echain: 'E-pharmacy / chain outlet',
+      };
+      const FY_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
+                         'July', 'August', 'September', 'October', 'November', 'December'];
+
+      /* A financial year is a pair. Only its start was ever offered, so the end existed
+         nowhere — and the setting was read by nothing. api/v1/settings.php derives fy_end
+         from fy_start, api/v1/wholesale.php now uses it for invoice numbers, and this page
+         shows the whole span so the choice can be checked before it is saved. */
+      function fyEndOf(startName) {
+        const i = FY_MONTHS.indexOf(startName);
+        return i < 0 ? 'March' : FY_MONTHS[(i + 11) % 12];      // the month before the start
+      }
+      function fySpan(startName) {
+        let s = FY_MONTHS.indexOf(startName); if (s < 0) { s = 3; }
+        const now = new Date(), y = now.getFullYear();
+        const sy = (now.getMonth() + 1) >= (s + 1) ? y : y - 1;
+        const end = new Date(sy + 1, s, 0);                      // last day before the next start
+        const p2 = (n) => String(n).padStart(2, '0');
+        return { tag: String(sy).slice(-2) + '-' + String(end.getFullYear()).slice(-2),
+                 from: '1 ' + FY_MONTHS[s].slice(0, 3) + ' ' + sy,
+                 to: p2(end.getDate()) + ' ' + FY_MONTHS[end.getMonth()].slice(0, 3) + ' ' + end.getFullYear() };
+      }
+      function renderFy() {
+        const el = $('#setFyStart');
+        if (!el.options.length) {
+          el.innerHTML = FY_MONTHS.map((m) => '<option>' + m + '</option>').join('');
+          el.value = settings.fy_start && FY_MONTHS.includes(settings.fy_start) ? settings.fy_start : 'April';
+        }
+        const sp = fySpan(el.value || 'April');
+        $('#setFyEnd').value = fyEndOf(el.value || 'April');
+        $('#setFyRange').value = sp.from + '  to  ' + sp.to + '    (FY ' + sp.tag + ')';
+      }
       const IN_STATES = ['Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chhattisgarh','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu and Kashmir','Jharkhand','Karnataka','Kerala','Ladakh','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Punjab','Puducherry','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal'];
       function fillStates(sel, val) {
         const el = $(sel); if (!el) return;
@@ -432,13 +493,21 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#setStoreDl20b').value = settings.store_dl20b || '';
         $('#setStoreDl21b').value = settings.store_dl21b || '';
         $('#setStoreEmail').value = settings.store_email || '';
-        $('#setStoreType').value = ['retail', 'wholesale', 'hybrid', 'hospital', 'echain'].includes(settings.store_type) ? settings.store_type : 'retail';
+        /* Read-only: show the words, never the slug, and never post it back. A tenant with no
+           store_type yet says so — blank used to render as 'retail', advertising a store type
+           the platform had never chosen. */
+        const stKey = String(settings.store_type || '');
+        $('#setStoreType').value = STORE_TYPES[stKey] || 'Not set — ask your MedFra administrator';
+        $('#setStoreType').title = STORE_TYPES[stKey] ? 'Platform key: ' + stKey : 'This store has no store_type saved yet.';
         $('#setBankName').value = settings.store_bank_name || '';
         $('#setBankAccount').value = settings.store_bank_account || '';
         $('#setBankAccountC').value = settings.store_bank_account || '';
         $('#setBankIfsc').value = (settings.store_bank_ifsc || '').toUpperCase();
         $('#setBankBranch').value = settings.store_bank_branch || '';
-        $('#setFyStart').value = settings.fy_start || 'April';
+        $('#setFyStart').value = FY_MONTHS.includes(settings.fy_start) ? settings.fy_start : 'April';
+        renderFy();
+        $('#setFyStart').onchange = renderFy;
+        renderLogo(settings.store_logo || '');
 
         $('#setDefaultPayment').value = settings.inv_default_payment || 'Cash';
         $('#setRounding').value = settings.inv_rounding || 'Nearest Rupee';
@@ -457,6 +526,64 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#setMrpInclusive').checked = settings.tax_mrp_inclusive !== '0';
       }
 
+      /* ---- logo upload: base64 through the same JSON API the avatar already uses ---- */
+      function logoMsg(text, kind) {
+        const el = $('#setLogoMsg');
+        if (!text) { el.style.display = 'none'; el.textContent = ''; return; }
+        el.style.display = '';
+        el.className = 'small mt-1 text-' + (kind === 'err' ? 'danger' : 'success');
+        el.textContent = text;
+      }
+      function renderLogo(rel) {
+        const box = $('#setLogoBox'), img = $('#setLogoImg'), empty = $('#setLogoEmpty');
+        if (!rel) {
+          img.removeAttribute('src'); box.style.display = 'none'; empty.style.display = '';
+          $('#setLogoRemove').disabled = true; return;
+        }
+        img.src = '/' + String(rel).replace(/^\/+/, '');
+        img.onerror = () => {
+          box.style.display = 'none'; empty.style.display = '';
+          logoMsg(rel + ' is listed in settings but the file is not on the server. Upload the logo again.', 'err');
+        };
+        empty.style.display = 'none'; box.style.display = ''; $('#setLogoRemove').disabled = false;
+      }
+      $('#setLogoFile').addEventListener('change', () => {
+        const f = $('#setLogoFile').files && $('#setLogoFile').files[0];
+        if (!f) { return; }
+        /* These two checks mirror the server's, and the server still runs its own: a client
+           limit is courtesy, not protection. */
+        if (!/^image\/(png|jpeg|webp)$/.test(f.type)) {
+          logoMsg('Choose a PNG, JPG or WebP image.', 'err'); $('#setLogoFile').value = ''; return;
+        }
+        if (f.size > 400 * 1024) {
+          logoMsg('That image is ' + Math.round(f.size / 1024) + ' KB. 400 KB maximum, so invoices stay light.', 'err');
+          $('#setLogoFile').value = ''; return;
+        }
+        const rd = new FileReader();
+        rd.onerror = () => logoMsg('The browser could not read that file.', 'err');
+        rd.onload = async () => {
+          logoMsg('Uploading...', 'ok');
+          try {
+            const r = await MF.Api.post('settings.php', { group: 'store', action: 'logo', logo: String(rd.result) });
+            const rel = (r && (r.store_logo || (r.data && r.data.store_logo))) || '';
+            settings.store_logo = rel; renderLogo(rel);
+            await MF.rehydrate();   // D.store.logo is what the invoice header reads
+            logoMsg('Logo saved — it prints on wholesale invoices now.', 'ok');
+            $('#setLogoFile').value = '';
+          } catch (err) { logoMsg((err && err.message) || 'Upload failed — nothing was changed.', 'err'); }
+        };
+        rd.readAsDataURL(f);
+      });
+      $('#setLogoRemove').addEventListener('click', async () => {
+        if (!confirm('Remove the store logo? Invoices print the store name alone until you add one back.')) { return; }
+        try {
+          await MF.Api.post('settings.php', { group: 'store', action: 'logo-remove' });
+          settings.store_logo = ''; renderLogo('');
+          await MF.rehydrate();
+          logoMsg('Logo removed.', 'ok');
+        } catch (err) { logoMsg((err && err.message) || 'Could not remove the logo.', 'err'); }
+      });
+
       document.querySelectorAll('[data-save-group]').forEach((b) => b.addEventListener('click', async () => {
         const group = b.dataset.saveGroup;
         let payload = { group };
@@ -474,7 +601,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             store_state: $('#setStoreState').value, store_gstin: $('#setStoreGstin').value.trim().toUpperCase(),
             store_pan: $('#setStorePan').value.trim().toUpperCase(), store_dl20b: $('#setStoreDl20b').value,
             store_dl21b: $('#setStoreDl21b').value, store_email: mailV,
-            store_type: $('#setStoreType').value,
+            /* store_type is deliberately NOT sent any more: the platform owns it, and
+               api/v1/settings.php refuses it now that the field is locked (ST_LOCKED_KEYS). */
             store_bank_name: $('#setBankName').value.trim(), store_bank_account: acct,
             store_bank_ifsc: ifscV, store_bank_branch: $('#setBankBranch').value.trim(),
             fy_start: $('#setFyStart').value,
@@ -636,12 +764,13 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (!name || !email) { MF.toast('Name and email are required.', 'err', 'Validation'); return; }
         const payload = { id: editingId, name, email, mobile: $('#stEditMobile').value.trim(), role: $('#stEditRole').value };
         try {
-          await MF.Api.put('users.php', payload);
+          const r = await MF.Api.put('users.php', payload);
+          const note = r && (r.notice || (r.data && r.data.notice));   // R106: when the new role applies
           await loadUsers();
           const after = userById(editingId);
           const took = after && after.name === name && after.email === email;
           bootstrap.Modal.getInstance($('#stUserEditModal')).hide();
-          if (took) { MF.toast('Profile updated.', 'success', 'User'); }
+          if (took) { MF.toast('Profile updated.' + (note ? ' ' + note : ''), 'success', 'User'); }
           else { MF.toast('Server acknowledged but kept old values — the users API needs its update handler extended for profile fields.', 'warn', 'Verify'); }
         } catch (err) { MF.toast(err.message || 'Could not update user.', 'danger'); }
       });

@@ -69,8 +69,25 @@ try {
 
 function fyLabel(): string
 {
-    // Indian FY, April → March (e.g. 2026-27).
-    $start = (int) date('n') >= 4 ? (int) date('Y') : (int) date('Y') - 1;
+    /* R106 — fy_start USED TO BE DECORATIVE. Settings stored it and nothing read it: invoice
+       numbers were hard-locked to April here, so the field in Store Settings was a control
+       wired to nothing. Now the store's own choice drives the number, with April as the
+       default, which means a tenant that never touched the setting — every tenant today —
+       gets byte-identical invoice numbers to yesterday. tools/sttest asserts that equality.
+       Memoised: one query per request, and this runs on the invoice insert path. */
+    static $m = null;
+    if ($m === null) {
+        $m = 4;
+        try {
+            $v = strtolower(trim((string) Tenant::db()
+                ->query("SELECT setting_value FROM settings WHERE setting_key = 'fy_start'")->fetchColumn()));
+            $months = ['january' => 1, 'february' => 2, 'march' => 3, 'april' => 4, 'may' => 5, 'june' => 6,
+                       'july' => 7, 'august' => 8, 'september' => 9, 'october' => 10, 'november' => 11,
+                       'december' => 12];
+            if (isset($months[$v])) { $m = $months[$v]; }
+        } catch (Throwable $e) { /* tenant without a settings table: April, exactly as before */ }
+    }
+    $start = (int) date('n') >= $m ? (int) date('Y') : (int) date('Y') - 1;
     return $start . '-' . substr((string) ($start + 1), -2);
 }
 

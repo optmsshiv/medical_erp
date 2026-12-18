@@ -23,6 +23,38 @@ const EDITABLE_PROFILE_FIELDS = ['name', 'email', 'mobile', 'role'];
    array_values(MenuGate::ROLE_LABELS) so the two cannot drift apart unnoticed. */
 const USER_ROLES = ['Owner / Admin', 'Pharmacist', 'Billing Clerk', 'Purchase Manager', 'Staff'];
 
+/* ---------------------------------------------------------------------------
+   R106 — MAY THE OWNER ROLE BE CHANGED? Yes, but never out of the store.
+   'Owner / Admin' is the only role that bypasses the permission matrix
+   (core/MenuGate.php:305 — strpos 'owner' / 'admin'), so it is the only way back
+   into Settings once someone unticks 'Roles & Permissions' for every other role.
+   Until now the Users tab could edit it freely, which left two lockouts one click
+   away: (a) change the only Owner's role to Pharmacist; (b) disable the only Owner.
+   MenuGate::ownerExists() keeps a BLANK role privileged when no owner row remains,
+   but that rescues a legacy row, not a demoted one: the demoted user holds a real
+   role, so nothing gets them back in except a database edit. The invariant is:
+   a live store keeps at least one active Owner. "Owner-shaped" uses the same
+   substring test the rest of the app uses, so both spellings ever stored
+   ('Owner / Admin' and 'owner_admin') are covered.
+   The query failing OPEN (return -1, never 0) is deliberate: a broken read must not
+   be the thing that blocks a legitimate save — same judgement MenuGate applies to
+   its own ownerExists() at core/MenuGate.php:317-335.
+   ------------------------------------------------------------------------- */
+function usersOwnerCountExcept(int $excludeId): int
+{
+    try {
+        $st = Tenant::db()->prepare("SELECT COUNT(*) FROM users
+              WHERE status <> 'disabled'
+                AND (LOWER(role) LIKE '%owner%' OR LOWER(role) LIKE '%admin%')
+                AND id <> :id");
+        $st->execute(['id' => $excludeId]);
+        return (int) $st->fetchColumn();
+    } catch (Throwable $e) {
+        error_log('[users] last-owner check failed, allowing the save: ' . $e->getMessage());
+        return -1;
+    }
+}
+
 switch ($method) {
     case 'GET':
         /* The whole staff roster (names, emails, roles) was readable by any signed-in user,
@@ -245,11 +277,18 @@ switch ($method) {
             if ((int) $user['id'] === (int) (Auth::user()['id'] ?? 0) && $newStatus === 'disabled') {
                 Json::error('You cannot disable your own account while logged in.', 422);
             }
+            /* R106 (b): disabling the last Owner locks the store exactly like demoting it. */
+            if ($newStatus === 'disabled' && preg_match('/owner|admin/i', (string) ($user['role'] ?? ''))
+                && usersOwnerCountExcept($id) === 0) {
+                Audit::log('USER_LOCKOUT_BLOCKED', "{$user['name']} — disable refused: the store's only Owner");
+                Json::error("This is the store's only Owner account. Disabling it would leave nobody who can open Settings. Promote another user to Owner / Admin first.", 422);
+            }
             User::update($id, ['status' => $newStatus]);
             Audit::log('USER_STATUS', "{$user['name']} set to {$newStatus}");
         }
 
         /* (b) profile fields — name / email / mobile / role */
+        $notice = null;          // R106: when the new role takes effect, told to the admin who set it
         $patch = [];
         foreach (EDITABLE_PROFILE_FIELDS as $f) {
             if (array_key_exists($f, $input)) { $patch[$f] = trim((string) $input[$f]); }
@@ -273,6 +312,14 @@ switch ($method) {
                    api/v1/whoami.php:54 (strpos 'owner'/'admin'), api/v1/offline.php:38
                    (preg '/owner|admin/') -- and no code anywhere compares it to 'staff' exactly. */
                 $patch['role'] = $canonical;
+                /* R106 (a): the last Owner may still change its name, email, mobile and photo —
+                   it may not stop being the Owner while it is the only one. */
+                $wasOwner   = (bool) preg_match('/owner|admin/i', (string) ($user['role'] ?? ''));
+                $staysOwner = (bool) preg_match('/owner|admin/i', (string) $canonical);
+                if ($wasOwner && !$staysOwner && usersOwnerCountExcept($id) === 0) {
+                    Audit::log('USER_LOCKOUT_BLOCKED', "{$user['name']} — role change refused: the store's only Owner");
+                    Json::error("This account is the store's only Owner, and Owner is the only role that can always reach Settings. Promote another user to Owner / Admin first — then you can change this one.", 422);
+                }
             }
             if (isset($patch['mobile']) && mb_strlen($patch['mobile']) > 20) {
                 Json::error('Mobile number is too long.', 422);
@@ -286,6 +333,41 @@ switch ($method) {
             if ($changed) {
                 User::update($id, $changed);
                 Audit::log('USER_UPDATE', $user['name'] . ' — changed: ' . implode(', ', array_keys($changed)));
+                /* R106 — WHEN DOES A ROLE CHANGE TAKE EFFECT?
+                   MenuGate::signedIn() (core/MenuGate.php:274-281) asks Auth::user() FIRST and
+                   only then $_SESSION['role'] / ['user_role'], and its `static $cached` lives for
+                   a single request — so MenuGate itself keeps nothing stale between requests.
+                   The whole question therefore moves to core/Auth.php, which is NOT in this
+                   workspace: if Auth::user() re-reads the users table, a change lands on the
+                   target's very next request; if it hands back the row captured at login, it
+                   lands at their next login. Section 7 of optms-selfcheck.php now reads THEIR
+                   core/Auth.php and prints which one it is, so that answer comes from the server
+                   instead of from me guessing. What is unambiguous is the self-service case, so
+                   that one is fixed in code: refresh the session copy of the role of whoever
+                   just changed their own. */
+                if (isset($changed['role'])) {
+                    $meId = 0;
+                    try { $meId = (int) (Auth::user()['id'] ?? ($_SESSION['user_id'] ?? 0)); } catch (Throwable $e) { }
+                    if ($meId === (int) $id) {
+                        foreach (['role', 'user_role'] as $sk) {
+                            if (array_key_exists($sk, $_SESSION)) { $_SESSION[$sk] = $patch['role']; }
+                        }
+                        if (isset($_SESSION['user']) && is_array($_SESSION['user'])) {
+                            $_SESSION['user']['role'] = $patch['role'];
+                        }
+                        $notice = 'Your own role changed: your menus follow on the next page load.';
+                    } else {
+                        /* Wording settled by measurement, not by politeness. Section 7b of
+                           optms-selfcheck.php read their core/Auth.php (1,869 B, md5
+                           5018d220aa0a3d38abdc7b5b19a3fe83) on the live server and found a
+                           SESSION COPY: user() returns the row captured at login, with no
+                           SELECT. So for anyone but yourself the new role cannot appear until
+                           that user signs in again — an earlier draft of this notice promised
+                           "next page load", which is exactly the false hope that produces the
+                           support message "permissions did not change". */
+                        $notice = 'Role changed. ' . $user['name'] . ' keeps their current menus until they sign out and back in — this app reads the role from the login session, so a new role only applies at their next sign-in. Ask them to re-login.';
+                    }
+                }
             }
         }
 
@@ -318,7 +400,7 @@ switch ($method) {
             Json::ok(['avatar' => $rel]);
         }
 
-        Json::ok();
+        Json::ok($notice === null ? [] : ['notice' => $notice]);
         break;
 
     default:
