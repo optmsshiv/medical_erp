@@ -254,6 +254,9 @@ $nav = 'clients';
                 <div class="cred-row"><span class="cred-label">Login URL</span><span class="cred-value"><?= htmlspecialchars($flashSuccess['login_url']) ?></span><button type="button" class="copy" data-copy>Copy</button></div>
                 <div class="cred-row"><span class="cred-label">Admin email</span><span class="cred-value"><?= htmlspecialchars($flashSuccess['admin_email']) ?></span><button type="button" class="copy" data-copy>Copy</button></div>
                 <div class="cred-row"><span class="cred-label">Password</span><span class="cred-value"><?= htmlspecialchars($flashSuccess['admin_password']) ?></span><button type="button" class="copy" data-copy>Copy</button></div>
+                <?php if (!empty($flashSuccess['store_summary'])): ?>
+                <div class="cred-row"><span class="cred-label">Store</span><span class="cred-value"><?= htmlspecialchars($flashSuccess['store_summary']) ?></span></div>
+                <?php endif; ?>
                 <?php if (!empty($flashSuccess['db_name'])): ?>
                 <div class="cred-warn">Database <code><?= htmlspecialchars($flashSuccess['db_name']) ?></code> · portal <?= htmlspecialchars($flashSuccess['subdomain']) ?>.<?= htmlspecialchars($flashSuccess['domain']) ?> — point the subdomain at this app before sharing the login URL.</div>
                 <?php endif; ?>
@@ -297,6 +300,171 @@ $nav = 'clients';
                         <input type="email" id="admin_email" name="admin_email" placeholder="ramesh@greenpharma.example" required>
                     </div>
                 </div>
+                <!-- ===== OPTMS store profile — paste-in block (starts) ===== -->
+                <div class="sp-grid" data-sproot>
+                    <div class="sp-head">Store profile<span>saved straight into this client&rsquo;s Store Settings, so Store Settings and the first invoice are filled in. Every box is optional — a wrong one is refused before anything is created.</span></div>
+
+                    <div class="field full">
+                        <label for="sp_address">Address</label>
+                        <input type="text" id="sp_address" name="address" maxlength="250" placeholder="Main Road, near the bus stand" autocomplete="off">
+                    </div>
+
+                    <div class="field">
+                        <label for="sp_city">City</label>
+                        <input type="text" id="sp_city" name="city" maxlength="60" placeholder="Madhepura" autocomplete="off">
+                    </div>
+                    <div class="field">
+                        <label for="sp_state">State</label>
+                        <select id="sp_state" name="state" data-sp="state">
+                            <option value="">— not set —</option>
+                            <?php require_once __DIR__ . '/actions/_profile.php'; foreach (sp_state_names() as $sp_n): ?>
+                            <option value="<?= htmlspecialchars($sp_n) ?>"><?= htmlspecialchars($sp_n) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div class="sp-note" data-idle="Fills itself from a valid GSTIN.">Same list the client&rsquo;s own Store Settings uses.</div>
+                    </div>
+                    <div class="field">
+                        <label for="sp_store_type">Store type</label>
+                        <select id="sp_store_type" name="store_type">
+                            <option value="">— not set —</option>
+                            <option value="retail">Retail pharmacy (counter)</option>
+                            <option value="wholesale">Wholesale / distributor</option>
+                            <option value="hybrid">Retail + wholesale (hybrid)</option>
+                            <option value="hospital">Hospital / institutional</option>
+                            <option value="echain">E-pharmacy / chain outlet</option>
+                        </select>
+                    </div>
+
+                    <div class="field w2">
+                        <label for="sp_gstin">GSTIN</label>
+                        <input type="text" id="sp_gstin" class="mon" name="gstin" maxlength="15" data-sp="gstin" placeholder="10ABCDE1234F1Z5" autocapitalize="characters" autocomplete="off">
+                    </div>
+                    <div class="field">
+                        <label>GST state code</label>
+                        <div class="sp-code">GST state code appears here</div>
+                        <div class="hint">the first two digits of the GSTIN</div>
+                    </div>
+
+                    <div class="field">
+                        <label for="sp_pan">PAN</label>
+                        <input type="text" id="sp_pan" class="mon" name="pan" maxlength="10" data-sp="pan" placeholder="ABCDE1234F" autocapitalize="characters" autocomplete="off">
+                    </div>
+                    <div class="field">
+                        <label for="sp_dl20b">Drug licence 20B</label>
+                        <input type="text" id="sp_dl20b" class="mon" name="dl20b" maxlength="20" data-sp="dl20b" placeholder="BR/20B/2024/1122" autocapitalize="characters" autocomplete="off">
+                    </div>
+                    <div class="field">
+                        <label for="sp_dl21b">Drug licence 21B</label>
+                        <input type="text" id="sp_dl21b" class="mon" name="dl21b" maxlength="20" data-sp="dl21b" placeholder="wholesale licence, if any" autocapitalize="characters" autocomplete="off">
+                    </div>
+
+                    <div class="field">
+                        <label for="sp_phone">Contact number</label>
+                        <input type="text" id="sp_phone" name="contact_phone" maxlength="20" data-sp="phone" inputmode="tel" placeholder="0624-223XXXX or 98XXXXXXXX" autocomplete="off">
+                    </div>
+                    <div class="field w2">
+                        <label>&nbsp;</label>
+                        <label class="sp-tick"><input type="checkbox" id="sp_same" name="wa_same" value="1"> Same number for WhatsApp</label>
+                        <div class="sp-note" id="sp_same_hint">Keeps one number in both places; untick to give a separate counter line.</div>
+                    </div>
+
+                    <div class="field full">
+                        <label for="sp_logo">Store logo <span class="sp-opt">PNG, JPG or WebP · up to 400 KB</span></label>
+                        <div class="sp-logo">
+                            <img id="sp_logo_img" alt="" style="display:none">
+                            <div class="sp-logo-drop">
+                                <input type="file" id="sp_logo" accept="image/png,image/jpeg,image/webp">
+                                <div class="hint" id="sp_logo_hint">Shown in place of the Optms Rx mark in that client&rsquo;s sidebar.</div>
+                            </div>
+                        </div>
+                        <input type="hidden" name="logo_data" id="sp_logo_data" value="">
+                    </div>
+
+                    <div class="sp-stop" id="sp-stop" hidden></div>
+                </div>
+                <style>
+                    .sp-grid { grid-column:1 / -1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px 18px;
+                        margin:6px 0 0; padding-top:16px; border-top:1px solid var(--line); }
+                    .sp-grid .field { display:flex; flex-direction:column; min-width:0; }
+                    .sp-grid .field.w2 { grid-column:span 2; }
+                    .sp-grid .field.full { grid-column:1 / -1; }
+                    .sp-head { grid-column:1 / -1; display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;
+                        margin:0 0 2px; font-size:11px; font-weight:800; letter-spacing:.09em; text-transform:uppercase; color:var(--brand-strong); }
+                    .sp-head span { font-weight:600; letter-spacing:0; text-transform:none; font-size:11.5px; color:var(--ink-3); }
+                    .sp-opt { font-weight:600; letter-spacing:0; text-transform:none; color:var(--ink-3); }
+                    .sp-tick { display:flex; align-items:center; gap:8px; text-transform:none; letter-spacing:0; font-size:12.5px; color:var(--ink); cursor:pointer; }
+                    .sp-tick input { width:auto; margin:0; }
+                    .sp-logo { display:flex; align-items:center; gap:14px; }
+                    .sp-logo img { width:54px; height:54px; object-fit:contain; border:1px solid var(--line); border-radius:10px; background:#fff; padding:4px; }
+                    .sp-logo-drop { flex:1; min-width:0; }
+                    .sp-err { color:var(--bad); }
+                    .mon { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; letter-spacing:.05em; }
+                    .sp-live { font-size:11.5px; margin-top:5px; font-weight:600; }
+                    .sp-live.bad { color:var(--bad); }
+                    .sp-live.warn { color:var(--warn); }
+                    .sp-grid .field.sp-bad input, .sp-grid .field.sp-bad select { border-color:var(--bad); background:#FFFCFC; }
+                    .sp-grid .field.sp-bad input:focus, .sp-grid .field.sp-bad select:focus { box-shadow:0 0 0 4px rgba(154,46,36,.13); }
+                    .sp-grid .field.sp-warn input { border-color:#E3C88A; }
+                    .sp-note { font-size:11.5px; margin-top:5px; color:var(--ink-3); }
+                    .sp-note.ok { color:var(--ok); }
+                    .sp-note.warn { color:var(--warn); font-weight:600; }
+                    .sp-code { font-size:12px; margin-top:7px; color:var(--ink-3);
+                        font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+                    .sp-code.hit { color:var(--brand-strong); font-weight:700; }
+                    .sp-code.miss { color:var(--warn); font-weight:700; }
+                    .sp-stop { grid-column:1 / -1; border-radius:12px; padding:12px 14px; font-size:13px;
+                        background:var(--bad-soft); color:var(--bad); border:1px solid #F2CFCF; font-weight:600; }
+                    .sp-stop[hidden] { display:none; }
+                    @media (max-width:1020px) { .sp-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+                    @media (max-width:660px)  { .sp-grid { grid-template-columns:1fr; } .sp-grid .field.w2 { grid-column:span 1; } }
+                </style>
+                <?= function_exists('sp_form_js') ? sp_form_js() : '' ?>
+                <script>
+                (function () {
+                    var wa = document.getElementById('whatsapp'), ph = document.getElementById('sp_phone'),
+                        same = document.getElementById('sp_same'), tip = document.getElementById('sp_same_hint'),
+                        f = document.getElementById('sp_logo'), data = document.getElementById('sp_logo_data'),
+                        img = document.getElementById('sp_logo_img'), hint = document.getElementById('sp_logo_hint'),
+                        form = f ? f.closest('form') : null;
+                    function syncSame() {
+                        if (!same || !ph) { return; }
+                        if (same.checked) { ph.value = (wa && wa.value.trim()) || ph.value; ph.readOnly = true; ph.style.opacity = .6; }
+                        else { ph.readOnly = false; ph.style.opacity = ''; }
+                        if (tip) { tip.textContent = same.checked
+                            ? 'Both will be ' + ((ph.value || 'the WhatsApp number')) : 'Keeps one number in both places; untick to give a separate counter line.'; }
+                    }
+                    if (same) { same.addEventListener('change', syncSame); }
+                    if (wa)   { wa.addEventListener('input', syncSame); }
+                    if (ph)   { ph.addEventListener('input', function () { if (same && same.checked && ph.value === '') { same.checked = false; syncSame(); } }); }
+                    if (f) {
+                        f.addEventListener('change', function () {
+                            var file = f.files && f.files[0];
+                            data.value = ''; img.style.display = 'none'; hint.classList.remove('sp-err');
+                            if (!file) { hint.textContent = 'Shown in place of the Optms Rx mark in that client\u2019s sidebar.'; return; }
+                            if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { hint.textContent = 'Not a PNG, JPG or WebP file.'; hint.classList.add('sp-err'); f.value = ''; return; }
+                            if (file.size > 400000) { hint.textContent = (file.size / 1024).toFixed(0) + ' KB — the limit is 400 KB. Resize it or use a smaller file.'; hint.classList.add('sp-err'); f.value = ''; return; }
+                            var rd = new FileReader();
+                            rd.onload = function () {
+                                data.value = String(rd.result || '');
+                                img.src = data.value; img.style.display = '';
+                                hint.textContent = file.name + ' · ' + (file.size / 1024).toFixed(0) + ' KB';
+                                hint.classList.remove('sp-err');
+                            };
+                            rd.onerror = function () { hint.textContent = 'That file could not be read.'; hint.classList.add('sp-err'); };
+                            rd.readAsDataURL(file);
+                        });
+                        if (form) {
+                            form.addEventListener('submit', function () {
+                                if (f.files && f.files[0] && !data.value) {
+                                    hint.textContent = 'The logo is still being read — send it again in a moment.';
+                                    hint.classList.add('sp-err');
+                                }
+                            });
+                        }
+                    }
+                })();
+                </script>
+                <!-- ===== OPTMS store profile — paste-in block (ends) ===== -->
                 <div class="field full">
                     <label for="whatsapp">WhatsApp number <span style="font-weight:500;color:var(--ink-3)">(optional — onboarding &amp; payment alerts)</span></label>
                     <div class="control">
@@ -376,6 +544,9 @@ $nav = 'clients';
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>
                                 <button type="button" class="act" title="Feature control" data-feat data-id="<?= (int) $c['id'] ?>" data-name="<?= htmlspecialchars($c['name']) ?>">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2.5"/><circle cx="7" cy="16" r="2.5"/></svg></button>
+                                <a class="act w30" href="/super-admin/client-store.php?client_id=<?= (int) $c['id'] ?>" title="Store profile — address, licences, logo">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/></svg>
+                                </a>
                                 <a class="act w30" href="/super-admin/actions/client-backup.php?client_id=<?= (int) $c['id'] ?>" title="Download database backup">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M6 11l6 6 6-6M4 21h16"/></svg></a>
                             </div>

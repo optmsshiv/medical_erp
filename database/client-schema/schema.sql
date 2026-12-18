@@ -728,14 +728,28 @@ CREATE TABLE IF NOT EXISTS `invoice_series` (
     `last_no` int(10) UNSIGNED NOT NULL DEFAULT '0'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS `locations` (
-    `id` int(10) UNSIGNED NOT NULL,
-    `name` varchar(150) NOT NULL,
-    `address` varchar(255) DEFAULT NULL,
-    `phone` varchar(30) DEFAULT NULL,
-    `is_active` tinyint(1) NOT NULL DEFAULT '1',
-    `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS locations (
+        id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        code VARCHAR(16) NOT NULL,
+        name VARCHAR(120) NOT NULL,
+        address VARCHAR(255) DEFAULT NULL,
+        city VARCHAR(80) DEFAULT NULL,
+        state VARCHAR(80) DEFAULT NULL,
+        pincode VARCHAR(10) DEFAULT NULL,
+        phone VARCHAR(20) DEFAULT NULL,
+        gstin VARCHAR(15) DEFAULT NULL,
+        manager_name VARCHAR(120) DEFAULT NULL,
+        manager_phone VARCHAR(20) DEFAULT NULL,
+        is_main TINYINT(1) NOT NULL DEFAULT 0,
+        is_active TINYINT(1) NOT NULL DEFAULT 1,
+        notes VARCHAR(255) DEFAULT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_locations_code (code),
+        KEY idx_locations_active (is_active, is_main)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- (replaced the keyless 6-column definition, round 115)
 
 CREATE TABLE IF NOT EXISTS `offline_devices` (
     `device_id` varchar(32) NOT NULL,

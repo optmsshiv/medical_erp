@@ -34,7 +34,7 @@ window.MF = window.MF || {};
   /* Set when the SERVER answered with an error. A 500 is not an offline condition, and saying so
      in one place only is what let a broken bootstrap.php masquerade as "sign in with internet". */
   MF.serverError = 0; MF.failedEndpoint = '';
-  MF.build = 'app-v11.pilot19';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot20';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -2018,14 +2018,31 @@ window.MF = window.MF || {};
             <i class="bi bi-question-circle"></i>
           </a>
           <div class="mf-vr d-none d-sm-block"></div>
-          <button class="btn mf-user-btn" id="mfProfileBtn" type="button" aria-label="My profile">
-            <span class="mf-avatar" id="mfUserIni">··</span>
-            <span class="d-none d-md-block text-start" style="line-height:1.15">
-              <span class="d-block fw-semibold" style="font-size:.78rem" id="mfUserName"></span>
-              <span class="d-block text-2 small-xs" id="mfUserRole"></span>
-            </span>
-            <i class="bi bi-chevron-down text-2 small d-none d-md-block"></i>
-          </button>
+          <!-- Segmented control: the identity half opens the profile MODAL, the caret half opens the
+               menu. Both were asked for, and a single button cannot do two different things without
+               the user having to remember which half does what. -->
+          <div class="dropdown mf-user-group">
+            <button class="btn mf-user-btn" id="mfProfileBtn" type="button" aria-label="My profile" title="My profile">
+              <span class="mf-avatar" id="mfUserIni">··</span>
+              <span class="mf-user-name d-none d-md-block text-start">
+                <span class="d-block fw-semibold" id="mfUserName"></span>
+                <span class="d-block text-2 small-xs" id="mfUserRole"></span>
+              </span>
+            </button><button class="btn mf-user-btn mf-user-caret" id="mfUserMenuBtn" type="button"
+              data-bs-toggle="dropdown" data-bs-auto-close="true" aria-label="Account menu" title="Account menu">
+              <i class="bi bi-chevron-down"></i>
+            </button>
+            <div class="dropdown-menu dropdown-menu-end shadow mf-drop" style="min-width:222px">
+              <div class="mf-menu-head d-md-none"><b id="mfUserNameSm"></b></div>
+              <a class="dropdown-item mf-qa" href="#" id="mfProfileFromMenu"><span class="mf-qa-ico" style="--c:#176B5B;--b:#E6F1EE"><i class="bi bi-person-badge"></i></span>My profile card</a>
+              <a class="dropdown-item mf-qa" href="settings.php?tab=users"><span class="mf-qa-ico" style="--c:#0E7490;--b:#E0F2FE"><i class="bi bi-people"></i></span>Users &amp; roles</a>
+              <a class="dropdown-item mf-qa" href="settings.php?tab=store"><span class="mf-qa-ico" style="--c:#5B21B6;--b:#F1EDFD"><i class="bi bi-shop"></i></span>Store settings</a>
+              <a class="dropdown-item mf-qa" href="notifications.php"><span class="mf-qa-ico" style="--c:#B45309;--b:#FEF3E2"><i class="bi bi-bell"></i></span>Activity centre</a>
+              <a class="dropdown-item mf-qa" href="help-support.php"><span class="mf-qa-ico" style="--c:#1D4ED8;--b:#E8EEFD"><i class="bi bi-life-preserver"></i></span>Help &amp; support</a>
+              <div class="dropdown-divider"></div>
+              <a class="dropdown-item mf-qa" href="#" id="mfLogoutMenu"><span class="mf-qa-ico" style="--c:#DC3545;--b:#FDEBEC"><i class="bi bi-box-arrow-right"></i></span>Sign out</a>
+            </div>
+          </div>
         </div>
       </div>`;
 
@@ -2248,20 +2265,11 @@ window.MF = window.MF || {};
             </div>
           </div>`;
         host.querySelector('#mfPmHelp').addEventListener('click', () => { location.href = 'help-support.php'; });
-        host.querySelector('#mfLogout').addEventListener('click', async (e) => {
+        host.querySelector('#mfLogout').addEventListener('click', (e) => {
           e.preventDefault();
           const bs = bootstrap.Modal.getInstance(host.querySelector('#mfProfileModal'));
           if (bs) { bs.hide(); }
-          const ok = await MF.confirm({ title: 'Sign out of Optms Rx?', message: 'Any unsaved bills will be lost.', confirmText: 'Sign out', tone: 'danger' });
-          if (!ok) return;
-          if (MF.Api.live) {
-            try { await MF.Api.post('auth/logout.php'); } catch (_) { /* session already gone */ }
-            MF.snapClear();
-            navCacheClear();
-            location.replace('login.php');
-          } else {
-            MF.toast('Signed out (demo). Session management ships with the PHP backend.', 'info', 'Demo mode');
-          }
+          doSignOut();
         });
       }
       const nm = String(me.name || document.getElementById('mfUserName')?.textContent || '').trim();
@@ -2332,7 +2340,30 @@ window.MF = window.MF || {};
     }
     MF.refreshChrome = loadChrome;
 
+    /* One sign-out path, two doors: the modal footer and the account menu. */
+    async function doSignOut() {
+      const ok = await MF.confirm({ title: 'Sign out of Optms Rx?', message: 'Any unsaved bills will be lost.', confirmText: 'Sign out', tone: 'danger' });
+      if (!ok) return;
+      if (MF.Api.live) {
+        try { await MF.Api.post('auth/logout.php'); } catch (_) { /* session already gone */ }
+        MF.snapClear();
+        navCacheClear();
+        location.replace('login.php');
+      } else {
+        MF.toast('Signed out (demo). Session management ships with the PHP backend.', 'info', 'Demo mode');
+      }
+    }
+    MF.signOut = doSignOut;
+
     el.querySelector('#mfProfileBtn').addEventListener('click', openProfileModal);
+    el.querySelector('#mfProfileFromMenu').addEventListener('click', (e) => {
+      e.preventDefault();
+      const dd = el.querySelector('#mfUserMenuBtn');
+      const inst = dd && window.bootstrap && bootstrap.Dropdown.getInstance(dd);
+      if (inst) { inst.hide(); }
+      openProfileModal();
+    });
+    el.querySelector('#mfLogoutMenu').addEventListener('click', (e) => { e.preventDefault(); doSignOut(); });
     el.querySelectorAll('#mfNotifRefresh').forEach((b) => b.addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation(); loadChrome();
     }));
@@ -2375,9 +2406,15 @@ window.MF = window.MF || {};
         line-height:17px; text-align:center; border:2px solid #fff; box-shadow:0 1px 3px rgba(220,53,69,.4); }
       .mf-icon-btn.has-unread i { color:var(--mf-primary); }
       .mf-qa-btn i { color:#B45309; }
-      .mf-user-btn { border:1px solid var(--mf-border); background:#fff; border-radius:11px; padding:.22rem .5rem .22rem .22rem;
-        transition:background .15s,border-color .15s; }
+      .mf-user-group { display:inline-flex; align-items:stretch; flex:0 0 auto; }
+      .mf-user-btn { display:inline-flex; align-items:center; gap:.45rem; white-space:nowrap; flex:0 0 auto;
+        border:1px solid var(--mf-border); background:#fff; border-radius:11px 0 0 11px;
+        padding:.22rem .5rem .22rem .22rem; transition:background .15s,border-color .15s; }
       .mf-user-btn:hover { background:#F4F8F7; border-color:#BFD8D1; }
+      .mf-user-caret { border-radius:0 11px 11px 0; border-left:0; padding:.22rem .48rem; color:var(--mf-text-2); }
+      .mf-user-name { line-height:1.15; max-width:132px; overflow:hidden; }
+      .mf-user-name > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.78rem; }
+      .mf-menu-head { padding:.45rem .6rem .2rem; font-size:.8rem; color:var(--mf-text); }
       .mf-drop { border:1px solid var(--mf-border); border-radius:14px; padding:.35rem; }
       .mf-drop .dropdown-item { border-radius:9px; padding:.45rem .55rem; font-size:.82rem; font-weight:600;
         transition:background .14s; }
@@ -2461,6 +2498,7 @@ window.MF = window.MF || {};
         const i = document.getElementById('mfUserIni'); if (i) i.textContent = ini;
         const n = document.getElementById('mfUserName'); if (n) n.textContent = nm;
         const rl = document.getElementById('mfUserRole'); if (rl && role) rl.textContent = role.charAt(0).toUpperCase() + role.slice(1);
+        const ns = document.getElementById('mfUserNameSm'); if (ns) ns.textContent = nm;
       };
       /* boot() already asked whoami, and the nav cache usually carries the answer
          from the previous page — so in the normal case this costs nothing. */

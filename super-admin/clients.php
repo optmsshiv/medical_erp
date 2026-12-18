@@ -465,6 +465,192 @@ $nav = 'clients';
                 })();
                 </script>
                 <!-- ===== OPTMS store profile — paste-in block (ends) ===== -->
+                <!-- ===== OPTMS multi-branch — round 115 (begins) ===== -->
+                <div class="field full" id="spBranchMode">
+                    <label>Branches
+                        <span style="font-weight:500;color:var(--ink-3)">(a new tenant always gets one main branch; more can be added from Store Settings later)</span>
+                    </label>
+                    <div class="control" style="display:flex;gap:16px;flex-wrap:wrap;padding-top:2px">
+                        <label style="display:flex;align-items:center;gap:6px;font-weight:500">
+                            <input type="radio" name="branch_mode" value="single" checked> Single store</label>
+                        <label style="display:flex;align-items:center;gap:6px;font-weight:500">
+                            <input type="radio" name="branch_mode" value="multi"> Multiple branches</label>
+                        <label style="display:flex;align-items:center;gap:6px;font-weight:500">
+                            <input type="radio" name="branch_mode" value="later"> Single now, branches later</label>
+                    </div>
+                    <div class="hint">“Multiple branches” creates the branch records at provisioning, so the
+                        client’s first invoice is already attributable. It does <b>not</b> split stock, purchases or
+                        GST filings per branch — that is a later round, and nothing here changes how today’s billing works.</div>
+                </div>
+                <div class="field full" id="spBranches" hidden>
+                    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px">
+                        <label for="sbRow0Name" style="margin:0">Branch details
+                            <span style="font-weight:500;color:var(--ink-3)">(name required, everything else optional)</span></label>
+                        <span style="font-size:.75rem;color:var(--ink-3)"><b id="sbCount">1</b> of <?= defined('SP_MAX_BRANCHES') ? SP_MAX_BRANCHES : 25 ?></span>
+                    </div>
+                    <div id="sbRows"></div>
+                    <div style="display:flex;gap:10px;align-items:center;margin-top:8px">
+                        <button type="button" class="btn" id="sbAdd" style="padding:5px 12px;font-size:.82rem">+ Add branch</button>
+                        <span id="sbMsg" style="font-size:.75rem;color:#B02A37"></span>
+                    </div>
+                    <div class="hint">The <b>main</b> branch is the original shop: it inherits the store profile above
+                        (name, GSTIN, address) and is what consolidated reports fall back to. Exactly one branch is main.</div>
+                </div>
+                <script>
+                (function () {
+                    /* Self-contained: no framework, no external file, and it never assumes the profile
+                       script above ran — sp_state_names() is only used to prefill a datalist. */
+                    var MAX = <?= defined('SP_MAX_BRANCHES') ? SP_MAX_BRANCHES : 25 ?>;
+                    var STATES = <?= function_exists('sp_state_names') ? json_encode(array_values(sp_state_names())) : '[]' ?>;
+                    var box = document.getElementById('spBranches');
+                    var rows = document.getElementById('sbRows');
+                    var add = document.getElementById('sbAdd');
+                    var msg = document.getElementById('sbMsg');
+                    var cnt = document.getElementById('sbCount');
+                    if (!box || !rows) { return; }
+                    var form = box.closest('form');
+                    var f = function (name, i, ph, ty, val) {
+                        return '<input class="sb-i" type="' + (ty || 'text') + '" name="' + name + '[' + i + ']" '
+                            + 'placeholder="' + ph + '"' + (val ? ' value="' + val + '"' : '') + ' autocomplete="off">';
+                    };
+                    function reindex() {
+                        /* the server reports “Branch 3: …” by array index, so the visible order has to be
+                           the index — otherwise a removed row makes the error message point at the wrong card */
+                        var kids = rows.querySelectorAll('.sb-row');
+                        for (var k = 0; k < kids.length; k++) {
+                            var inputs = kids[k].querySelectorAll('[name]');
+                            for (var j = 0; j < inputs.length; j++) {
+                                inputs[j].name = inputs[j].name.replace(/\[\d+\]$/, '[' + k + ']');
+                            }
+                            kids[k].classList.toggle('sb-main', kids[k].querySelector('.sb-is-main').checked);
+                        }
+                        cnt.textContent = String(kids.length);
+                        add.disabled = kids.length >= MAX;
+                        add.textContent = kids.length >= MAX ? 'Limit reached (' + MAX + ')' : '+ Add branch';
+                    }
+                    function mkRow(v) {
+                        v = v || {};
+                        var d = document.createElement('div');
+                        d.className = 'sb-row';
+                        d.style.cssText = 'border:1px solid var(--line,#E5E7F0);border-radius:10px;padding:10px;margin-bottom:8px;background:#fff';
+                        d.innerHTML =
+                            '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'
+                            + '<label style="font-size:.72rem;color:var(--ink-3);min-width:38px">Name *</label>'
+                            + '<span style="flex:1;min-width:180px">' + f('br_name', 0, 'Andheri West', 'text', v.name) + '</span>'
+                            + '<label style="font-size:.72rem;color:var(--ink-3)">Code</label>'
+                            + '<span style="width:96px">' + f('br_code', 0, 'BR-0002') + '</span>'
+                            + '<label style="display:flex;align-items:center;gap:5px;font-size:.75rem;font-weight:500">'
+                            + '<input type="radio" class="sb-is-main" name="br_is_main" value="1"' + (v.main ? ' checked' : '') + '> main</label>'
+                            + '<button type="button" class="sb-del btn" style="padding:2px 9px;font-size:.78rem" title="Remove this branch">×</button>'
+                            + '</div>'
+                            + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px">'
+                            + '<span>' + f('br_address', 0, 'Address', 'text', v.address) + '</span>'
+                            + '<span>' + f('br_city', 0, 'City', 'text', v.city) + '</span>'
+                            + '<span>' + f('br_state', 0, 'State', 'text', v.state) + '</span>'
+                            + '<span>' + f('br_pincode', 0, 'PIN code', 'text', v.pincode) + '</span>'
+                            + '<span>' + f('br_phone', 0, 'Branch phone', 'text', v.phone) + '</span>'
+                            + '<span>' + f('br_gstin', 0, 'Branch GSTIN (optional)', 'text', v.gstin) + '</span>'
+                            + '<span>' + f('br_manager', 0, 'Manager name') + '</span>'
+                            + '<span>' + f('br_manager_phone', 0, 'Manager phone') + '</span>'
+                            + '</div>';
+                        if (STATES.length) {
+                            var st = d.querySelector('[name^="br_state"]');
+                            st.setAttribute('list', 'spStateList');
+                        }
+                        /* Radios are only mutually exclusive inside one NAME group, and the server needs
+                           br_is_main[0], br_is_main[1] … as separate keys — one key per row, present means
+                           "this row is main". Distinct names therefore buy no exclusivity in the browser:
+                           without this handler an admin can leave three rows all ticked as main and the
+                           database would then hold three main branches. Enforced here, and re-checked by
+                           sp_seed_branches() server-side (first tick wins), so a JS failure cannot corrupt. */
+                        var mr = d.querySelector('.sb-is-main');
+                        mr.addEventListener('change', function () {
+                            if (!mr.checked) { mr.checked = true; return; }   /* main is never unticked, only moved */
+                            var all = rows.querySelectorAll('.sb-is-main');
+                            for (var k = 0; k < all.length; k++) { if (all[k] !== mr) { all[k].checked = false; } }
+                            reindex();
+                        });
+                        mr.addEventListener('click', function (e) { if (mr.checked) { e.preventDefault(); } });
+                        d.querySelector('.sb-del').addEventListener('click', function () {
+                            if (rows.querySelectorAll('.sb-row').length <= 1) { msg.textContent = 'Multi-branch needs at least one branch.'; return; }
+                            var wasMain = d.querySelector('.sb-is-main').checked;
+                            d.parentNode.removeChild(d);
+                            if (wasMain) { rows.querySelector('.sb-is-main').checked = true; }
+                            msg.textContent = '';
+                            reindex();
+                        });
+                        return d;
+                    }
+                    /* radios must be one group per row, not one group for the whole form: the server
+                       reads br_is_main[i] as "row i is main", so the name is rewritten after render */
+                    function fixMainNames() {
+                        var kids = rows.querySelectorAll('.sb-is-main');
+                        for (var k = 0; k < kids.length; k++) { kids[k].name = 'br_is_main[' + k + ']'; }
+                    }
+                    function addRow(v) {
+                        if (rows.querySelectorAll('.sb-row').length >= MAX) { msg.textContent = 'Maximum ' + MAX + ' branches at provisioning.'; return; }
+                        rows.appendChild(mkRow(v));
+                        fixMainNames();
+                        reindex();
+                    }
+                    add.addEventListener('click', function () { addRow({}); });
+                    var mode = form ? form.querySelectorAll('[name="branch_mode"]') : [];
+                    for (var m = 0; m < mode.length; m++) {
+                        mode[m].addEventListener('change', function () {
+                            var multi = this.value === 'multi';
+                            box.hidden = !multi;
+                            if (multi && !rows.querySelectorAll('.sb-row').length) {
+                                addRow({ main: true });
+                            }
+                            msg.textContent = '';
+                        });
+                    }
+                    if (STATES.length) {
+                        var dl = document.createElement('datalist');
+                        dl.id = 'spStateList';
+                        for (var q = 0; q < STATES.length; q++) {
+                            var o = document.createElement('option'); o.value = STATES[q]; dl.appendChild(o);
+                        }
+                        document.body.appendChild(dl);
+                    }
+                    /* the first row pre-fills from the store profile above: the main branch IS the shop
+                       that was already being described, and asking for its address twice is how typos happen */
+                    function grab(id) { var e = document.getElementById(id); return e && e.value ? e.value.trim() : ''; }
+                    if (form) {
+                        form.addEventListener('submit', function (ev) {
+                            var chosen = form.querySelector('[name="branch_mode"]:checked');
+                            if (!chosen || chosen.value !== 'multi') { return; }
+                            var kids = rows.querySelectorAll('.sb-row');
+                            var named = 0;
+                            for (var k = 0; k < kids.length; k++) {
+                                if (kids[k].querySelector('[name^="br_name"]').value.trim()) { named++; }
+                            }
+                            if (!named) {
+                                ev.preventDefault();
+                                msg.textContent = 'Type at least one branch name, or choose “Single store”.';
+                            }
+                        });
+                    }
+                    /* The main branch starts life as the store described above, so the admin types the
+                       address once. Field ids verified against this form: name, sp_address, sp_city,
+                       sp_state, sp_phone, sp_gstin. There is no PIN input on the create-client form, so
+                       that one is left empty rather than guessed at. */
+                    addRow({ main: true, name: grab('name'), city: grab('sp_city'), state: grab('sp_state'),
+                             address: grab('sp_address'), phone: grab('sp_phone'), gstin: grab('sp_gstin') });
+                })();
+                </script>
+                <style>
+                /* the branch rows reuse the form's own input look; anything else reads as a
+                   different product bolted on. Scoped to .sb-row so nothing else moves. */
+                #spBranches .sb-i { width: 100%; box-sizing: border-box; padding: 7px 10px;
+                    border: 1px solid var(--line, #E5E7F0); border-radius: 8px; font: inherit;
+                    font-size: .86rem; background: #fff; color: inherit; }
+                #spBranches .sb-i:focus { outline: none; border-color: var(--brand, #4A5BF7);
+                    box-shadow: 0 0 0 3px rgba(74, 91, 247, .12); }
+                #spBranches .sb-row.sb-main { border-color: #176B5B !important;
+                    background: #F5FAF8; }
+                </style>
+                <!-- ===== OPTMS multi-branch — round 115 (ends) ===== -->
                 <div class="field full">
                     <label for="whatsapp">WhatsApp number <span style="font-weight:500;color:var(--ink-3)">(optional — onboarding &amp; payment alerts)</span></label>
                     <div class="control">
