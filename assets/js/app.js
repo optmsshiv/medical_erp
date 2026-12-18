@@ -34,7 +34,7 @@ window.MF = window.MF || {};
   /* Set when the SERVER answered with an error. A 500 is not an offline condition, and saying so
      in one place only is what let a broken bootstrap.php masquerade as "sign in with internet". */
   MF.serverError = 0; MF.failedEndpoint = '';
-  MF.build = 'app-v11.pilot20';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot21';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1968,7 +1968,7 @@ window.MF = window.MF || {};
             <button class="mf-chip" id="mfBranchBtn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="true"
               aria-label="Branches">
               <i class="bi bi-diagram-3 mf-chip-ico" style="--c:#0E7490;--b:#E0F2FE"></i>
-              <span class="mf-chip-txt"><b id="mfBranchLabel">Store</b></span>
+              <span class="mf-chip-txt mf-chip-col"><b id="mfBranchLabel">Store</b><span class="mf-chip-sub" id="mfBranchSub"></span></span>
             </button>
             <div class="dropdown-menu dropdown-menu-end shadow mf-drop" id="mfBranchMenu" style="min-width:290px"></div>
           </div>
@@ -2103,6 +2103,17 @@ window.MF = window.MF || {};
     ];
     const groupMeta = (id) => GROUPS.find((g) => g.id === id) || { label: id, icon: 'bell', c: '#6B7280', b: '#F1F3F5' };
 
+    /* clip(n): the first n characters, then a real ellipsis (U+2026), with trailing punctuation dropped so
+       "Green Pharmacy," does not become "Green Pharmar…". Array.from rather than .slice so an emoji or a
+       combined character in a shop name is never cut in half. The full value always goes in the title
+       attribute, so a clipped name is still readable in one hover. */
+    function clipTxt(v, n) {
+        const g = Array.from(String(v == null ? '' : v).trim());
+        if (g.length <= n) { return g.join(''); }
+        return g.slice(0, n).join('').replace(/[\s.,;:\-]+$/, '') + '\u2026';
+    }
+    MF.clip = clipTxt;
+
     function paintBell() {
       const items = feedItems();
       const unread = items.filter((i) => i.unread).length;
@@ -2196,17 +2207,45 @@ window.MF = window.MF || {};
 
       const br = c.branch || {};
       const bl = document.getElementById('mfBranchLabel');
+      const bs = document.getElementById('mfBranchSub');
       const list = Array.isArray(br.list) ? br.list : [];
+      /* The STORE name goes on top, not the first branch: a shop owner reads this as "which shop am I in",
+         and picking list[0] made the chip show whichever branch happened to sort first. api/v1/topbar.php
+         now also says which row is main, so the caption under the name can be a fact rather than a guess:
+         "Main branch" for a single-shop client, a count for a multi-shop one, and plain "Single location" /
+         "No branch yet" when the table is missing or empty — never "Main branch" for a row the database
+         does not actually mark as main. */
+      const storeNm = String((c.store && c.store.name) || 'Store');
       if (bl) {
-        bl.textContent = list.length ? (list[0].name || 'Branch') : ((c.store && c.store.name) || 'Store');
+        bl.textContent = clipTxt(storeNm, 11);
+        bl.title = storeNm;
+      }
+      if (bs) {
+        const kind = br.kind || (list.length ? (list.length > 1 ? 'multi' : 'unnamed') : 'none');
+        const txt = {
+          'single': 'Main branch',
+          'multi-main': list.length + ' branches',
+          'multi': list.length + ' branches',
+          'unnamed': list.length + (list.length > 1 ? ' locations' : ' location'),
+          'absent': 'Single location',
+          'none': 'No branch yet'
+        }[kind] || (list.length + ' branches');
+        bs.textContent = txt;
+        bs.title = br.main
+          ? 'Main branch: ' + br.main + (br.mainCode ? ' (' + br.mainCode + ')' : '')
+          : txt + ' — this store has one location';
+        bs.classList.toggle('is-multi', !!br.multi);
       }
       const bm = document.getElementById('mfBranchMenu');
       if (bm) {
         bm.innerHTML = `<h6 class="dropdown-header small-xs text-uppercase">Locations</h6>` +
           (list.length ? list.map((b2) => `<div class="mf-branch">
-                <div class="mf-branch-ico"><i class="bi bi-geo-alt-fill"></i></div>
-                <div class="flex-grow-1">
-                  <div class="fw-semibold" style="font-size:.8rem">${MF.esc(b2.name)}</div>
+                <div class="mf-branch-ico"><i class="bi bi-${b2.isMain ? 'house-door-fill' : 'geo-alt-fill'}"></i></div>
+                <div class="flex-grow-1 min-w-0">
+                  <div class="fw-semibold mf-branch-nm" style="font-size:.8rem" title="${MF.esc(b2.name)}">${MF.esc(clipTxt(b2.name, 24))}`
+                    + (b2.isMain ? `<span class="mf-main-tag">Main</span>` : '')
+                    + (b2.code ? `<span class="mf-code-tag">${MF.esc(b2.code)}</span>` : '')
+                    + `</div>
                   <div class="small-xs text-2">${MF.num(b2.sent || 0)} out · ${MF.num(b2.received || 0)} in${b2.lastMove ? ' · last ' + MF.esc(String(b2.lastMove).slice(0, 10)) : ''}</div>
                 </div>
               </div>`).join('')
@@ -2284,16 +2323,18 @@ window.MF = window.MF || {};
       const br = c.branch || {};
       const fy = c.fy || {};
       const tiles = [
-        st.name ? { k: 'Store', v: st.name, i: 'shop', c: '#176B5B', b: '#E6F1EE' } : null,
+        /* the store name gets the whole row: in a two-column grid a long name wrapped to two lines and
+           this card grew taller than the ones beside it */
+        st.name ? { k: 'Store', v: st.name, i: 'shop', c: '#176B5B', b: '#E6F1EE', wide: true } : null,
         st.code ? { k: 'Store code', v: st.code, i: 'hash', c: '#0E7490', b: '#E0F2FE' } : null,
         st.state ? { k: 'State', v: st.state, i: 'map', c: '#5B21B6', b: '#F1EDFD' } : null,
         st.type ? { k: 'Billing mode', v: st.type, i: 'toggle-on', c: '#B45309', b: '#FEF3E2' } : null,
         fy.label ? { k: 'Financial year', v: 'FY ' + fy.label, i: 'calendar3', c: '#C2417A', b: '#FDEDF4' } : null,
         (br.count ? { k: 'Locations', v: br.count + (br.count > 1 ? ' branches' : ' branch'), i: 'diagram-3', c: '#1D4ED8', b: '#E8EEFD' } : null),
       ].filter(Boolean);
-      host.querySelector('#mfPmMeta').innerHTML = tiles.map((t) => `<div class="mf-pmeta">
+      host.querySelector('#mfPmMeta').innerHTML = tiles.map((t) => `<div class="mf-pmeta${t.wide ? ' mf-pmeta-wide' : ''}">
             <i class="bi bi-${t.i}" style="color:${t.c};background:${t.b}"></i>
-            <div class="min-w-0"><div class="small-xs text-2 text-truncate">${MF.esc(t.k)}</div><div class="mf-pmeta-v text-truncate">${MF.esc(String(t.v))}</div></div>
+            <div class="min-w-0" style="flex:1 1 auto;overflow:hidden"><div class="small-xs text-2 text-truncate">${MF.esc(t.k)}</div><div class="mf-pmeta-v text-truncate" title="${MF.esc(String(t.v))}">${MF.esc(String(t.v))}</div></div>
           </div>`).join('') || '';
       const links = [
         { l: 'My profile & users', h: 'settings.php?tab=users', i: 'person-badge', g: 'Users' },
@@ -2398,6 +2439,21 @@ window.MF = window.MF || {};
       .mf-chip-ico { font-size:.95rem; color:var(--c,#6B7280); background:var(--b,#F1F3F5);
         width:22px; height:22px; border-radius:7px; display:inline-flex; align-items:center; justify-content:center; }
       .mf-chip-txt { display:flex; align-items:baseline; gap:.28rem; white-space:nowrap; }
+      /* two-line identity: the name carries the weight, the branch caption sits under it in small caps.
+         Both lines are capped so a long shop name clips instead of widening the chip and pushing the
+         bell / profile group off a 1366px screen — which is what the earlier single-line version did. */
+      .mf-chip-col { display:flex; flex-direction:column; align-items:flex-start; gap:0; min-width:0; }
+      .mf-chip-col b { max-width:126px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .mf-chip-sub { font-size:.6rem; font-weight:700; letter-spacing:.07em; text-transform:uppercase;
+        color:var(--mf-text-2); line-height:1.25; max-width:126px; overflow:hidden; text-overflow:ellipsis;
+        white-space:nowrap; }
+      .mf-chip-sub.is-multi { color:#0E7490; }
+      .mf-branch-nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .mf-main-tag { display:inline-block; margin-left:.35rem; font-size:.58rem; font-weight:800;
+        letter-spacing:.06em; text-transform:uppercase; color:#0F4C41; background:#E6F1EE;
+        border:1px solid #BFD8D1; border-radius:999px; padding:0 5px; vertical-align:1px; }
+      .mf-code-tag { display:inline-block; margin-left:.3rem; font-size:.6rem; font-weight:700;
+        color:var(--mf-text-2); background:#F1F3F5; border-radius:5px; padding:0 4px; vertical-align:1px; }
       .mf-chip-k { color:var(--mf-text-2); font-weight:600; font-size:.66rem; letter-spacing:.06em; text-transform:uppercase; }
       .mf-chip b { color:var(--mf-text); font-weight:750; }
       .mf-icon-btn { position:relative; }
@@ -2466,7 +2522,9 @@ window.MF = window.MF || {};
       .mf-rolechip.is-staff { background:#FEF3E2; color:#B45309; }
       .mf-pmodal-meta { display:grid; grid-template-columns:1fr 1fr; gap:.5rem .75rem; padding:.9rem 1.15rem;
         border-bottom:1px solid #F1F4F8; }
-      .mf-pmeta { display:flex; align-items:center; gap:.5rem; min-width:0; }
+      .mf-pmeta { display:flex; align-items:center; gap:.5rem; min-width:0; overflow:hidden; }
+      .mf-pmeta-wide { grid-column:1 / -1; }
+      .mf-pmeta-v { white-space:nowrap; }
       .mf-pmeta i { width:26px; height:26px; flex:0 0 26px; border-radius:8px; display:inline-flex;
         align-items:center; justify-content:center; font-size:.8rem; font-style:normal; }
       .mf-pmeta-v { font-size:.8rem; font-weight:700; color:var(--mf-text); }

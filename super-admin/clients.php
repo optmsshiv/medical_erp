@@ -468,34 +468,166 @@ $nav = 'clients';
                 <!-- ===== OPTMS multi-branch — round 115 (begins) ===== -->
                 <div class="field full" id="spBranchMode">
                     <label>Branches
-                        <span style="font-weight:500;color:var(--ink-3)">(a new tenant always gets one main branch; more can be added from Store Settings later)</span>
+                        <span class="sb-sub">a new tenant always gets one main branch; more can be added later</span>
                     </label>
-                    <div class="control" style="display:flex;gap:16px;flex-wrap:wrap;padding-top:2px">
-                        <label style="display:flex;align-items:center;gap:6px;font-weight:500">
-                            <input type="radio" name="branch_mode" value="single" checked> Single store</label>
-                        <label style="display:flex;align-items:center;gap:6px;font-weight:500">
-                            <input type="radio" name="branch_mode" value="multi"> Multiple branches</label>
-                        <label style="display:flex;align-items:center;gap:6px;font-weight:500">
-                            <input type="radio" name="branch_mode" value="later"> Single now, branches later</label>
+                    <div class="sb-modes" role="radiogroup" aria-label="How many branches should this client start with?">
+                        <label class="sb-mode">
+                            <input type="radio" name="branch_mode" value="single" checked>
+                            <span class="sb-card">
+                                <span class="sb-ico" style="--tint:#176B5B;--wash:#E6F1EE"><i class="bi bi-shop"></i></span>
+                                <span class="sb-card-txt"><b>Single store</b><em>One branch, created for you as the main one</em></span>
+                                <span class="sb-dot" aria-hidden="true"></span>
+                            </span>
+                        </label>
+                        <label class="sb-mode">
+                            <input type="radio" name="branch_mode" value="multi">
+                            <span class="sb-card">
+                                <span class="sb-ico" style="--tint:#4338CA;--wash:#EEF0FE"><i class="bi bi-diagram-3"></i></span>
+                                <span class="sb-card-txt"><b>Multiple branches</b><em>Record each shop now, from the first bill</em></span>
+                                <span class="sb-dot" aria-hidden="true"></span>
+                            </span>
+                        </label>
+                        <label class="sb-mode">
+                            <input type="radio" name="branch_mode" value="later">
+                            <span class="sb-card">
+                                <span class="sb-ico" style="--tint:#B45309;--wash:#FEF3E2"><i class="bi bi-clock-history"></i></span>
+                                <span class="sb-card-txt"><b>Single now, branches later</b><em>Opens the branch screen on this client later</em></span>
+                                <span class="sb-dot" aria-hidden="true"></span>
+                            </span>
+                        </label>
                     </div>
                     <div class="hint">“Multiple branches” creates the branch records at provisioning, so the
                         client’s first invoice is already attributable. It does <b>not</b> split stock, purchases or
                         GST filings per branch — that is a later round, and nothing here changes how today’s billing works.</div>
                 </div>
                 <div class="field full" id="spBranches" hidden>
-                    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px">
-                        <label for="sbRow0Name" style="margin:0">Branch details
-                            <span style="font-weight:500;color:var(--ink-3)">(name required, everything else optional)</span></label>
-                        <span style="font-size:.75rem;color:var(--ink-3)"><b id="sbCount">1</b> of <?= defined('SP_MAX_BRANCHES') ? SP_MAX_BRANCHES : 25 ?></span>
+                    <div class="sb-head">
+                        <label for="sbRow0Name">Branch details
+                            <span class="sb-sub">name required, everything else optional</span></label>
+                        <span class="sb-count"><b id="sbCount">1</b> of <?= defined('SP_MAX_BRANCHES') ? SP_MAX_BRANCHES : 25 ?></span>
                     </div>
                     <div id="sbRows"></div>
-                    <div style="display:flex;gap:10px;align-items:center;margin-top:8px">
-                        <button type="button" class="btn" id="sbAdd" style="padding:5px 12px;font-size:.82rem">+ Add branch</button>
-                        <span id="sbMsg" style="font-size:.75rem;color:#B02A37"></span>
+                    <div class="sb-foot">
+                        <button type="button" class="sb-add" id="sbAdd"><i class="bi bi-plus-lg"></i> Add branch</button>
+                        <span id="sbMsg" class="sb-msg" role="status"></span>
                     </div>
                     <div class="hint">The <b>main</b> branch is the original shop: it inherits the store profile above
                         (name, GSTIN, address) and is what consolidated reports fall back to. Exactly one branch is main.</div>
                 </div>
+                <style>
+                /* Round 115 · the branch section, styled as part of this form rather than bolted onto it.
+                   Every rule is scoped to #spBranchMode / #spBranches / .sb-*, so no other field on the
+                   create-client page moves by a pixel. Colours come from the page's own tokens
+                   (--brand, --line, --ink-3 …) with literal fallbacks, because the form's CSS variables are
+                   declared inside :root of a stylesheet this block cannot assume has loaded.
+
+                   The radios themselves stay in the DOM — hidden with opacity/position, never display:none —
+                   because the browser needs a real radio group for name="branch_mode" and for keyboard use.
+                   What was ugly was the DEFAULT paint (a thin circle that fills with the OS accent colour),
+                   so it is replaced by .sb-dot / .sb-pill, drawn here. */
+                #spBranchMode .sb-sub, #spBranches .sb-sub { font-weight: 500; color: var(--ink-3, #8A8F9A);
+                    font-size: .78rem; display: block; margin-top: 1px; }
+                #spBranchMode .sb-modes { display: grid; gap: 8px; margin-top: 8px;
+                    grid-template-columns: repeat(auto-fit, minmax(214px, 1fr)); }
+                #spBranchMode .sb-mode { position: relative; display: block; cursor: pointer; }
+                #spBranchMode .sb-mode input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; }
+                #spBranchMode .sb-card { display: flex; align-items: center; gap: 9px; height: 100%;
+                    padding: 10px 11px; border: 1px solid var(--line, #E5E7F0); border-radius: 12px;
+                    background: #fff; box-shadow: 0 1px 2px rgba(16, 32, 64, .04);
+                    transition: border-color .16s, background .16s, box-shadow .16s, transform .16s; }
+                #spBranchMode .sb-mode:hover .sb-card { border-color: #C9CFE8; transform: translateY(-1px);
+                    box-shadow: 0 4px 14px rgba(16, 32, 64, .07); }
+                #spBranchMode .sb-card b { display: block; font-size: .86rem; font-weight: 650; color: var(--ink, #1A1D27); }
+                #spBranchMode .sb-card-txt { flex: 1 1 auto; min-width: 0; }
+                #spBranchMode .sb-card em { display: block; font-style: normal; font-size: .74rem; line-height: 1.35;
+                    color: var(--ink-3, #8A8F9A); }
+                #spBranchMode .sb-ico { flex: 0 0 30px; width: 30px; height: 30px; border-radius: 9px;
+                    display: inline-flex; align-items: center; justify-content: center; font-size: .95rem;
+                    color: var(--tint, #4338CA); background: var(--wash, #EEF0FE); }
+                #spBranchMode .sb-dot { flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%;
+                    border: 1.5px solid #CBD2E1; background: #fff; position: relative;
+                    transition: border-color .16s, background .16s; }
+                #spBranchMode .sb-dot::after { content: ""; position: absolute; inset: 3px; border-radius: 50%;
+                    background: var(--brand, #4338CA); transform: scale(.2); opacity: 0;
+                    transition: transform .16s cubic-bezier(.34, 1.56, .64, 1), opacity .13s; }
+                #spBranchMode input:checked + .sb-card { border-color: var(--brand, #4338CA);
+                    background: linear-gradient(180deg, #fff 0%, var(--brand-soft, #EEF0FE) 100%);
+                    box-shadow: 0 0 0 1px var(--brand, #4338CA) inset, 0 4px 16px rgba(67, 56, 202, .10); }
+                #spBranchMode input:checked + .sb-card .sb-dot { border-color: var(--brand, #4338CA); background: #fff; }
+                #spBranchMode input:checked + .sb-card .sb-dot::after { transform: scale(1); opacity: 1; }
+                #spBranchMode input:checked + .sb-card .sb-card-txt b { color: var(--brand-strong, #3730A3); }
+                #spBranchMode input:focus-visible + .sb-card { outline: 2px solid var(--brand, #4338CA);
+                    outline-offset: 2px; }
+                #spBranchMode .sb-mode:first-child input:checked + .sb-card .sb-ico { background: #E6F1EE; color: #176B5B; }
+
+                #spBranches .sb-head { display: flex; align-items: flex-end; justify-content: space-between;
+                    gap: 10px; margin: 14px 0 8px; }
+                #spBranches .sb-head label { margin: 0; }
+                #spBranches .sb-count { font-size: .76rem; color: var(--ink-3, #8A8F9A); white-space: nowrap;
+                    background: var(--bg, #F4F5F9); border: 1px solid var(--line, #E5E7F0); border-radius: 999px;
+                    padding: 2px 9px; }
+                #spBranches .sb-count b { color: var(--ink, #1A1D27); }
+                #spBranches .sb-row { position: relative; border: 1px solid var(--line, #E5E7F0); border-radius: 14px;
+                    background: #fff; padding: 11px 12px 12px; margin-bottom: 9px; overflow: hidden;
+                    box-shadow: 0 1px 2px rgba(16, 32, 64, .04); transition: border-color .16s, box-shadow .16s; }
+                #spBranches .sb-row:hover { box-shadow: 0 5px 18px rgba(16, 32, 64, .07); }
+                #spBranches .sb-row::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+                    background: var(--line, #E5E7F0); transition: background .18s; }
+                #spBranches .sb-row.sb-main::before { background: linear-gradient(180deg, #176B5B, #0F4C41); }
+                #spBranches .sb-row.sb-main { border-color: #BFD8D1; background: #FBFDFC; }
+                #spBranches .sb-top { display: flex; gap: 9px; align-items: flex-end; flex-wrap: wrap; }
+                #spBranches .sb-idx { flex: 0 0 auto; align-self: center; font-size: .66rem; font-weight: 800;
+                    letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3, #8A8F9A);
+                    background: var(--bg, #F4F5F9); border: 1px solid var(--line, #E5E7F0); border-radius: 999px;
+                    padding: 3px 9px; min-width: 74px; text-align: center; }
+                #spBranches .sb-row.sb-main .sb-idx { color: #0F4C41; background: #E6F1EE; border-color: #BFD8D1; }
+                #spBranches .sb-f { display: block; min-width: 0; }
+                #spBranches .sb-f.grow { flex: 1 1 210px; }
+                #spBranches .sb-f.code { flex: 0 0 116px; }
+                #spBranches .sb-cap { display: block; font-size: .68rem; font-weight: 700; letter-spacing: .05em;
+                    text-transform: uppercase; color: var(--ink-3, #8A8F9A); margin: 0 0 3px 1px; }
+                #spBranches .sb-cap i { color: var(--bad, #9A2E24); font-style: normal; }
+                #spBranches .sb-i, #spBranches .sb-ta { width: 100%; box-sizing: border-box; padding: 7px 10px;
+                    border: 1px solid var(--line, #E5E7F0); border-radius: 9px; font: inherit; font-size: .86rem;
+                    background: #fff; color: inherit; transition: border-color .15s, box-shadow .15s, background .15s; }
+                #spBranches .sb-i::placeholder { color: #A9AFBB; }
+                #spBranches .sb-i:hover { border-color: #CBD2E1; }
+                #spBranches .sb-i:focus { outline: none; border-color: var(--brand, #4338CA);
+                    box-shadow: 0 0 0 3px var(--ring, rgba(67, 56, 202, .14)); background: #fff; }
+                #spBranches input:-webkit-autofill { -webkit-box-shadow: 0 0 0 40px #fff inset; }
+                #spBranches .sb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+                    gap: 9px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line, #E5E7F0); }
+                #spBranches .sb-pill { flex: 0 0 auto; align-self: center; cursor: pointer; position: relative; }
+                #spBranches .sb-pill input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; }
+                #spBranches .sb-pill span { display: inline-flex; align-items: center; gap: 5px; font-size: .76rem;
+                    font-weight: 650; color: var(--ink-2, #5B6270); border: 1px solid var(--line, #E5E7F0);
+                    border-radius: 999px; padding: 5px 11px; background: #fff;
+                    transition: color .16s, background .16s, border-color .16s, box-shadow .16s; }
+                #spBranches .sb-pill:hover span { border-color: #BFD8D1; color: #176B5B; }
+                #spBranches .sb-pill input:checked + span { color: #fff; border-color: #176B5B;
+                    background: linear-gradient(180deg, #1D7F6C, #176B5B); box-shadow: 0 2px 8px rgba(23, 107, 91, .28); }
+                #spBranches .sb-pill input:focus-visible + span { outline: 2px solid var(--brand, #4338CA);
+                    outline-offset: 2px; }
+                #spBranches .sb-del { flex: 0 0 auto; align-self: center; width: 28px; height: 28px; border-radius: 9px;
+                    border: 1px solid var(--line, #E5E7F0); background: #fff; color: var(--ink-3, #8A8F9A);
+                    font-size: 1rem; line-height: 1; cursor: pointer; transition: all .15s; }
+                #spBranches .sb-del:hover { border-color: #F0B7B2; background: var(--bad-soft, #FDECEC);
+                    color: var(--bad, #9A2E24); }
+                #spBranches .sb-foot { display: flex; gap: 10px; align-items: center; margin-top: 2px; }
+                #spBranches .sb-add { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px;
+                    font-size: .82rem; font-weight: 650; color: var(--brand, #4338CA); background: #fff;
+                    border: 1px dashed #B9C0E4; border-radius: 11px; cursor: pointer;
+                    transition: background .15s, border-color .15s, transform .12s; }
+                #spBranches .sb-add:hover:not(:disabled) { background: var(--brand-soft, #EEF0FE);
+                    border-color: var(--brand, #4338CA); transform: translateY(-1px); }
+                #spBranches .sb-add:disabled { opacity: .55; cursor: not-allowed; border-style: solid; }
+                #spBranches .sb-msg { font-size: .78rem; font-weight: 600; color: var(--bad, #9A2E24); }
+                #spBranches .sb-msg:empty { display: none; }
+                @media (max-width: 560px) {
+                    #spBranches .sb-top { align-items: stretch; }
+                    #spBranches .sb-f.code { flex: 1 1 100%; }
+                }
+                </style>
                 <script>
                 (function () {
                     /* Self-contained: no framework, no external file, and it never assumes the profile
@@ -513,6 +645,12 @@ $nav = 'clients';
                         return '<input class="sb-i" type="' + (ty || 'text') + '" name="' + name + '[' + i + ']" '
                             + 'placeholder="' + ph + '"' + (val ? ' value="' + val + '"' : '') + ' autocomplete="off">';
                     };
+                    /* one caption per field, so the row can be read without clicking into each box; the
+                       asterisk is real (the server refuses a nameless branch), the rest are optional */
+                    var fld = function (cls, cap, req, html) {
+                        return '<span class="sb-f ' + cls + '"><span class="sb-cap">' + cap
+                            + (req ? ' <i>*</i>' : '') + '</span>' + html + '</span>';
+                    };
                     function reindex() {
                         /* the server reports “Branch 3: …” by array index, so the visible order has to be
                            the index — otherwise a removed row makes the error message point at the wrong card */
@@ -523,35 +661,37 @@ $nav = 'clients';
                                 inputs[j].name = inputs[j].name.replace(/\[\d+\]$/, '[' + k + ']');
                             }
                             kids[k].classList.toggle('sb-main', kids[k].querySelector('.sb-is-main').checked);
+                            var badge = kids[k].querySelector('.sb-idx');
+                            if (badge) { badge.textContent = kids[k].classList.contains('sb-main') ? 'Main' : 'Branch ' + (k + 1); }
                         }
                         cnt.textContent = String(kids.length);
                         add.disabled = kids.length >= MAX;
-                        add.textContent = kids.length >= MAX ? 'Limit reached (' + MAX + ')' : '+ Add branch';
+                        add.innerHTML = kids.length >= MAX
+                            ? '<i class="bi bi-check2-circle"></i> Limit reached (' + MAX + ')'
+                            : '<i class="bi bi-plus-lg"></i> Add branch';
                     }
                     function mkRow(v) {
                         v = v || {};
                         var d = document.createElement('div');
                         d.className = 'sb-row';
-                        d.style.cssText = 'border:1px solid var(--line,#E5E7F0);border-radius:10px;padding:10px;margin-bottom:8px;background:#fff';
                         d.innerHTML =
-                            '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'
-                            + '<label style="font-size:.72rem;color:var(--ink-3);min-width:38px">Name *</label>'
-                            + '<span style="flex:1;min-width:180px">' + f('br_name', 0, 'Andheri West', 'text', v.name) + '</span>'
-                            + '<label style="font-size:.72rem;color:var(--ink-3)">Code</label>'
-                            + '<span style="width:96px">' + f('br_code', 0, 'BR-0002') + '</span>'
-                            + '<label style="display:flex;align-items:center;gap:5px;font-size:.75rem;font-weight:500">'
-                            + '<input type="radio" class="sb-is-main" name="br_is_main" value="1"' + (v.main ? ' checked' : '') + '> main</label>'
-                            + '<button type="button" class="sb-del btn" style="padding:2px 9px;font-size:.78rem" title="Remove this branch">×</button>'
+                            '<div class="sb-top">'
+                            + '<span class="sb-idx">Branch 1</span>'
+                            + fld('grow', 'Branch name', true, f('br_name', 0, 'Andheri West', 'text', v.name))
+                            + fld('code', 'Code', false, f('br_code', 0, 'BR-0002', 'text', v.code))
+                            + '<label class="sb-pill"><input type="radio" class="sb-is-main" name="br_is_main" value="1"'
+                            + (v.main ? ' checked' : '') + '><span><i class="bi bi-house-door-fill"></i> Main branch</span></label>'
+                            + '<button type="button" class="sb-del" title="Remove this branch" aria-label="Remove this branch">&times;</button>'
                             + '</div>'
-                            + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px">'
-                            + '<span>' + f('br_address', 0, 'Address', 'text', v.address) + '</span>'
-                            + '<span>' + f('br_city', 0, 'City', 'text', v.city) + '</span>'
-                            + '<span>' + f('br_state', 0, 'State', 'text', v.state) + '</span>'
-                            + '<span>' + f('br_pincode', 0, 'PIN code', 'text', v.pincode) + '</span>'
-                            + '<span>' + f('br_phone', 0, 'Branch phone', 'text', v.phone) + '</span>'
-                            + '<span>' + f('br_gstin', 0, 'Branch GSTIN (optional)', 'text', v.gstin) + '</span>'
-                            + '<span>' + f('br_manager', 0, 'Manager name') + '</span>'
-                            + '<span>' + f('br_manager_phone', 0, 'Manager phone') + '</span>'
+                            + '<div class="sb-grid">'
+                            + fld('', 'Address', false, f('br_address', 0, 'Shop / road / area', 'text', v.address))
+                            + fld('', 'City', false, f('br_city', 0, 'City', 'text', v.city))
+                            + fld('', 'State', false, f('br_state', 0, 'State', 'text', v.state))
+                            + fld('', 'PIN code', false, f('br_pincode', 0, '400001', 'text', v.pincode))
+                            + fld('', 'Phone', false, f('br_phone', 0, 'Branch phone', 'text', v.phone))
+                            + fld('', 'GSTIN', false, f('br_gstin', 0, 'Branch GSTIN (optional)', 'text', v.gstin))
+                            + fld('', 'Manager', false, f('br_manager', 0, 'Manager name'))
+                            + fld('', 'Manager phone', false, f('br_manager_phone', 0, 'Manager phone'))
                             + '</div>';
                         if (STATES.length) {
                             var st = d.querySelector('[name^="br_state"]');
@@ -639,17 +779,6 @@ $nav = 'clients';
                              address: grab('sp_address'), phone: grab('sp_phone'), gstin: grab('sp_gstin') });
                 })();
                 </script>
-                <style>
-                /* the branch rows reuse the form's own input look; anything else reads as a
-                   different product bolted on. Scoped to .sb-row so nothing else moves. */
-                #spBranches .sb-i { width: 100%; box-sizing: border-box; padding: 7px 10px;
-                    border: 1px solid var(--line, #E5E7F0); border-radius: 8px; font: inherit;
-                    font-size: .86rem; background: #fff; color: inherit; }
-                #spBranches .sb-i:focus { outline: none; border-color: var(--brand, #4A5BF7);
-                    box-shadow: 0 0 0 3px rgba(74, 91, 247, .12); }
-                #spBranches .sb-row.sb-main { border-color: #176B5B !important;
-                    background: #F5FAF8; }
-                </style>
                 <!-- ===== OPTMS multi-branch — round 115 (ends) ===== -->
                 <div class="field full">
                     <label for="whatsapp">WhatsApp number <span style="font-weight:500;color:var(--ink-3)">(optional — onboarding &amp; payment alerts)</span></label>
@@ -733,6 +862,8 @@ $nav = 'clients';
                                 <a class="act w30" href="/super-admin/client-store.php?client_id=<?= (int) $c['id'] ?>" title="Store profile — address, licences, logo">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/></svg>
                                 </a>
+                                <a class="act w30" href="/super-admin/client-branches.php?id=<?= (int) $c['id'] ?>" title="Branches — add or edit the shops of this client">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="19" r="2.4"/><circle cx="19" cy="19" r="2.4"/><path d="M12 7.4v4.2M12 11.6 6.6 16.9M12 11.6l5.4 5.3"/></svg></a>
                                 <a class="act w30" href="/super-admin/actions/client-backup.php?client_id=<?= (int) $c['id'] ?>" title="Download database backup">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M6 11l6 6 6-6M4 21h16"/></svg></a>
                             </div>

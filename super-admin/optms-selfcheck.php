@@ -73,12 +73,12 @@ $BUILDS = [
     'assets/js/app.js' => [
         '00fdca17a06aa256d4a899f6540e6727' => ['pilot18', 136661, 'store-profile round (R107)', 'topbar-upgrade/assets/js/app.js'],
         'e013f73625be894b773dbb788843e8dc' => ['pilot19', 164725, 'R114 top bar: bell, FY chip, profile modal', 'topbar-upgrade/assets/js/app.js'],
-        '5b38d58ea88a3aa386fb9c8bbc9ff662' => ['pilot20', 167819, 'R115 top bar: profile chip + account menu side by side', 'topbar-upgrade/assets/js/app.js'],
+        '2456de7805596b144a04164263559e5a' => ['pilot21', 171986, 'R115 top bar: profile chip + account menu side by side', 'topbar-upgrade/assets/js/app.js'],
     ],
     'assets/js/app-v11.js' => [
         '00fdca17a06aa256d4a899f6540e6727' => ['pilot18', 136661, 'store-profile round (R107)', 'topbar-upgrade/assets/js/app-v11.js'],
         'e013f73625be894b773dbb788843e8dc' => ['pilot19', 164725, 'R114 top bar: bell, FY chip, profile modal', 'topbar-upgrade/assets/js/app-v11.js'],
-        '5b38d58ea88a3aa386fb9c8bbc9ff662' => ['pilot20', 167819, 'R115 top bar: profile chip + account menu side by side', 'topbar-upgrade/assets/js/app-v11.js'],
+        '2456de7805596b144a04164263559e5a' => ['pilot21', 171986, 'R115 top bar: profile chip + account menu side by side', 'topbar-upgrade/assets/js/app-v11.js'],
     ],
     'core/MenuGate.php' => [
         '14355cae916976efb87f767734f661f1' => ['R81', 0, 'WhatsApp/Offline Billing labels gated, ownerExists() absent', 'topbar-upgrade/core/MenuGate.php'],
@@ -97,23 +97,25 @@ $DELIV = [
     '_superseded/app-v11.js' => ['00fdca17a06aa256d4a899f6540e6727', 136661, 'store-profile-upgrade'],
     '_superseded/app.js' => ['00fdca17a06aa256d4a899f6540e6727', 136661, 'store-profile-upgrade'],
     'api/v1/settings.php' => ['4ba447ca6a854c6ab86fd30de7208e71', 21341, 'store-settings-admin'],
-    'api/v1/topbar.php' => ['a64bec315125831a054b476846540f67', 21406, 'topbar-upgrade'],
+    'api/v1/topbar.php' => ['b725a39f93228e51a2f6277771ba810c', 23828, 'topbar-upgrade'],
     'api/v1/users.php' => ['be12b0e85e5e088a93362782ec6c4fb7', 34460, 'store-settings-admin'],
     'api/v1/wholesale.php' => ['e73b7b6d373789679420d910c1e4ba83', 17014, 'store-settings-admin'],
-    'assets/js/app-v11.js' => ['5b38d58ea88a3aa386fb9c8bbc9ff662', 167819, 'topbar-upgrade'],
-    'assets/js/app.js' => ['5b38d58ea88a3aa386fb9c8bbc9ff662', 167819, 'topbar-upgrade'],
+    'assets/js/app-v11.js' => ['2456de7805596b144a04164263559e5a', 171986, 'topbar-upgrade'],
+    'assets/js/app.js' => ['2456de7805596b144a04164263559e5a', 171986, 'topbar-upgrade'],
     'bootstrap.php' => ['e37190519b7424c408f7753542db0a42', 13132, 'store-profile-upgrade'],
     'core/Fy.php' => ['dcacb10b47e81988baabfe785f3a6d79', 5192, 'topbar-upgrade'],
     'core/MenuGate.php' => ['b437999f05a242ca76f23b1df97c4ffc', 31234, 'topbar-upgrade'],
     'help-support.php' => ['91bc2fb200fbfd0b1ca9fa6e6c8ae3b3', 23857, 'topbar-upgrade'],
     'notifications.php' => ['e4bcd1a7f33f9f4bcd093962dfc881c4', 18244, 'topbar-upgrade'],
     'settings.php' => ['0143039a7e266958593bcd15656c638d', 91800, 'store-settings-admin'],
-    'super-admin/actions/_branches.php' => ['20bda677cd5ca75d15e7be3d534b3150', 21125, 'branch-provision'],
+    'super-admin/actions/_branches.php' => ['02cca4084d2206e907dc560c4456b643', 30853, 'branch-provision'],
     'super-admin/actions/_profile-hook.php' => ['c4aa87287fc977dcb03e281a6f1b8a41', 8663, 'branch-provision'],
     'super-admin/actions/_profile.php' => ['1276bedfe640e639046efbd13fe9f571', 31096, 'store-profile-upgrade'],
+    'super-admin/actions/client-branches.php' => ['292bbf009099ea8a49c4185725c89f2b', 2349, 'branch-provision'],
     'super-admin/actions/create-client.php' => ['a2d7a8d049d37658536c93b118599b4b', 3711, 'store-profile-upgrade'],
+    'super-admin/client-branches.php' => ['37ce3298c47548b95160eb6cab91c360', 50686, 'branch-provision'],
     'super-admin/client-store.php' => ['5bfd47446cb1ac07e98f51efac89fc7f', 18701, 'store-profile-upgrade'],
-    'super-admin/clients.php' => ['03c277dd3780a2b9662d066c04bc7d70', 64822, 'branch-provision'],
+    'super-admin/clients.php' => ['44c9fd46c5d4807668cee967bb8849f7', 76309, 'branch-provision'],
     'wholesale-billing.php' => ['0ce9347baa4013087540d7bb223f5a4c', 64273, 'store-profile-upgrade'],
 ];
 /* END DELIVERY HASHES */
@@ -719,10 +721,10 @@ $sp_files = [
         'api/v1/settings.php' => [4548, 'c09d1d526cd22c0be5e8d6ce30e7619b', 21341, '4ba447ca6a854c6ab86fd30de7208e71'],
         'api/v1/users.php' => [20054, 'd57a4836b731d34d85fd072f339551a8', 34460, 'be12b0e85e5e088a93362782ec6c4fb7'],
         'api/v1/wholesale.php' => [15854, '57049b7152d9a564b9769bdcca412f86', 17014, 'e73b7b6d373789679420d910c1e4ba83'],
-        'assets/js/app.js' => [136661, '00fdca17a06aa256d4a899f6540e6727', 167819, '5b38d58ea88a3aa386fb9c8bbc9ff662'],
-        'assets/js/app-v11.js' => [136661, '00fdca17a06aa256d4a899f6540e6727', 167819, '5b38d58ea88a3aa386fb9c8bbc9ff662'],
+        'assets/js/app.js' => [136661, '00fdca17a06aa256d4a899f6540e6727', 171986, '2456de7805596b144a04164263559e5a'],
+        'assets/js/app-v11.js' => [136661, '00fdca17a06aa256d4a899f6540e6727', 171986, '2456de7805596b144a04164263559e5a'],
         'core/MenuGate.php' => [30804, 'dabfc3f49400729469dfd4f2f42bcd53', 31234, 'b437999f05a242ca76f23b1df97c4ffc'],
-        'api/v1/topbar.php' => [0, '', 21406, 'a64bec315125831a054b476846540f67'],
+        'api/v1/topbar.php' => [0, '', 23828, 'b725a39f93228e51a2f6277771ba810c'],
         'core/Fy.php' => [0, '', 5192, 'dcacb10b47e81988baabfe785f3a6d79'],
         'help-support.php' => [0, '', 23857, '91bc2fb200fbfd0b1ca9fa6e6c8ae3b3'],
         'notifications.php' => [0, '', 18244, 'e4bcd1a7f33f9f4bcd093962dfc881c4'],
@@ -980,16 +982,30 @@ echo '<table><tr><th>check</th><th>result</th><th>detail</th></tr>';
 
 /* BEGIN BRANCH HASHES */
 $brWant = [
-    'super-admin/actions/_branches.php' => ['20bda677cd5ca75d15e7be3d534b3150', 21125],
+    'super-admin/actions/_branches.php' => ['02cca4084d2206e907dc560c4456b643', 30853],
     'super-admin/actions/_profile-hook.php' => ['c4aa87287fc977dcb03e281a6f1b8a41', 8663],
-    'super-admin/clients.php' => ['03c277dd3780a2b9662d066c04bc7d70', 64822],
+    'super-admin/clients.php' => ['44c9fd46c5d4807668cee967bb8849f7', 76309],
+    'super-admin/client-branches.php' => ['37ce3298c47548b95160eb6cab91c360', 50686],
+    'super-admin/actions/client-branches.php' => ['292bbf009099ea8a49c4185725c89f2b', 2349],
 ];
 /* END BRANCH HASHES */
 
+/* Why each file matters, per file. The first draft printed one generic reason for all five, so an admin
+   who had uploaded the create-client form but forgotten the save endpoint was told "a new client gets no
+   branch table" — true of a different file, and no help. Keep this map outside the generated region: bake
+   rewrites $brWant from the files on disk and must never touch prose. */
+$brWhy = [
+    'super-admin/actions/_branches.php'        => 'without it a new client gets no branch table, and the Branches screen cannot save either',
+    'super-admin/actions/_profile-hook.php'    => 'without it the create-client form ignores every branch row you ticked',
+    'super-admin/clients.php'                  => 'without it the create-client form has no branch section, and no Branches icon',
+    'super-admin/client-branches.php'          => 'without it the new Branches icon on a client row goes to a 404, so an existing client cannot be made multi-branch',
+    'super-admin/actions/client-branches.php'  => 'without it the Branches screen opens and displays, but its Save button lands on a 404',
+];
 foreach ($brWant as $rel => $wv) {
     $path = $root . '/' . $rel;
     if (!is_file($path)) {
-        row(false, $rel, 'NOT UPLOADED — without it a new client gets no branch table. Upload branch-provision/' . $rel);
+        row(false, $rel, 'NOT UPLOADED — ' . ($brWhy[$rel] ?? 'this file is part of the branch round')
+            . '. Upload branch-provision/' . $rel);
         continue;
     }
     $got = md5((string) file_get_contents($path));

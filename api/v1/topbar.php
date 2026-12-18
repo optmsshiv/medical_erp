@@ -315,17 +315,37 @@ usort($items, function ($a, $b) use ($gOrder) {
 $counts = ['compliance' => 0, 'money' => 0, 'rx' => 0, 'system' => 0];
 foreach ($items as $it) { $counts[$it['group']] = (int) ($counts[$it['group']] ?? 0) + 1; }
 
-$branchOut = ['multi' => false, 'count' => 0, 'list' => [], 'note' => ''];
+$branchOut = ['multi' => false, 'count' => 0, 'list' => [], 'main' => '', 'mainCode' => '',
+              'kind' => 'none', 'note' => ''];
 if ($wantIt('branch') && tb_has($pdo, 'locations')) {
     $rows = [];
+    /* Two shapes of this table are live in the field. New tenants get the round-115 DDL (primary key,
+       code, is_main); tenants provisioned before it may still hold the original six-column keyless table,
+       which has NO is_main and NO code. Asking for those columns on such a database throws, and the old
+       code caught that and gave up — so on every legacy client the branch chip silently lost its list.
+       Try the rich shape, fall back to the shape that must exist, and say which one was used. */
+    $rich = true;
     try {
-        $st = $pdo->query('SELECT id, name, address, phone, is_active FROM locations ORDER BY is_active DESC, name ASC');
+        $st = $pdo->query('SELECT id, code, name, address, phone, is_main, is_active FROM locations '
+            . 'ORDER BY is_main DESC, is_active DESC, name ASC');
         $rows = $st ? $st->fetchAll(PDO::FETCH_ASSOC) : [];
     } catch (Throwable $e) {
-        $sources['locations'] = 'unavailable: ' . substr($e->getMessage(), 0, 90);
+        $rich = false;
+        try {
+            /* every column this app has ever had on locations, and nothing more: no id, no code, no is_main */
+            $st = $pdo->query('SELECT name, address, phone, is_active FROM locations ORDER BY is_active DESC, name ASC');
+            $rows = $st ? $st->fetchAll(PDO::FETCH_ASSOC) : [];
+            foreach (array_keys($rows) as $q) { $rows[$q]['id'] = $q + 1; }   /* display order, not a key */
+            $sources['locations'] = 'legacy table (no id/code/is_main columns): ' . count($rows) . ' rows read';
+        } catch (Throwable $e2) {
+            $sources['locations'] = 'unavailable: ' . substr($e2->getMessage(), 0, 90);
+        }
     }
     $moves = [];
-    if (tb_has($pdo, 'stock_transfers')) {
+    if (!$rich && $rows) {
+        $sources['stock_transfers'] = 'skipped: a keyless locations table has no id to match transfers on';
+    }
+    if ($rich && tb_has($pdo, 'stock_transfers')) {
         /* One row per (branch, direction) — clearer than a two-column aggregate, and it means a
            branch with only inbound movement still shows up. */
         try {
@@ -351,10 +371,16 @@ if ($wantIt('branch') && tb_has($pdo, 'locations')) {
         }
     }
     foreach ($rows as $r) {
-        if (!(int) $r['is_active']) { continue; }
+        if (!(int) ($r['is_active'] ?? 1)) { continue; }
         $id = (int) $r['id'];
+        $isMain = $rich ? (bool) (int) ($r['is_main'] ?? 0) : false;
+        if ($isMain && $branchOut['main'] === '') {
+            $branchOut['main'] = (string) $r['name'];
+            $branchOut['mainCode'] = (string) ($r['code'] ?? '');
+        }
         $branchOut['list'][] = [
             'id' => $id, 'name' => $r['name'], 'address' => $r['address'], 'phone' => $r['phone'],
+            'code' => (string) ($r['code'] ?? ''), 'isMain' => $isMain,
             'sent' => (int) ($moves[$id]['sent'] ?? 0), 'sentQty' => (int) ($moves[$id]['sentQty'] ?? 0),
             'received' => (int) ($moves[$id]['recv'] ?? 0), 'recvQty' => (int) ($moves[$id]['recvQty'] ?? 0),
             'lastMove' => (string) ($moves[$id]['last'] ?? ''),
@@ -362,10 +388,18 @@ if ($wantIt('branch') && tb_has($pdo, 'locations')) {
     }
     $branchOut['count'] = count($branchOut['list']);
     $branchOut['multi'] = $branchOut['count'] > 1;
+    /* What the chip prints under the store name. A single-branch tenant IS the main branch; a multi
+       tenant names how many. If the main row could not be identified (legacy table, or nothing ticked
+       main) it says "location" rather than inventing "Main branch" — the chip must not claim a fact the
+       database does not hold, which is the same rule the BRANCHES.md note follows. */
+    if ($branchOut['count'] === 0) { $branchOut['kind'] = 'none'; }
+    elseif ($branchOut['main'] !== '') { $branchOut['kind'] = $branchOut['multi'] ? 'multi-main' : 'single'; }
+    else { $branchOut['kind'] = $branchOut['multi'] ? 'multi' : 'unnamed'; }
     $branchOut['note'] = $branchOut['count'] === 0
         ? 'No branch is configured yet. The store itself is the only location.'
         : 'Stock, dues and invoices are recorded against the store, not against a branch. See BRANCHES.md for what a real split needs.';
 } elseif ($wantIt('branch')) {
+    $branchOut['kind'] = 'absent';
     $branchOut['note'] = 'This database has no locations table yet, so the app runs as a single location.';
 }
 
