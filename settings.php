@@ -41,6 +41,27 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .pp-otp:focus { outline:none; border-color:#176B5B; box-shadow:0 0 0 3px rgba(23,107,91,.12); }
     .pw-bar { height:6px; border-radius:99px; background:#EDF1F6; overflow:hidden; }
     .pw-bar i { display:block; height:100%; width:0; border-radius:99px; background:#E5484D; transition:.25s; }
+  /* R107b — two things the theme could not already give me.
+
+     .mf-locked: a readonly field used to be painted bg-light + text-secondary, i.e. greyed ink on
+     grey ground, which reads as "nothing here". These values ARE readable data (Store Code, FY span,
+     GST State Code) — they are only un-typable. Normal ink, faint ground, and selectable so an owner
+     can copy the code out with a drag instead of retyping it.
+
+     .mf-role-*: the role badges were rendered with MF.badge(role, role.toLowerCase()), and
+     'billing clerk' / 'staff' are not tones the stylesheet defines, so those badges came out with no
+     background at all — which is why the table looked like it "was not showing the role" for anyone
+     but the owner. The tones live here instead of in the app stylesheet, so a store whose CSS
+     predates a class cannot render an invisible badge. */
+  .mf-locked { background: #FBFCFE; color: inherit; opacity: 1; user-select: text; }
+  .mf-locked::placeholder { color: #9AA1B0; }
+  .mf-role { display: inline-block; padding: .24rem .58rem; border-radius: .6rem;
+             font-size: .76rem; font-weight: 600; white-space: nowrap; line-height: 1.25; }
+  .mf-role-owner     { background: var(--mf-primary-soft, #E7EDFF); color: var(--mf-primary-dark, #1E3A8A); }
+  .mf-role-pharmacist{ background: #E7F5EE; color: #146C43; }
+  .mf-role-billing   { background: #E0F2FE; color: #0369A1; }
+  .mf-role-purchase  { background: #FEF3E2; color: #B45309; }
+  .mf-role-staff     { background: #EEF1F3; color: #4B5563; }
   </style>
 </head>
 <body data-page="settings">
@@ -81,9 +102,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                   <div class="col-md-5"><label class="form-label"><i class="bi bi-map me-1 text-success"></i>State</label><select class="form-select" id="setStoreState"></select></div>
                   <div class="col-md-3"><label class="form-label">PIN Code</label><input class="form-control" id="setStorePincode" maxlength="6" inputmode="numeric" placeholder="852113"></div>
                   <div class="col-md-6"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>Store Type</label>
-                    <input class="form-control bg-light text-secondary" id="setStoreType" readonly tabindex="-1" aria-readonly="true"></div>
+                    <input class="form-control mf-locked" id="setStoreType" readonly tabindex="-1" aria-readonly="true"></div>
                   <div class="col-md-6"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>Store Code</label>
-                    <input class="form-control bg-light text-secondary" id="setStoreCode" readonly tabindex="-1" aria-readonly="true"></div>
+                    <input class="form-control mf-locked" id="setStoreCode" readonly tabindex="-1" aria-readonly="true"></div>
                 </div>
                 <div class="set-sec"><i class="bi bi-person-lines-fill me-1"></i>Contact</div>
                 <div class="row g-3">
@@ -101,10 +122,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                     <select class="form-select" id="setFyStart"></select>
                     <div class="form-text">Most Indian pharmacies: April.</div></div>
                   <div class="col-md-4"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>Financial Year Ends</label>
-                    <input class="form-control bg-light text-secondary" id="setFyEnd" readonly tabindex="-1" aria-readonly="true">
+                    <input class="form-control mf-locked" id="setFyEnd" readonly tabindex="-1" aria-readonly="true">
                     <div class="form-text">Derived — the month before the start.</div></div>
                   <div class="col-md-12"><label class="form-label">Current Financial Year</label>
-                    <input class="form-control bg-light text-secondary" id="setFyRange" readonly tabindex="-1" aria-readonly="true">
+                    <input class="form-control mf-locked" id="setFyRange" readonly tabindex="-1" aria-readonly="true">
                     <div class="form-text"><i class="bi bi-info-circle me-1"></i>Invoice numbers follow this span, so changing it starts a new numbering year — do it between bills, not mid-day.</div></div>
                 </div>
                 <div class="set-sec"><i class="bi bi-image me-1"></i>Logo</div>
@@ -200,13 +221,13 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                 <div class="alert alert-light border small mb-3"><i class="bi bi-info-circle me-1"></i>Actual GST rates are set per medicine in Medicine Master. These are reference defaults only. <b>GSTIN and PAN type in any case — they are capitalised as you enter and saved in capitals</b>; a red ring means the format does not match the official 15-digit GSTIN / 10-character PAN pattern.</div>
                 <div class="row g-3 mb-3">
                   <div class="col-md-4"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>GSTIN</label>
-                    <input class="form-control bg-light text-secondary" id="setTaxGstin" readonly tabindex="-1" aria-readonly="true" maxlength="15"></div>
+                    <input class="form-control mf-locked" id="setTaxGstin" readonly tabindex="-1" aria-readonly="true" maxlength="15"></div>
                   <div class="col-md-4"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>PAN</label>
-                    <input class="form-control bg-light text-secondary" id="setTaxPan" readonly tabindex="-1" aria-readonly="true" maxlength="10"></div>
+                    <input class="form-control mf-locked" id="setTaxPan" readonly tabindex="-1" aria-readonly="true" maxlength="10"></div>
                   <div class="col-md-4"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>Home State</label>
-                    <input class="form-control bg-light text-secondary" id="setHomeState" readonly tabindex="-1" aria-readonly="true"></div>
+                    <input class="form-control mf-locked" id="setHomeState" readonly tabindex="-1" aria-readonly="true"></div>
                   <div class="col-md-4"><label class="form-label"><i class="bi bi-hash me-1 text-success"></i>GST State Code</label>
-                    <input class="form-control bg-light text-secondary" id="setStateCode" readonly tabindex="-1" aria-readonly="true" placeholder="10">
+                    <input class="form-control mf-locked" id="setStateCode" readonly tabindex="-1" aria-readonly="true" placeholder="10">
                     <div class="form-text">From the GSTIN. It is what decides CGST+SGST against IGST on every bill.</div></div>
                   <div class="col-md-4"><label class="form-label"><i class="bi bi-percent me-1 text-success"></i>Default GST Slab (medicines)</label>
                     <select class="form-select" id="setGstSlab"><option>5%</option><option>12%</option><option>18%</option></select></div>
@@ -381,7 +402,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           </div>
         </div>
         <div class="modal-footer flex-column align-items-stretch gap-2">
-          <div class="small text-2 text-start"><i class="bi bi-shield-exclamation me-1"></i>A store always keeps one <b>Owner / Admin</b> — the only role that can never be locked out of Settings, so the server refuses to demote or disable the last one. A changed role applies when that user signs in again.</div>
+          <div class="small text-2 text-start"><i class="bi bi-shield-exclamation me-1"></i>A store always keeps one <b>Owner / Admin</b> — the only role that can never be locked out of Settings, so the server refuses to demote or disable the last one. A changed role applies when that user signs in again. <b>Owner / Admin</b> is not offered for other staff: it is created at onboarding, and only your own row keeps the option — ask MedFra support to hand ownership over.</div>
           <div class="d-flex justify-content-end gap-2">
           <button class="btn btn-light-mf" data-bs-dismiss="modal">Cancel</button>
           <button class="btn btn-mf" id="stEditSave"><i class="bi bi-check2 me-1"></i>Save Changes</button>
@@ -734,7 +755,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#stUsersBody').innerHTML = users.map((u) => `
           <tr>
             <td><div class="d-flex align-items-center gap-2"><span class="mf-avatar">${u.avatar ? `<img src="${MF.esc(u.avatar)}" alt="">` : u.name.split(' ').map((x) => x[0]).join('').slice(0, 2)}</span><span class="td-title">${MF.esc(u.name)}</span></div></td>
-                <td>${MF.badge(String(u.role || 'Staff'), String(u.role || '').toLowerCase().includes('admin') ? 'primary' : String(u.role || '').toLowerCase())}${isVerified(u) ? ' <i class="bi bi-patch-check-fill text-success small" title="Documents verified"></i>' : ''}</td>
+            <td>${roleBadge(u.role)}${isVerified(u) ? ' <i class="bi bi-patch-check-fill text-success small" title="Documents verified"></i>' : ''}</td>
             <td class="num">${u.mobile || '—'}</td>
             <td class="text-2">${MF.esc(u.email)}</td>
             <td>${MF.statusBadge(u.status === 'active' ? 'Active' : 'Inactive')}</td>
@@ -769,6 +790,17 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (eb) { openUserEdit(userById(eb.dataset.edit)); }
       });
 
+      /* Five roles, five distinguishable tones. Matched on keywords rather than the whole string
+         because the column holds display labels written by two different eras of this app
+         ('Billing Clerk', 'billing_clerk', '' — MenuGate::canonicalRole() maps them, the badge must
+         not be stricter than the API that accepted them). */
+      function roleBadge(role) {
+        const r = String(role || '').trim() || 'Staff';
+        const k = r.toLowerCase();
+        const tone = /owner|admin/.test(k) ? 'owner' : /pharm/.test(k) ? 'pharmacist'
+          : /billing/.test(k) ? 'billing' : /purchase/.test(k) ? 'purchase' : 'staff';
+        return '<span class="mf-role mf-role-' + tone + '">' + MF.esc(r) + '</span>';
+      }
       /* users.verified is TINYINT but arrives as the STRING '0'/'1' over PDO, and rows created
          before this round have no key at all — a bare truthiness test would call '0' verified. */
       function isVerified(u) { const v = u && u.verified; return v === 1 || v === true || String(v) === '1'; }
@@ -776,13 +808,29 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         const d = new Date(String(v).replace(' ', 'T'));
         return isNaN(d.getTime()) ? String(v).slice(0, 10) : d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
       }
+      function ownerAllowedFor(u) {
+        if (!u) { return !(users || []).some((x) => /owner|admin/i.test(String(x.role || ''))); }
+        if (MF._me && String(MF._me.id) === String(u.id)) { return true; }
+        return /owner|admin/i.test(String(u.role || ''));
+      }
+      function applyRolePolicy(sel, u) {
+        const el = $(sel); if (!el) { return; }
+        const keep = ownerAllowedFor(u);
+        Array.prototype.slice.call(el.options).forEach((o) => {
+          if (String(o.value) !== 'Owner / Admin') { return; }
+          o.hidden = !keep;
+          o.disabled = !keep;
+          o.title = keep ? '' : 'Owner / Admin is assigned when the store is onboarded — ask MedFra support to hand ownership over.';
+        });
+        if (!keep && el.value === 'Owner / Admin') { el.value = 'Staff'; }
+      }
       function openUserView(u) {
         if (!u) return;
         viewingId = u.id;
         $('#stViewAvatar').innerHTML = u.avatar ? `<img src="${MF.esc(u.avatar)}" alt="">` : initialsOf(u.name);
         $('#stViewName').innerHTML = MF.esc(u.name || '—')
           + (isVerified(u) ? ' <i class="bi bi-patch-check-fill text-success" title="Documents verified"></i>' : '');
-        $('#stViewRole').innerHTML = MF.badge(u.role || 'Staff', String(u.role || '').includes('Admin') ? 'primary' : 'success');
+        $('#stViewRole').innerHTML = roleBadge(u.role);
         const row = (ic, lbl, val) => `<div class="d-flex align-items-center justify-content-between py-2" style="border-top:1px solid #EEF0F4">
           <span class="text-2"><i class="bi bi-${ic} me-2"></i>${lbl}</span><b class="fw-semibold">${val}</b></div>`;
         $('#stViewRows').innerHTML =
@@ -812,6 +860,18 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
            browsers resolve to '', and api/v1/users.php:254 then rejected the whole save with
            "Unknown role: " — the tab could not save those users at all. Now: match case-insensitively,
            and if the stored role is genuinely unknown, add it to the list rather than change it. */
+        /* R107b — WHO IS SHOWN THE OWNER / ADMIN OPTION.
+           That role is created when your store is onboarded and it is the only one that always
+           bypasses the permission matrix, so offering it for every person invites an accidental
+           second owner — and one accidental demotion when you edit the real one. It is hidden by
+           default and kept visible in exactly the three cases where hiding it would be a trap:
+             (1) you are editing your own row (you must be able to see and keep your own role);
+             (2) the row already holds Owner / Admin — hiding it would leave the first option selected
+                 and saving would silently demote that person;
+             (3) the add-user form, when the store has NO owner row at all — the last recovery path.
+           The server rules from R106 (a store never loses its last Owner) are unchanged and still
+           enforce themselves; this is only about not offering what should not be offered. */
+        applyRolePolicy('#stEditRole', u);
         const erEl = $('#stEditRole');
         const wantRole = String(u.role || 'Staff');
         let roleOpt = Array.prototype.slice.call(erEl.options)
@@ -886,7 +946,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         } catch (err) { MF.toast(err.message || 'Could not update user.', 'danger'); }
       });
 
-      $('#stAddUser').addEventListener('click', () => new bootstrap.Modal($('#stUserModal')).show());
+      $('#stAddUser').addEventListener('click', () => {
+        applyRolePolicy('#stUserRole', null);      // R107b: no Owner on a new account, unless the store has none
+        new bootstrap.Modal($('#stUserModal')).show();
+      });
       $('#stUserSave').addEventListener('click', async () => {
         const name = $('#stUserName').value.trim(), email = $('#stUserEmail').value.trim();
         if (!name || !email) { MF.toast('Name and email are required.', 'err', 'Validation'); return; }
