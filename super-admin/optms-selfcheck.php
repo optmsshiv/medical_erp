@@ -89,8 +89,8 @@ if ($settings === null) {
     $sg = md5($settings);
     if ($sg === '1aee4a90f6f59b2310ac914eac9cbfb3') {
         row(false, 'settings.php md5', 'md5 ' . $sg . '  = my untouched base copy — upload store-settings-admin/settings.php');
-    } elseif ($sg === '792370b12abee2e9ee7c96b6a406d00b') {
-        row(true, 'settings.php md5', 'md5 ' . $sg . '  = the exact build I tested (R107c, 90,952 B)');
+    } elseif ($sg === '6ac6ce90b886ccfca9a43ee6694706f0') {
+        row(true, 'settings.php md5', 'md5 ' . $sg . '  = the exact build I tested (R107c, 91,437 B)');
     } else {
         row(null, 'settings.php md5', 'md5 ' . $sg . ' — neither the base copy nor the build tested here; section 7 says exactly which files are current');
     }
@@ -517,15 +517,15 @@ echo '<h2><span class="num">7</span>Store Settings patch: version on this server
 echo '<table><tr><th>state</th><th>file</th><th>what is here</th></tr>';
 
 $sp_files = [
-        'settings.php' => [67999, '1aee4a90f6f59b2310ac914eac9cbfb3', 90952, '792370b12abee2e9ee7c96b6a406d00b'],
-        'api/v1/settings.php' => [4548, 'c09d1d526cd22c0be5e8d6ce30e7619b', 21351, '060f371bf405d6cacf845e44cd38f5eb'],
-        'api/v1/users.php' => [20054, 'd57a4836b731d34d85fd072f339551a8', 34426, '3e30bc95e540f96c132a00a7655be552'],
+        'settings.php' => [67999, '1aee4a90f6f59b2310ac914eac9cbfb3', 91437, '6ac6ce90b886ccfca9a43ee6694706f0'],
+        'api/v1/settings.php' => [4548, 'c09d1d526cd22c0be5e8d6ce30e7619b', 21341, '4ba447ca6a854c6ab86fd30de7208e71'],
+        'api/v1/users.php' => [20054, 'd57a4836b731d34d85fd072f339551a8', 34460, 'be12b0e85e5e088a93362782ec6c4fb7'],
         'api/v1/wholesale.php' => [15854, '57049b7152d9a564b9769bdcca412f86', 17014, 'e73b7b6d373789679420d910c1e4ba83'],
 ];
 $sp_needles = [
-    'settings.php' => ['setStateCode', 'setUpi', 'stEditLicense', 'mf-role-owner', 'applyRolePolicy(', 'form-control mf-locked', 'const locked = !!u && isOwnerRole(u.role);', 'stRoleLock', 'Owner / Admin is different'],
+    'settings.php' => ['setStateCode', 'setUpi', 'stEditLicense', 'mf-role-owner', 'applyRolePolicy(', 'form-control mf-locked', 'const locked = !!u && isOwnerRole(u.role);', 'stEditRoleLockIco', 'stUserRoleLockIco', 'bi-lock-fill', 'not even on your own row', 'set by Optms Rx support'],
     'api/v1/settings.php' => ['ST_MIRROR_KEYS', 'tax_state_code', 'st_norm_phone'],
-    'api/v1/users.php' => ['\'license_no\'', 'SCHEMA_MIGRATE', 'usersOwnerCountExcept', 'USER_ROLE_LOCKED', 'assigned by MedFra'],
+    'api/v1/users.php' => ['\'license_no\'', 'SCHEMA_MIGRATE', 'usersOwnerCountExcept', 'USER_ROLE_LOCKED', 'set by Optms Rx support'],
     'api/v1/wholesale.php' => ['static $m = null;', 'setting_key = \'fy_start\''],
 ];
 $sp_patched = 0; $sp_foreign = 0;
@@ -596,17 +596,68 @@ echo '<h2><span class="num">8</span>Duplicated fields: cross-tab sync audit</h2>
 echo '<table><tr><th>check</th><th>result</th><th>detail</th></tr>';
 
 $sset = [];
-if ($pdo) {
+/* THE FIX FOR A REAL MISTAKE IN THE R107 BUILD — the same trap sections 4-6 already document.
+   $pdo at this point in the page is the MASTER registry connection (edrppymy_optms_pharma), and the
+   master has no `settings` table BY DESIGN: settings lives in EACH client database. So asking the
+   master for it printed "Table 'edrppymy_optms_pharma.settings' doesn't exist", which reads like
+   your data being broken when it is my query being pointed at the wrong database. Section 4 opens
+   the tenant connection ($tp) with that client row's own credentials, exactly as the app does
+   (actions/_lib.php:176 tenantDb()); this audit now reads through the same handle. */
+$auditPdo = null;
+$auditWhere = '';
+/* If section 4-6 left no tenant handle, look for one now: pick the first tenant this page can
+   actually read settings from. Newest first, because $tenants was built with clients ORDER BY id DESC. */
+if (empty($tp) && !empty($tenants) && is_array($tenants)) {
+    foreach ($tenants as $cand) {
+        if (!is_array($cand) || ($cand['db_user'] ?? '') === '') { continue; }
+        $cd = (string) ($cand['db_name'] ?: ($cand['subdomain'] ?? ''));
+        if ($cd === '') { continue; }
+        try {
+            $tc = new PDO('mysql:host=' . (($cand['db_host'] ?? '') !== '' ? $cand['db_host'] : 'localhost')
+                . ';dbname=' . $cd . ';charset=utf8mb4', (string) $cand['db_user'], (string) $cand['db_password'],
+                [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+            if ((int) $tc->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='settings'")->fetchColumn() === 1) {
+                $tp = $tc; $dbname = $cd; break;
+            }
+        } catch (Throwable $e) { /* next tenant */ }
+    }
+}
+if (isset($tp) && $tp instanceof PDO) {
+    $auditPdo = $tp;
+    $auditWhere = isset($dbname) && $dbname !== '' ? $dbname : 'the tenant database selected in section 4';
+} elseif ($pdo instanceof PDO) {
+    /* only safe when the script is run inside a tenant install, where the one connection IS the
+       tenant. Decided by asking, not by guessing from the file location. */
+    $isTenant = false;
     try {
-        foreach ($pdo->query('SELECT setting_key, setting_value FROM settings')->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $isTenant = (bool) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='settings'")->fetchColumn();
+    } catch (Throwable $e) { $isTenant = false; }
+    if ($isTenant) {
+        $auditPdo = $pdo;
+        try { $auditWhere = (string) $pdo->query('SELECT DATABASE()')->fetchColumn(); } catch (Throwable $e) { $auditWhere = 'the connected database'; }
+    }
+}
+if ($auditPdo) {
+    try {
+        foreach ($auditPdo->query('SELECT setting_key, setting_value FROM settings')->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $sset[$r['setting_key']] = (string) $r['setting_value'];
         }
-        row(true, 'settings table read', count($sset) . ' keys in ' . $connected);
+        row(true, 'settings table read', count($sset) . ' keys in ' . $auditWhere . ' (tenant database, not the master registry)');
     } catch (Throwable $e) {
-        row(false, 'settings table read', $e->getMessage());
+        row(false, 'settings table read', $e->getMessage() . '  in ' . $auditWhere);
     }
-} else {
+} elseif (!$pdo) {
     row(null, 'settings table read', 'no database connection was made in section 2, so this audit cannot run');
+} else {
+    row(null, 'settings table read', 'no tenant database with a `settings` table was reachable from the clients '
+        . 'registry, so this audit has nothing to compare; the connection left open points at ' . $connected
+        . ', which is the master/registry side and holds no settings by design');
+    try {
+        $tn = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='" . str_replace("'", "''", (string) $connected) . "' AND TABLE_NAME='settings'")->fetchColumn();
+        row($tn === 1, 'settings table in the master', $tn === 1
+            ? 'present — unusual, but then reading it here would be valid'
+            : 'absent, which is correct for the master. This confirms the FAIL you saw was my wrong connection, not your data.');
+    } catch (Throwable $e) { /* information_schema not readable from this user: say nothing rather than guess */ }
 }
 
 /** compare one fact stored under two keys */

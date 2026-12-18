@@ -41,6 +41,27 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .pp-otp:focus { outline:none; border-color:#176B5B; box-shadow:0 0 0 3px rgba(23,107,91,.12); }
     .pw-bar { height:6px; border-radius:99px; background:#EDF1F6; overflow:hidden; }
     .pw-bar i { display:block; height:100%; width:0; border-radius:99px; background:#E5484D; transition:.25s; }
+  /* R107b — two things the theme could not already give me.
+
+     .mf-locked: a readonly field used to be painted bg-light + text-secondary, i.e. greyed ink on
+     grey ground, which reads as "nothing here". These values ARE readable data (Store Code, FY span,
+     GST State Code) — they are only un-typable. Normal ink, faint ground, and selectable so an owner
+     can copy the code out with a drag instead of retyping it.
+
+     .mf-role-*: the role badges were rendered with MF.badge(role, role.toLowerCase()), and
+     'billing clerk' / 'staff' are not tones the stylesheet defines, so those badges came out with no
+     background at all — which is why the table looked like it "was not showing the role" for anyone
+     but the owner. The tones live here instead of in the app stylesheet, so a store whose CSS
+     predates a class cannot render an invisible badge. */
+  .mf-locked { background: #FBFCFE; color: inherit; opacity: 1; user-select: text; }
+  .mf-locked::placeholder { color: #9AA1B0; }
+  .mf-role { display: inline-block; padding: .24rem .58rem; border-radius: .6rem;
+             font-size: .76rem; font-weight: 600; white-space: nowrap; line-height: 1.25; }
+  .mf-role-owner     { background: var(--mf-primary-soft, #E7EDFF); color: var(--mf-primary-dark, #1E3A8A); }
+  .mf-role-pharmacist{ background: #E7F5EE; color: #146C43; }
+  .mf-role-billing   { background: #E0F2FE; color: #0369A1; }
+  .mf-role-purchase  { background: #FEF3E2; color: #B45309; }
+  .mf-role-staff     { background: #EEF1F3; color: #4B5563; }
   </style>
 </head>
 <body data-page="settings">
@@ -75,19 +96,21 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
               <div class="p-3">
                 <div class="set-sec"><i class="bi bi-shop me-1"></i>Identity</div>
                 <div class="row g-3">
-                  <div class="col-md-8"><label class="form-label">Store Name</label><input class="form-control" id="setStoreName"></div>
-                  <div class="col-md-4"><label class="form-label">Store Code</label><input class="form-control" id="setStoreCode" readonly></div>
-                  <div class="col-md-8"><label class="form-label">Address</label><input class="form-control" id="setStoreAddress"></div>
-                  <div class="col-md-4"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>Store Type</label>
-                    <input class="form-control bg-light text-secondary" id="setStoreType" readonly tabindex="-1" aria-readonly="true">
-                    <div class="form-text"><i class="bi bi-shield-check me-1"></i>Chosen by your MedFra administrator: it decides GST treatment and which billing screens this store gets, so it is not editable here.</div></div>
+                  <div class="col-12"><label class="form-label">Store Name</label><input class="form-control" id="setStoreName"></div>
+                  <div class="col-12"><label class="form-label">Address</label><input class="form-control" id="setStoreAddress" placeholder="Shop / building, street, area"></div>
+                  <div class="col-md-4"><label class="form-label"><i class="bi bi-geo-alt me-1 text-success"></i>City / District</label><input class="form-control" id="setStoreCity"></div>
+                  <div class="col-md-5"><label class="form-label"><i class="bi bi-map me-1 text-success"></i>State</label><select class="form-select" id="setStoreState"></select></div>
+                  <div class="col-md-3"><label class="form-label">PIN Code</label><input class="form-control" id="setStorePincode" maxlength="6" inputmode="numeric" placeholder="852113"></div>
+                  <div class="col-md-6"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>Store Type</label>
+                    <input class="form-control mf-locked" id="setStoreType" readonly tabindex="-1" aria-readonly="true"></div>
+                  <div class="col-md-6"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>Store Code</label>
+                    <input class="form-control mf-locked" id="setStoreCode" readonly tabindex="-1" aria-readonly="true"></div>
                 </div>
                 <div class="set-sec"><i class="bi bi-person-lines-fill me-1"></i>Contact</div>
                 <div class="row g-3">
-                  <div class="col-md-4"><label class="form-label">Phone</label><input class="form-control" id="setStorePhone"></div>
-                  <div class="col-md-8"><label class="form-label"><i class="bi bi-envelope me-1 text-success"></i>Email</label><input type="email" class="form-control" id="setStoreEmail" placeholder="store@example.com"></div>
-                  <div class="col-md-4"><label class="form-label"><i class="bi bi-geo-alt me-1 text-success"></i>City</label><input class="form-control" id="setStoreCity"></div>
-                  <div class="col-md-8"><label class="form-label"><i class="bi bi-map me-1 text-success"></i>State</label><select class="form-select" id="setStoreState"></select></div>
+                  <div class="col-md-4"><label class="form-label"><i class="bi bi-telephone me-1 text-success"></i>Counter Phone</label><input class="form-control" id="setStorePhone" inputmode="tel"></div>
+                  <div class="col-md-4"><label class="form-label"><i class="bi bi-chat-dots me-1 text-success"></i>WhatsApp Number</label><input class="form-control" id="setStoreWa" inputmode="tel" placeholder="for bill PDFs"></div>
+                  <div class="col-md-4"><label class="form-label"><i class="bi bi-envelope me-1 text-success"></i>Email</label><input type="email" class="form-control" id="setStoreEmail"></div>
                 </div>
                 <div class="set-sec"><i class="bi bi-patch-check me-1"></i>Tax &amp; Licences</div>
                 <div class="row g-3">
@@ -99,10 +122,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                     <select class="form-select" id="setFyStart"></select>
                     <div class="form-text">Most Indian pharmacies: April.</div></div>
                   <div class="col-md-4"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>Financial Year Ends</label>
-                    <input class="form-control bg-light text-secondary" id="setFyEnd" readonly tabindex="-1" aria-readonly="true">
+                    <input class="form-control mf-locked" id="setFyEnd" readonly tabindex="-1" aria-readonly="true">
                     <div class="form-text">Derived — the month before the start.</div></div>
                   <div class="col-md-12"><label class="form-label">Current Financial Year</label>
-                    <input class="form-control bg-light text-secondary" id="setFyRange" readonly tabindex="-1" aria-readonly="true">
+                    <input class="form-control mf-locked" id="setFyRange" readonly tabindex="-1" aria-readonly="true">
                     <div class="form-text"><i class="bi bi-info-circle me-1"></i>Invoice numbers follow this span, so changing it starts a new numbering year — do it between bills, not mid-day.</div></div>
                 </div>
                 <div class="set-sec"><i class="bi bi-image me-1"></i>Logo</div>
@@ -128,6 +151,27 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                   <div class="col-md-6"><label class="form-label">Confirm Account Number</label><input class="form-control" id="setBankAccountC" inputmode="numeric" autocomplete="off" maxlength="20"></div>
                   <div class="col-md-3"><label class="form-label">IFSC</label><input class="form-control mf-upper" id="setBankIfsc" maxlength="11" pattern="[A-Z]{4}0[A-Z0-9]{6}" placeholder="HDFC0001234" autocomplete="off"></div>
                   <div class="col-md-3"><label class="form-label">Branch</label><input class="form-control" id="setBankBranch"></div>
+                </div>
+                <div class="set-sec"><i class="bi bi-qr-code me-1"></i>UPI / VPA — the payment QR</div>
+                <div class="row g-3">
+                  <div class="col-md-6"><label class="form-label"><i class="bi bi-upc-scan me-1 text-success"></i>UPI ID</label>
+                    <input class="form-control" id="setUpi" placeholder="shopname@bank" autocomplete="off">
+                    <div class="form-text">Printed as the QR on POS bills. Saved on the server, so a new device has it too.</div></div>
+                  <div class="col-md-6"><label class="form-label"><i class="bi bi-telephone me-1 text-success"></i>UPI Registered Phone</label>
+                    <input class="form-control" id="setUpiPhone" inputmode="tel" placeholder="10 digits linked to that UPI ID">
+                    <div class="form-text">Only used if a bank needs the phone number next to the VPA.</div></div>
+                </div>
+                <div class="alert alert-light border small mb-0 mt-3">
+                  <div class="d-flex gap-2 align-items-start">
+                    <i class="bi bi-info-circle mt-1 flex-shrink-0"></i>
+                    <div><b>Locked by your administrator:</b> Store Type and Store Code — the server refuses writes to them.
+                      They decide GST treatment and which billing screens this store gets.<br>
+                      <b>Derived, not typed:</b> Financial Year Ends is the month before the start; GST State Code comes from
+                      the first two digits of the GSTIN.<br>
+                      <b>Shared between tabs:</b> GSTIN, PAN and Home State on the Tax tab read from here and cannot be edited
+                      there — one store, one GSTIN. The licence number on a staff profile is that person's own registration,
+                      not the shop's 20B/21B.</div>
+                  </div>
                 </div>
                 <div class="d-flex gap-2 mt-4">
                   <button class="btn btn-mf" data-save-group="store"><i class="bi bi-check2 me-1"></i>Save Changes</button>
@@ -176,9 +220,15 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
               <div class="p-3">
                 <div class="alert alert-light border small mb-3"><i class="bi bi-info-circle me-1"></i>Actual GST rates are set per medicine in Medicine Master. These are reference defaults only. <b>GSTIN and PAN type in any case — they are capitalised as you enter and saved in capitals</b>; a red ring means the format does not match the official 15-digit GSTIN / 10-character PAN pattern.</div>
                 <div class="row g-3 mb-3">
-                  <div class="col-md-4"><label class="form-label"><i class="bi bi-hash me-1 text-success"></i>GSTIN <span class="small text-2">(auto-caps)</span></label><input class="form-control mf-upper" id="setTaxGstin" maxlength="15" pattern="[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]{3}" placeholder="22AAAAA0000A1Z5" autocomplete="off"></div>
-                  <div class="col-md-4"><label class="form-label"><i class="bi bi-postcard me-1 text-success"></i>PAN <span class="small text-2">(auto-caps)</span></label><input class="form-control mf-upper" id="setTaxPan" maxlength="10" pattern="[A-Z]{5}[0-9]{4}[A-Z]" placeholder="AAAAA0000A" autocomplete="off"></div>
-                  <div class="col-md-4"><label class="form-label"><i class="bi bi-map me-1 text-success"></i>Home State</label><select class="form-select" id="setHomeState"></select></div>
+                  <div class="col-md-4"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>GSTIN</label>
+                    <input class="form-control mf-locked" id="setTaxGstin" readonly tabindex="-1" aria-readonly="true" maxlength="15"></div>
+                  <div class="col-md-4"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>PAN</label>
+                    <input class="form-control mf-locked" id="setTaxPan" readonly tabindex="-1" aria-readonly="true" maxlength="10"></div>
+                  <div class="col-md-4"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>Home State</label>
+                    <input class="form-control mf-locked" id="setHomeState" readonly tabindex="-1" aria-readonly="true"></div>
+                  <div class="col-md-4"><label class="form-label"><i class="bi bi-hash me-1 text-success"></i>GST State Code</label>
+                    <input class="form-control mf-locked" id="setStateCode" readonly tabindex="-1" aria-readonly="true" placeholder="10">
+                    <div class="form-text">From the GSTIN. It is what decides CGST+SGST against IGST on every bill.</div></div>
                   <div class="col-md-4"><label class="form-label"><i class="bi bi-percent me-1 text-success"></i>Default GST Slab (medicines)</label>
                     <select class="form-select" id="setGstSlab"><option>5%</option><option>12%</option><option>18%</option></select></div>
                   <div class="col-md-4"><label class="form-label"><i class="bi bi-upc me-1 text-success"></i>HSN — Medicaments</label><input class="form-control" id="setHsn"></div>
@@ -332,17 +382,31 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div class="col-7"><label class="form-label"><i class="bi bi-phone me-1 text-success"></i>Mobile</label><input class="form-control" id="stEditMobile"></div>
             <div class="col-5"><label class="form-label"><i class="bi bi-person-badge me-1 text-success"></i>Role</label>
               <select class="form-select" id="stEditRole"><option>Staff</option><option>Owner / Admin</option><option>Pharmacist</option><option>Billing Clerk</option><option>Purchase Manager</option></select>
-              <div class="form-text"><i class="bi bi-shield-exclamation me-1"></i>A store always keeps one <b>Owner / Admin</b> — it is the only role that can always open Settings, so the server refuses to demote or disable the last one.</div></div>
+              <div class="form-text d-none" id="stRoleLock"><i class="bi bi-lock me-1"></i>Owner / Admin is assigned by MedFra — this page cannot change it, in either direction.</div>
+            </div>
           </div>
           <div><label class="form-label"><i class="bi bi-envelope me-1 text-success"></i>Email <span class="req">*</span></label><input type="email" class="form-control" id="stEditEmail"></div>
+          <div class="mt-2"><label class="form-label"><i class="bi bi-geo me-1 text-success"></i>Address</label>
+            <input class="form-control" id="stEditAddress" maxlength="190" placeholder="Street, town, PIN — kept for the dispensing record"></div>
+          <div class="row g-2 mt-2">
+            <div class="col-7"><label class="form-label"><i class="bi bi-patch-check me-1 text-success"></i>Pharmacist / D.Pharm Reg. No.</label>
+              <input class="form-control mf-upper" id="stEditLicense" maxlength="40" placeholder="PBA/PH/2016/12345" autocomplete="off">
+              <div class="form-text">This person's own registration — the shop's 20B/21B is on Store Settings.</div></div>
+            <div class="col-5"><label class="form-label"><i class="bi bi-patch-check-fill me-1 text-success"></i>Verified</label>
+              <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="stEditVerified">
+                <label class="form-check-label small" for="stEditVerified">Documents seen</label></div></div>
+          </div>
           <div class="alert alert-light border small mt-3 mb-0 d-flex align-items-center justify-content-between gap-2 flex-wrap">
             <span id="stEditPassHint" class="me-2"><i class="bi bi-shield-lock me-1"></i>Password changes are OTP-verified for security.</span>
             <button class="btn btn-sm btn-outline-success text-nowrap" id="stEditPassBtn" type="button"><i class="bi bi-key me-1"></i><span id="stEditPassLbl">Change via OTP</span></button>
           </div>
         </div>
-        <div class="modal-footer">
+        <div class="modal-footer flex-column align-items-stretch gap-2">
+          <div class="small text-2 text-start"><i class="bi bi-shield-exclamation me-1"></i>A store always keeps one <b>Owner / Admin</b> — the only role that can never be locked out of Settings, so the server refuses to demote or disable the last one. A changed role applies when that user signs in again. <b>Owner / Admin is different:</b> it is the one role that bypasses the permission matrix, so this page cannot grant it, revoke it, or move it — not even on your own row. Every other field on a locked row still saves. Ask MedFra to hand ownership over.</div>
+          <div class="d-flex justify-content-end gap-2">
           <button class="btn btn-light-mf" data-bs-dismiss="modal">Cancel</button>
           <button class="btn btn-mf" id="stEditSave"><i class="bi bi-check2 me-1"></i>Save Changes</button>
+          </div>
         </div>
       </div>
     </div>
@@ -436,6 +500,26 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         hybrid: 'Retail + wholesale (hybrid)', hospital: 'Hospital / institutional',
         echain: 'E-pharmacy / chain outlet',
       };
+      /* GST state codes, two sources in order of authority: the GSTIN itself (digits 1-2 ARE the
+         registered state) and, while no GSTIN is saved yet, the state NAME the store picked. The
+         name map is the inverse of sp_gst_codes() in super-admin/actions/_profile.php, keyed on the
+         exact spellings IN_STATES uses below; api/v1/settings.php
+         computes the same value server-side, so what is shown here never has to be trusted. */
+      function gstStateCode(gstin) {
+        const g = String(gstin || '').trim().toUpperCase();
+        return /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g) ? g.slice(0, 2) : '';
+      }
+      const STATE_CODES = {
+        'Jammu and Kashmir': '01', 'Himachal Pradesh': '02', 'Punjab': '03', 'Chandigarh': '04', 'Uttarakhand': '05',
+        'Haryana': '06', 'Delhi': '07', 'Rajasthan': '08', 'Uttar Pradesh': '09', 'Bihar': '10', 'Sikkim': '11',
+        'Arunachal Pradesh': '12', 'Nagaland': '13', 'Manipur': '14', 'Mizoram': '15', 'Tripura': '16',
+        'Meghalaya': '17', 'Assam': '18', 'West Bengal': '19', 'Jharkhand': '20', 'Odisha': '21',
+        'Chhattisgarh': '22', 'Madhya Pradesh': '23', 'Gujarat': '24', 'Maharashtra': '27', 'Karnataka': '29',
+        'Goa': '30', 'Lakshadweep': '31', 'Kerala': '32', 'Tamil Nadu': '33', 'Puducherry': '34',
+        'Telangana': '36', 'Andhra Pradesh': '37', 'Ladakh': '38',
+      };
+      function stateCodeFor(name) { return STATE_CODES[String(name || '').trim()] || ''; }
+
       const FY_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
                          'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -517,9 +601,21 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#setWsTerms').value = settings.inv_ws_terms || '';
         $('#setAutoPrint').checked = settings.inv_auto_print === '1';
 
-        $('#setTaxGstin').value = (settings.tax_gstin || '').toUpperCase();
-        $('#setTaxPan').value = (settings.tax_pan || '').toUpperCase();
-        fillStates('#setHomeState', settings.tax_home_state || '');
+        /* ONE GSTIN PER STORE. tax_gstin / tax_pan / tax_home_state used to be separate editable
+           boxes and NOTHING read them — the invoice header takes store_gstin from bootstrap.php.
+           A shop could therefore hold two different GSTINs on the server and only find out on its
+           GST return. They are mirrors now, and api/v1/settings.php re-derives them from the store
+           keys on every write, so the pair cannot drift even from a cached page. */
+        $('#setTaxGstin').value = (settings.store_gstin || '').toUpperCase();
+        $('#setTaxPan').value = (settings.store_pan || '').toUpperCase();
+        $('#setHomeState').value = settings.store_state || '';
+        $('#setStateCode').value = gstStateCode(settings.store_gstin || '') || stateCodeFor(settings.store_state || '');
+        $('#setTaxGstin').title = 'Read from Store Profile — change it there.';
+        $('#setTaxPan').title = 'Read from Store Profile — change it there.';
+        $('#setStorePincode').value = settings.store_pincode || '';
+        $('#setStoreWa').value = settings.whatsapp || settings.store_whatsapp || '';
+        $('#setUpi').value = settings.store_upi || '';
+        $('#setUpiPhone').value = settings.store_upi_phone || '';
         $('#setGstSlab').value = settings.tax_default_slab || '12%';
         $('#setHsn').value = settings.tax_hsn || '3004';
         $('#setIntra').checked = settings.tax_intra_state !== '0';
@@ -594,11 +690,19 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           if (mailV && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mailV)) { MF.toast('Store email address does not look valid.', 'err', 'Validation'); return; }
           if (acct && !/^\d{6,20}$/.test(acct)) { MF.toast('Account number should be 6–20 digits (spaces and dashes are ignored).', 'err', 'Validation'); return; }
           if (acct && acctC !== acct) { MF.toast('Account number and confirmation do not match — typos here cost NEFTs.', 'err', 'Validation'); return; }
+          const upiV = $('#setUpi').value.trim().toLowerCase().replace(/\s+/g, '');
+          const pinV = $('#setStorePincode').value.trim();
+          if (upiV && !/^[\w.\-]{2,}@[A-Za-z0-9]{2,64}$/.test(upiV)) { MF.toast('That UPI ID looks wrong — it should be like shopname@bank.', 'err', 'Validation'); }
+          if (pinV && !/^[1-9][0-9]{5}$/.test(pinV)) { MF.toast('PIN code is 6 digits and cannot start with 0.', 'err', 'Validation'); }
           if (ifscV && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscV)) { MF.toast('IFSC format is 4 letters, a 0, then 6 characters — e.g. HDFC0001234.', 'err', 'Validation'); return; }
           payload = { ...payload,
             store_name: $('#setStoreName').value, store_address: $('#setStoreAddress').value,
             store_phone: $('#setStorePhone').value, store_city: $('#setStoreCity').value,
             store_state: $('#setStoreState').value, store_gstin: $('#setStoreGstin').value.trim().toUpperCase(),
+            store_pincode: $('#setStorePincode').value.trim(),
+            store_whatsapp: $('#setStoreWa').value.trim(),
+            store_upi: $('#setUpi').value.trim().toLowerCase().replace(/\s+/g, ''),
+            store_upi_phone: $('#setUpiPhone').value.trim(),
             store_pan: $('#setStorePan').value.trim().toUpperCase(), store_dl20b: $('#setStoreDl20b').value,
             store_dl21b: $('#setStoreDl21b').value, store_email: mailV,
             /* store_type is deliberately NOT sent any more: the platform owns it, and
@@ -615,8 +719,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           };
         } else if (group === 'tax') {
           payload = { ...payload,
-            tax_gstin: $('#setTaxGstin').value.trim().toUpperCase(), tax_pan: $('#setTaxPan').value.trim().toUpperCase(),
-            tax_home_state: $('#setHomeState').value,
+            /* tax_gstin / tax_pan / tax_home_state are NOT posted: they mirror the store identity
+               and the server rewrites them (ST_MIRROR_KEYS in api/v1/settings.php). A mismatched
+               write from any older tab is refused rather than obeyed. */
             tax_default_slab: $('#setGstSlab').value, tax_hsn: $('#setHsn').value,
             tax_intra_state: $('#setIntra').checked ? '1' : '0', tax_mrp_inclusive: $('#setMrpInclusive').checked ? '1' : '0',
           };
@@ -625,6 +730,16 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           await MF.Api.post('settings.php', payload);
           MF.toast(group.charAt(0).toUpperCase() + group.slice(1) + ' settings saved.', 'success', 'Settings saved');
           if (group === 'store') await MF.rehydrate(); // refresh D.store for receipts app-wide
+          /* Wholesale invoices and the dues page read the UPI from localStorage['mf-store-upi']
+             (their own code, an older path than D.store.upi). Writing the saved value here means
+             the QR on THIS browser is correct the moment you save; other devices pick it up from
+             the server next time POS loads, or from their own UPI dialog. */
+          if (group === 'store') {
+            try {
+              const up = $('#setUpi').value.trim().toLowerCase().replace(/\s+/g, '');
+              if (up) { localStorage.setItem('mf-store-upi', up); } else { localStorage.removeItem('mf-store-upi'); }
+            } catch (e) {}
+          }
         } catch (err) {
           MF.toast(err.message || 'Could not save settings.', 'danger');
         }
@@ -640,7 +755,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#stUsersBody').innerHTML = users.map((u) => `
           <tr>
             <td><div class="d-flex align-items-center gap-2"><span class="mf-avatar">${u.avatar ? `<img src="${MF.esc(u.avatar)}" alt="">` : u.name.split(' ').map((x) => x[0]).join('').slice(0, 2)}</span><span class="td-title">${MF.esc(u.name)}</span></div></td>
-            <td>${MF.badge(String(u.role || 'Staff'), String(u.role || '').toLowerCase().includes('admin') ? 'primary' : String(u.role || '').toLowerCase() === 'pharmacist' ? 'success' : 'secondary')}</td>
+            <td>${roleBadge(u.role)}${isVerified(u) ? ' <i class="bi bi-patch-check-fill text-success small" title="Documents verified"></i>' : ''}</td>
             <td class="num">${u.mobile || '—'}</td>
             <td class="text-2">${MF.esc(u.email)}</td>
             <td>${MF.statusBadge(u.status === 'active' ? 'Active' : 'Inactive')}</td>
@@ -675,18 +790,62 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (eb) { openUserEdit(userById(eb.dataset.edit)); }
       });
 
+      /* Five roles, five distinguishable tones. Matched on keywords rather than the whole string
+         because the column holds display labels written by two different eras of this app
+         ('Billing Clerk', 'billing_clerk', '' — MenuGate::canonicalRole() maps them, the badge must
+         not be stricter than the API that accepted them). */
+      function roleBadge(role) {
+        const r = String(role || '').trim() || 'Staff';
+        const k = r.toLowerCase();
+        const tone = /owner|admin/.test(k) ? 'owner' : /pharm/.test(k) ? 'pharmacist'
+          : /billing/.test(k) ? 'billing' : /purchase/.test(k) ? 'purchase' : 'staff';
+        return '<span class="mf-role mf-role-' + tone + '">' + MF.esc(r) + '</span>';
+      }
+      /* users.verified is TINYINT but arrives as the STRING '0'/'1' over PDO, and rows created
+         before this round have no key at all — a bare truthiness test would call '0' verified. */
+      function isVerified(u) { const v = u && u.verified; return v === 1 || v === true || String(v) === '1'; }
+      function monthYear(v) {
+        const d = new Date(String(v).replace(' ', 'T'));
+        return isNaN(d.getTime()) ? String(v).slice(0, 10) : d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+      }
+      const isOwnerRole = (r) => /owner|admin/i.test(String(r || ''));
+      /* R107c — Owner / Admin is not editable from this page in EITHER direction, and the API now
+         refuses it too (403 + USER_ROLE_LOCKED in audit). So instead of hiding an option that would
+         fail on Save, the whole select is locked for a row that holds the role: the value stays
+         readable in normal ink (a locked field is not a blank field), and the hint under it says who
+         can change it. Every other role keeps its full dropdown. */
+      function applyRolePolicy(sel, u) {
+        const el = $(sel); if (!el) { return; }
+        const locked = !!u && isOwnerRole(u.role);
+        Array.prototype.slice.call(el.options).forEach((o) => {
+          if (String(o.value) !== 'Owner / Admin') { return; }
+          o.hidden = !locked;
+          o.disabled = !locked;
+          o.title = locked ? 'Set by MedFra — this page cannot change it' : 'Owner / Admin is assigned by MedFra, not here';
+        });
+        if (!locked && el.value === 'Owner / Admin') { el.value = 'Staff'; }
+        el.disabled = locked;
+        el.classList.toggle('mf-locked', locked);
+        const hint = $('#stRoleLock');
+        if (hint) { hint.classList.toggle('d-none', !locked); }
+      }
       function openUserView(u) {
         if (!u) return;
         viewingId = u.id;
         $('#stViewAvatar').innerHTML = u.avatar ? `<img src="${MF.esc(u.avatar)}" alt="">` : initialsOf(u.name);
-        $('#stViewName').textContent = u.name || '—';
-        $('#stViewRole').innerHTML = MF.badge(u.role || 'Staff', String(u.role || '').includes('Admin') ? 'primary' : 'success');
+        $('#stViewName').innerHTML = MF.esc(u.name || '—')
+          + (isVerified(u) ? ' <i class="bi bi-patch-check-fill text-success" title="Documents verified"></i>' : '');
+        $('#stViewRole').innerHTML = roleBadge(u.role);
         const row = (ic, lbl, val) => `<div class="d-flex align-items-center justify-content-between py-2" style="border-top:1px solid #EEF0F4">
           <span class="text-2"><i class="bi bi-${ic} me-2"></i>${lbl}</span><b class="fw-semibold">${val}</b></div>`;
         $('#stViewRows').innerHTML =
           row('phone', 'Mobile', u.mobile ? MF.esc(u.mobile) : '—') +
           row('envelope', 'Email', MF.esc(u.email || '—')) +
+          row('patch-check', 'Verified', isVerified(u) ? 'Yes — documents seen' : 'Not yet') +
+          row('hash', 'Licence / Reg. No.', u.license_no ? MF.esc(u.license_no) : '—') +
+          row('geo', 'Address', u.address ? MF.esc(u.address) : '—') +
           row('toggle2-on', 'Status', u.status === 'active' ? 'Active' : 'Disabled') +
+          row('calendar3', 'Member since', u.created_at ? monthYear(u.created_at) : '—') +
           row('clock-history', 'Last login', u.last_login ? fmt12(u.last_login) : 'Never');
         new bootstrap.Modal($('#stUserViewModal')).show();
       }
@@ -696,6 +855,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#stEditName').value = u.name || '';
         $('#stEditMobile').value = u.mobile || '';
         $('#stEditEmail').value = u.email || '';
+        $('#stEditAddress').value = u.address || '';
+        $('#stEditLicense').value = u.license_no || '';
+        $('#stEditVerified').checked = isVerified(u);
         /* Two bugs in the old one-liner. (1) It defaulted to 'Pharmacist': a user whose role was
            blank/unknown was SHOWN as Pharmacist, and saving the form wrote Pharmacist back — a silent
            role change made while editing a phone number. (2) There was no 'staff' option, so editing a
@@ -703,6 +865,16 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
            browsers resolve to '', and api/v1/users.php:254 then rejected the whole save with
            "Unknown role: " — the tab could not save those users at all. Now: match case-insensitively,
            and if the stored role is genuinely unknown, add it to the list rather than change it. */
+        /* R107c — WHO CAN CHANGE THE OWNER / ADMIN ROLE: the super-admin, and nobody else. The role
+           select above is LOCKED on any row that holds it (readable, not editable, your own row
+           included) because api/v1/users.php now answers 403 for a change in either direction — a
+           dropdown that offered what the server refuses is just a Save button that errors. Hiding the
+           option (R107b) would also have been wrong twice over: on an Owner row it preselects Staff,
+           so saving an unrelated field would have DEMOTED that person.
+           The R106 rule is still in the file on the status route (a store never loses its last Owner),
+           but with the role route closed a tenant can now only reach it by disabling, not demoting.
+           Everything else on the row — name, email, mobile, address, licence, photo — still saves. */
+        applyRolePolicy('#stEditRole', u);
         const erEl = $('#stEditRole');
         const wantRole = String(u.role || 'Staff');
         let roleOpt = Array.prototype.slice.call(erEl.options)
@@ -762,7 +934,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         const u = userById(editingId); if (!u) return;
         const name = $('#stEditName').value.trim(), email = $('#stEditEmail').value.trim();
         if (!name || !email) { MF.toast('Name and email are required.', 'err', 'Validation'); return; }
-        const payload = { id: editingId, name, email, mobile: $('#stEditMobile').value.trim(), role: $('#stEditRole').value };
+        const payload = { id: editingId, name, email, mobile: $('#stEditMobile').value.trim(), role: $('#stEditRole').value,
+          address: $('#stEditAddress').value.trim(), license_no: $('#stEditLicense').value.trim().toUpperCase(),
+          verified: $('#stEditVerified').checked ? 1 : 0 };
         try {
           const r = await MF.Api.put('users.php', payload);
           const note = r && (r.notice || (r.data && r.data.notice));   // R106: when the new role applies
@@ -775,7 +949,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         } catch (err) { MF.toast(err.message || 'Could not update user.', 'danger'); }
       });
 
-      $('#stAddUser').addEventListener('click', () => new bootstrap.Modal($('#stUserModal')).show());
+      $('#stAddUser').addEventListener('click', () => {
+        applyRolePolicy('#stUserRole', null);      // R107c: a new account is never the Owner
+        new bootstrap.Modal($('#stUserModal')).show();
+      });
       $('#stUserSave').addEventListener('click', async () => {
         const name = $('#stUserName').value.trim(), email = $('#stUserEmail').value.trim();
         if (!name || !email) { MF.toast('Name and email are required.', 'err', 'Validation'); return; }

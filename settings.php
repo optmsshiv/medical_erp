@@ -138,7 +138,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                   </div>
                   <div class="col-md-10">
                     <input type="file" class="form-control" id="setLogoFile" accept="image/png,image/jpeg,image/webp">
-                    <div class="form-text">PNG, JPG or WebP, 400 KB or smaller. It prints in the header of wholesale invoices beside the store name. Saving one here replaces any logo your MedFra administrator uploaded for you.</div>
+                    <div class="form-text">PNG, JPG or WebP, 400 KB or smaller. It prints in the header of wholesale invoices beside the store name. Saving one here replaces any logo set from the super-admin side (Store Profile).</div>
                     <div id="setLogoMsg" class="small mt-1" style="display:none"></div>
                     <button type="button" class="btn btn-sm btn-outline-secondary mt-1" id="setLogoRemove"><i class="bi bi-trash me-1"></i>Remove logo</button>
                   </div>
@@ -320,7 +320,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           <div class="mb-2"><label class="form-label">Full Name <span class="req">*</span></label><input class="form-control" id="stUserName"></div>
           <div class="row g-2 mb-2">
             <div class="col-7"><label class="form-label">Mobile</label><input class="form-control" id="stUserMobile"></div>
-            <div class="col-5"><label class="form-label">Role</label>
+            <div class="col-5"><label class="form-label">Role<i class="bi bi-lock-fill ms-1 text-warning d-none" id="stUserRoleLockIco" title="A new account is never created as Owner / Admin"></i></label>
               <select class="form-select" id="stUserRole"><option>Staff</option><option>Owner / Admin</option><option>Pharmacist</option><option>Billing Clerk</option><option>Purchase Manager</option></select></div>
           </div>
           <div><label class="form-label">Email <span class="req">*</span></label><input type="email" class="form-control" id="stUserEmail"></div>
@@ -380,9 +380,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           <div class="mb-2"><label class="form-label"><i class="bi bi-person me-1 text-success"></i>Full Name <span class="req">*</span></label><input class="form-control" id="stEditName"></div>
           <div class="row g-2 mb-2">
             <div class="col-7"><label class="form-label"><i class="bi bi-phone me-1 text-success"></i>Mobile</label><input class="form-control" id="stEditMobile"></div>
-            <div class="col-5"><label class="form-label"><i class="bi bi-person-badge me-1 text-success"></i>Role</label>
+            <div class="col-5"><label class="form-label"><i class="bi bi-person-badge me-1 text-success"></i>Role<i class="bi bi-lock-fill ms-1 text-warning d-none" id="stEditRoleLockIco" title="This account holds Owner / Admin — the field is read-only here"></i></label>
               <select class="form-select" id="stEditRole"><option>Staff</option><option>Owner / Admin</option><option>Pharmacist</option><option>Billing Clerk</option><option>Purchase Manager</option></select>
-              <div class="form-text d-none" id="stRoleLock"><i class="bi bi-lock me-1"></i>Owner / Admin is assigned by MedFra — this page cannot change it, in either direction.</div>
             </div>
           </div>
           <div><label class="form-label"><i class="bi bi-envelope me-1 text-success"></i>Email <span class="req">*</span></label><input type="email" class="form-control" id="stEditEmail"></div>
@@ -402,7 +401,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           </div>
         </div>
         <div class="modal-footer flex-column align-items-stretch gap-2">
-          <div class="small text-2 text-start"><i class="bi bi-shield-exclamation me-1"></i>A store always keeps one <b>Owner / Admin</b> — the only role that can never be locked out of Settings, so the server refuses to demote or disable the last one. A changed role applies when that user signs in again. <b>Owner / Admin is different:</b> it is the one role that bypasses the permission matrix, so this page cannot grant it, revoke it, or move it — not even on your own row. Every other field on a locked row still saves. Ask MedFra to hand ownership over.</div>
+          <div class="small text-2 text-start"><i class="bi bi-arrow-repeat me-1"></i>A role you change here applies when that user signs in again — name, mobile, email, address, licence and photo save immediately.</div>
+          <div class="small text-2 text-start"><i class="bi bi-lock-fill me-1 text-warning"></i><b>Owner / Admin</b> is set by Optms Rx support, never from this page: it is the one role that bypasses the permission matrix, so it cannot be granted, revoked or moved here, not even on your own row — every other field on that row still saves.</div>
           <div class="d-flex justify-content-end gap-2">
           <button class="btn btn-light-mf" data-bs-dismiss="modal">Cancel</button>
           <button class="btn btn-mf" id="stEditSave"><i class="bi bi-check2 me-1"></i>Save Changes</button>
@@ -581,7 +581,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
            store_type yet says so — blank used to render as 'retail', advertising a store type
            the platform had never chosen. */
         const stKey = String(settings.store_type || '');
-        $('#setStoreType').value = STORE_TYPES[stKey] || 'Not set — ask your MedFra administrator';
+        $('#setStoreType').value = STORE_TYPES[stKey] || 'Not set — ask Optms Rx support';
         $('#setStoreType').title = STORE_TYPES[stKey] ? 'Platform key: ' + stKey : 'This store has no store_type saved yet.';
         $('#setBankName').value = settings.store_bank_name || '';
         $('#setBankAccount').value = settings.store_bank_account || '';
@@ -814,20 +814,23 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
          fail on Save, the whole select is locked for a row that holds the role: the value stays
          readable in normal ink (a locked field is not a blank field), and the hint under it says who
          can change it. Every other role keeps its full dropdown. */
-      function applyRolePolicy(sel, u) {
+      function applyRolePolicy(sel, u, icoSel) {
         const el = $(sel); if (!el) { return; }
         const locked = !!u && isOwnerRole(u.role);
         Array.prototype.slice.call(el.options).forEach((o) => {
           if (String(o.value) !== 'Owner / Admin') { return; }
           o.hidden = !locked;
           o.disabled = !locked;
-          o.title = locked ? 'Set by MedFra — this page cannot change it' : 'Owner / Admin is assigned by MedFra, not here';
+          o.title = locked ? 'Set by Optms Rx support — this page cannot change it' : 'Owner / Admin is set by Optms Rx support, not here';
         });
         if (!locked && el.value === 'Owner / Admin') { el.value = 'Staff'; }
         el.disabled = locked;
         el.classList.toggle('mf-locked', locked);
-        const hint = $('#stRoleLock');
-        if (hint) { hint.classList.toggle('d-none', !locked); }
+        /* R107d: the lock is shown on the LABEL, not as a paragraph under the field. The field
+           itself is already greyed by .mf-locked; the icon is the "why", and its tooltip carries
+           the sentence that used to eat a row of modal height. */
+        const ico = $(icoSel || (sel === '#stEditRole' ? '#stEditRoleLockIco' : '#stUserRoleLockIco'));
+        if (ico) { ico.classList.toggle('d-none', !locked); }
       }
       function openUserView(u) {
         if (!u) return;
@@ -874,7 +877,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
            The R106 rule is still in the file on the status route (a store never loses its last Owner),
            but with the role route closed a tenant can now only reach it by disabling, not demoting.
            Everything else on the row — name, email, mobile, address, licence, photo — still saves. */
-        applyRolePolicy('#stEditRole', u);
+        applyRolePolicy('#stEditRole', u, '#stEditRoleLockIco');
         const erEl = $('#stEditRole');
         const wantRole = String(u.role || 'Staff');
         let roleOpt = Array.prototype.slice.call(erEl.options)
@@ -950,7 +953,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       });
 
       $('#stAddUser').addEventListener('click', () => {
-        applyRolePolicy('#stUserRole', null);      // R107c: a new account is never the Owner
+        applyRolePolicy('#stUserRole', null, '#stUserRoleLockIco');   // R107c: a new account is never the Owner
         new bootstrap.Modal($('#stUserModal')).show();
       });
       $('#stUserSave').addEventListener('click', async () => {

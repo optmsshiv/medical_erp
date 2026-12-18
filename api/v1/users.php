@@ -265,7 +265,7 @@ switch ($method) {
            the super-admin side, so there is no tenant path that mints unbypassable access. */
         if (preg_match('/owner|admin/i', (string) $newRole)) {
             Audit::log('USER_ROLE_LOCKED', "new user {$email} — Owner / Admin refused at creation from the tenant side");
-            Json::error('A new account cannot be created as Owner / Admin. Create the person as Pharmacist or Staff, then ask MedFra to hand the Owner role over.', 403);
+            Json::error('A new account cannot be created as Owner / Admin. Create the person as Pharmacist or Staff, then ask Optms Rx support to hand the Owner role over.', 403);
         }
 
         $tempPassword = substr(bin2hex(random_bytes(6)), 0, 10);
@@ -316,7 +316,7 @@ switch ($method) {
             if ($newStatus === 'disabled' && preg_match('/owner|admin/i', (string) ($user['role'] ?? ''))
                 && usersOwnerCountExcept($id) === 0) {
                 Audit::log('USER_LOCKOUT_BLOCKED', "{$user['name']} — disable refused: the store's only Owner");
-                Json::error("This is the store's only Owner account. Disabling it would leave nobody who can open Settings, and this page cannot hand Owner / Admin to anyone else — ask MedFra to set a second owner (or re-enable this account) first.", 422);
+                Json::error("This is the store's only Owner account. Disabling it would leave nobody who can open Settings, and this page cannot hand Owner / Admin to anyone else — ask Optms Rx support to set a second owner (or re-enable this account) first.", 422);
             }
             User::update($id, ['status' => $newStatus]);
             Audit::log('USER_STATUS', "{$user['name']} set to {$newStatus}");
@@ -358,7 +358,7 @@ switch ($method) {
                     Audit::log('USER_ROLE_LOCKED', "{$user['name']} — role change "
                         . ($toOwner ? 'INTO' : 'OUT OF') . " Owner / Admin refused from the tenant side (posted '"
                         . $patch['role'] . "', stored '" . ($user['role'] ?? '') . "')");
-                    Json::error('Owner / Admin is assigned by MedFra, not from this page — it is the one role that bypasses the permission matrix, so it changes only on the super-admin side. Everything else on this form saves normally.', 403);
+                    Json::error('Owner / Admin is set by Optms Rx support, not from this page — it is the one role that bypasses the permission matrix, so it changes only on the Optms Rx super-admin side. Everything else on this form saves normally.', 403);
                 }
                 /* Stored as the display label, which is what the other four already were. Safe to
                    normalise: every consumer of this column compares case-insensitively or by

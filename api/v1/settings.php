@@ -75,7 +75,7 @@ const ST_FY_MONTHS = ['January' => 1, 'February' => 2, 'March' => 3, 'April' => 
     'June' => 6, 'July' => 7, 'August' => 8, 'September' => 9, 'October' => 10,
     'November' => 11, 'December' => 12];
 
-/** Keys the MedFra super-admin decides. The tenant UI shows them and never posts them. */
+/** Keys the super-admin panel decides. The tenant UI shows them and never posts them. */
 const ST_LOCKED_KEYS = ['store_type' => 'Store Type', 'store_code' => 'Store Code'];
 
 /* R107 — ONE IDENTITY, SEVERAL TABS.
@@ -250,7 +250,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
            then must keep working. Anything else is a request to change a field no form offers. */
         if ($incoming === $stored) { continue; }
         Audit::log('SETTINGS_REFUSED', "{$label} write refused from the tenant app: posted '{$posted}', stored '{$stored}'");
-        Json::error($label . ' is set by your MedFra administrator and cannot be changed from Settings. '
+        Json::error($label . ' is set by Optms Rx support and cannot be changed from Settings. '
             . ($stored === '' ? 'It has not been set for this store yet — ask them to set it.'
                               : 'Current value: ' . $cur[$key] . '.'), 422);
     }
