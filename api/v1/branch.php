@@ -22,10 +22,22 @@
  *      information_schema and reports which, because a card that says "Inter-branch" over desk movements
  *      would be the kind of lie this app has been built not to tell.
  */
-session_start();
-require dirname(__DIR__, 2) . '/middleware/tenant.php';
-require dirname(__DIR__, 2) . '/core/Auth.php';
-require dirname(__DIR__, 2) . '/core/Json.php';
+/* TWICE-SAFE ON PURPOSE — this is the fix for a blank 500 on the client's test server.
+   Every other endpoint in this application is fetched over HTTP, so it owns a fresh PHP process and a plain
+   require is enough. This file has a second caller: branch.php includes it IN THE SAME PROCESS, after that page
+   has already required middleware/tenant.php. Their middleware declares `class Tenant` plainly — as do core/Auth
+   .php and core/Json.php, none with a class_exists guard — so loading those files a second time is a COMPILE-time
+   fatal ("Cannot redeclare class Tenant"), which try/catch cannot reach and which reaches the browser as an empty
+   page. Both halves are needed: require_once stops the ordinary double load, class_exists stops the case where the
+   same file is reachable under two paths (a symlinked document root resolves differently, and require_once then
+   happily loads it again). */
+$incRoot = dirname(__DIR__, 2);
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    @session_start();      /* the page starts the session; a second session_start() only prints a notice */
+}
+if (!class_exists('Tenant')) { require_once $incRoot . '/middleware/tenant.php'; }
+if (!class_exists('Auth'))    { require_once $incRoot . '/core/Auth.php'; }
+if (!class_exists('Json'))    { require_once $incRoot . '/core/Json.php'; }
 
 if (!Auth::check()) {
     Json::error('Not authenticated.', 401);

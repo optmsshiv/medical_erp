@@ -1356,8 +1356,8 @@ echo '<table><tr><th>check</th><th>result</th><th>detail</th></tr>';
 
 /* BEGIN BRPID HASHES */
 $bpWant = [
-    'branch.php' => ['0edf747d2fb9324203d49e0e54a76112', 33206],
-    'api/v1/branch.php' => ['4d208b6942fe617dfa3a27857cbf72e0', 19296],
+    'branch.php' => ['1d480b151ccaef415d45f0bcccb28bbf', 36892],
+    'api/v1/branch.php' => ['7b908763ee36d4b8c15886fba205e6c3', 20471],
 ];
 /* END BRPID HASHES */
 
@@ -1365,10 +1365,39 @@ $bpWhy = [
     'branch.php'        => 'the screen itself — sidebar entry, KPI cards, per-branch table, movements feed',
     'api/v1/branch.php' => 'the feed it draws from; this is the file that calls Scope::where() for the first time',
 ];
+/* WHERE THE APPLICATION IS. Every path below used to be __DIR__ — this file's own folder — and that is wrong
+   in the common case rather than the rare one: the self-check gets left in Downloads, in a subfolder, or one
+   level above the app, and then this section prints five FAIL rows about files that are sitting happily on the
+   server, in the right places, with the wrong sentence attached. So resolve the root first: beside this
+   script, up to two levels above it, the working directory, and each folder directly under this one. A
+   candidate counts as the app root when it holds middleware/tenant.php, the file every page in this application
+   requires; the other files only break ties. Beside-the-script wins ties, so a correct upload is never moved. */
+$bpHere = __DIR__;
+$bpCand = [$bpHere, dirname($bpHere), dirname($bpHere, 2)];
+if (is_dir((string) getcwd())) { $bpCand[] = (string) getcwd(); }
+foreach ((glob($bpHere . '/*', GLOB_ONLYDIR) ?: array()) as $bpSub) { $bpCand[] = $bpSub; }
+$bpRoot = $bpHere; $bpScore = -1;
+foreach ($bpCand as $bpC) {
+    if (!is_dir($bpC)) { continue; }
+    $bpS = (is_file($bpC . '/middleware/tenant.php') ? 4 : 0) + (is_file($bpC . '/api/v1/branch.php') ? 2 : 0)
+         + (is_file($bpC . '/core/Scope.php') ? 1 : 0) + ($bpC === $bpHere ? 1 : 0);
+    if ($bpS > $bpScore) { $bpScore = $bpS; $bpRoot = $bpC; }
+}
+$bpBlind = $bpScore < 4;      /* no folder in reach holds middleware/tenant.php */
+row(!$bpBlind, 'self-check is inside the application', $bpBlind
+    ? 'this script is at ' . $bpHere . ', and neither it nor the folders around it hold middleware/tenant.php — '
+      . 'so there is no application here to measure, and every row below says NOT MEASURED rather than accusing '
+      . 'an upload that may be perfect. Put optms-selfcheck.php in the folder that holds dashboard.php and reload.'
+    : 'measuring against ' . $bpRoot . ($bpRoot === $bpHere ? ' (the folder this script is in)'
+        : ' — this script is at ' . $bpHere . ', one level away from the app; that is fine, the rows below use the app root'));
 foreach ($bpWant as $bpRel => $bpWv) {
-    $bpTxt = read_file_at(__DIR__ . '/' . $bpRel);
+    $bpTxt = $bpBlind ? null : read_file_at($bpRoot . '/' . $bpRel);
     if ($bpTxt === null) {
-        row(false, $bpRel . ' present', 'NOT FOUND next to this script — upload ' . $bpWhy[$bpRel]);
+        /* NOT MEASURED when blind, FAIL when the root is known and the file genuinely is not there. Those are
+           different sentences and the client does different things with them. */
+        row($bpBlind ? null : false, $bpRel . ' present', $bpBlind
+            ? 'NOT MEASURED — this section could not find an application to look at (see the row above)'
+            : 'NOT FOUND in ' . $bpRoot . ' — upload ' . $bpWhy[$bpRel]);
         continue;
     }
     $bpMd5 = md5($bpTxt);
@@ -1378,16 +1407,21 @@ foreach ($bpWant as $bpRel => $bpWv) {
 }
 
 /* (a) the alias separator, on this server, with this copy of Scope.php */
-$bpScope = read_file_at(__DIR__ . '/core/Scope.php');
+$bpScope = $bpBlind ? null : read_file_at($bpRoot . '/core/Scope.php');
 if ($bpScope === null) {
-    row(false, 'core/Scope.php readable', 'the Branch page cannot filter anything without it — upload core/Scope.php from phase3/ or phase4/');
+    row($bpBlind ? null : false, 'core/Scope.php readable', $bpBlind ? 'NOT MEASURED — no application found from here' : 'the Branch page cannot filter anything without it — upload core/Scope.php from phase3/ or phase4/');
 } elseif (!class_exists('Scope')) {
-    require_once __DIR__ . '/core/Scope.php';
+    require_once $bpRoot . '/core/Scope.php';
     row(true, 'core/Scope.php loads', 'class Scope is defined');
 } else {
     row(true, 'core/Scope.php loads', 'already loaded by section 10');
 }
-if (class_exists('Scope') && method_exists('Scope', 'where')) {
+if ($bpBlind) {
+    /* No Scope.php was read, so nothing here can say what the resolver does. Saying "this is not the file that
+       ships with phase 3" would be a guess wearing the voice of a measurement — the exact failure the row above
+       exists to prevent. */
+    row(null, 'Scope::where() callable', 'NOT MEASURED — no core/Scope.php in reach to call it on');
+} elseif (class_exists('Scope') && method_exists('Scope', 'where')) {
     $bpFrag = Scope::where($GLOBALS['OPTMS_DB'] ?? $GLOBALS['DB'] ?? null, 's');
     if ($bpFrag === '') {
         row(null, 'Scope::where() with an alias', 'returned an empty fragment — no branch is in force for this session, which is normal and means the Branch page will show the whole store');
@@ -1417,10 +1451,10 @@ $bpErr = null;
      · runfeed must be asked for                → this script does not load the app middleware by default. */
 $bpMissing = [];
 foreach (['middleware/tenant.php', 'core/Auth.php', 'core/Json.php'] as $bpNeed) {
-    if (!is_file(__DIR__ . '/' . $bpNeed)) { $bpMissing[] = $bpNeed; }
+    if (!is_file($bpRoot . '/' . $bpNeed)) { $bpMissing[] = $bpNeed; }
 }
 $bpSigned = class_exists('Auth') ? (method_exists('Auth', 'check') && Auth::check()) : !empty($_SESSION['auth_user']['id']);
-$bpCanRun = !$bpMissing && $bpSigned && !empty($_GET['runfeed']);
+$bpCanRun = !$bpBlind && !$bpMissing && $bpSigned && !empty($_GET['runfeed']);
 /* This line used to be followed by a second, narrower gate: "if runfeed was asked for, re-census the files and
    run anyway". It dropped the signed-in condition, so `optms-selfcheck.php?runfeed=1` opened by a LOGGED-OUT
    browser set $bpCanRun true, included api/v1/branch.php, and took the 401 path — Json::error exits, which ends
@@ -1443,7 +1477,7 @@ if ($bpCanRun) {
     ob_start();
     try {
         $GLOBALS['OPTMS_BRANCH_RETURN'] = true;
-        $bpOut = include __DIR__ . '/api/v1/branch.php';
+        $bpOut = include $bpRoot . '/api/v1/branch.php';
         unset($GLOBALS['OPTMS_BRANCH_RETURN']);
     } catch (Throwable $bpT) {
         $bpErr = get_class($bpT) . ': ' . $bpT->getMessage();
@@ -1453,7 +1487,9 @@ if ($bpCanRun) {
     if ($_SESSION !== $bpSnap) { $_SESSION = $bpSnap; }   /* section 10 promised to restore the session */
 } else {
     $bpEchoed = '';
-    if ($bpMissing) {
+    if ($bpBlind) {
+        row(null, 'branch feed executed', 'NOT MEASURED — the section is not looking at an application yet');
+    } elseif ($bpMissing) {
         row(false, 'branch feed executed', 'this script cannot see ' . implode(', ', $bpMissing)
             . ' — upload optms-selfcheck.php into the app root, not a subfolder');
     } elseif (!$bpSigned) {
@@ -1517,7 +1553,7 @@ if ($bpRan) {
 }
 
 /* (c) the two things the browser needs that no PHP test can see */
-$bpJs = read_file_at(__DIR__ . '/assets/js/app.js');
+$bpJs = read_file_at($bpRoot . '/assets/js/app.js');
 if ($bpJs === null) {
     row(null, 'sidebar entry', 'assets/js/app.js is not readable from here, so the menu could not be checked');
 } else {
@@ -1526,7 +1562,7 @@ if ($bpJs === null) {
         ? 'the Branch item is in NAV; its title is repainted with the branch name from api/v1/topbar.php'
         : 'NOT in this copy of app.js — the sidebar will not show Branch. Expected build: pilot23 (see section 9)');
 }
-$bpGate = read_file_at(__DIR__ . '/core/MenuGate.php');
+$bpGate = read_file_at($bpRoot . '/core/MenuGate.php');
 $bpGateHas = ($bpGate !== null && strpos($bpGate, "branch.php") !== false);
 row($bpGate === null ? null : $bpGateHas, 'branch.php in the roles matrix',
     $bpGate === null ? 'core/MenuGate.php not readable from here'
