@@ -51,8 +51,17 @@
  */
 final class Scope
 {
-    /** Roles allowed to widen or narrow the view from the top bar. Everyone else is pinned or global. */
-    const MANAGER_ROLES = ['admin', 'owner', 'super_admin', 'superadmin'];
+    /**
+     * Role strings allowed to widen or narrow the view. Everyone else is pinned or global.
+     *
+     * NOT the whole answer, and this was wrong in the first draft: `users.role` in a live tenant stores a
+     * DISPLAY LABEL ('Owner / Admin', 'Billing Clerk', 'Pharmacist'), not a slug — see core/MenuGate.php
+     * ROLE_SLUGS and whoami.php, which lowercases the stored value before comparing. A set of slugs alone
+     * would have made isManager() false for the store owner, and api/v1/scope.php would have answered 403
+     * to the one person allowed to switch. So isManager() delegates to MenuGate when it is installed and
+     * falls back to the same substring test ownerExists() has always used.
+     */
+    const MANAGER_ROLES = ['admin', 'owner', 'owner / admin', 'owner_admin', 'super_admin', 'superadmin'];
 
     /** Session key holding the logged-in user, as api/v1/whoami.php:23 reads it. */
     const SESSION_KEYS = ['user', 'auth_user'];
@@ -105,7 +114,16 @@ final class Scope
 
     public static function isManager(): bool
     {
-        return in_array(self::role(), self::MANAGER_ROLES, true);
+        $role = self::role();
+        if ($role === '') { return false; }
+        if (in_array($role, self::MANAGER_ROLES, true)) { return true; }
+        /* Prefer the app's own one-definition-of-a-role file when it is present; a label this list has
+           never seen ('Owner-Admin', a renamed label) still resolves there instead of being refused. */
+        if (class_exists('MenuGate') && method_exists('MenuGate', 'canonicalRole')) {
+            $label = MenuGate::canonicalRole($role);
+            if ($label !== null) { return in_array(strtolower($label), self::MANAGER_ROLES, true); }
+        }
+        return strpos($role, 'owner') !== false || strpos($role, 'admin') !== false;
     }
 
     /**

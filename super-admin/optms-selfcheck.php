@@ -106,7 +106,7 @@ $DELIV = [
     'bootstrap.php' => ['e37190519b7424c408f7753542db0a42', 13132, 'store-profile-upgrade'],
     'core/Fy.php' => ['dcacb10b47e81988baabfe785f3a6d79', 5192, 'topbar-upgrade'],
     'core/MenuGate.php' => ['b437999f05a242ca76f23b1df97c4ffc', 31234, 'topbar-upgrade'],
-    'core/Scope.php' => ['859c86d62f8f9dbdbea39cbf88888860', 13949, 'topbar-upgrade'],
+    'core/Scope.php' => ['6314f5a8597a35adfac413102cf08c74', 15226, 'topbar-upgrade'],
     'help-support.php' => ['91bc2fb200fbfd0b1ca9fa6e6c8ae3b3', 23857, 'topbar-upgrade'],
     'notifications.php' => ['e4bcd1a7f33f9f4bcd093962dfc881c4', 18244, 'topbar-upgrade'],
     'settings.php' => ['0143039a7e266958593bcd15656c638d', 91800, 'store-settings-admin'],
@@ -1111,7 +1111,7 @@ echo '<table><tr><th>check</th><th>result</th><th>detail</th></tr>';
 
 /* BEGIN PHASE3 HASHES */
 $p3Want = [
-    'core/Scope.php' => ['859c86d62f8f9dbdbea39cbf88888860', 13949],
+    'core/Scope.php' => ['6314f5a8597a35adfac413102cf08c74', 15226],
     'api/v1/scope.php' => ['5735a8710a3bc8d25fa5606a3208d579', 5341],
 ];
 /* END PHASE3 HASHES */
