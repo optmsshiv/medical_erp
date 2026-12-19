@@ -110,7 +110,7 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Branches<?= $cl_ ? ' — ' . $esc($cl_['name']) : '' ?> · OPTMS-RX Admin</title>
 <style>
-<style>
+
     :root {
         --ink:#1A1D27; --ink-2:#5B6270; --ink-3:#8A8F9A; --line:#E5E7F0; --bg:#F4F5F9;
         --brand:#4338CA; --brand-strong:#3730A3; --brand-soft:#EEF0FE; --ring:rgba(67,56,202,.14);
@@ -275,7 +275,7 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
         th:nth-child(3), td:nth-child(3) { display:none; }
         .audit time { width:auto; }
     }
-</style>
+
     /* the fieldset above was written for a form inside the Clients page; this is a page of its own, so
        only the frame differs — same tokens, same card, no new colours */
     .spb-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }

@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/_guard.php';
+require __DIR__ . '/../_guard.php';
 require_once dirname(__DIR__, 2) . '/core/Database.php';
 require_once __DIR__ . '/_lib.php';
 require_once __DIR__ . '/_branches.php';

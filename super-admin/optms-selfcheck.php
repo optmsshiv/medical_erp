@@ -108,12 +108,12 @@ $DELIV = [
     'help-support.php' => ['91bc2fb200fbfd0b1ca9fa6e6c8ae3b3', 23857, 'topbar-upgrade'],
     'notifications.php' => ['e4bcd1a7f33f9f4bcd093962dfc881c4', 18244, 'topbar-upgrade'],
     'settings.php' => ['0143039a7e266958593bcd15656c638d', 91800, 'store-settings-admin'],
-    'super-admin/actions/_branches.php' => ['02cca4084d2206e907dc560c4456b643', 30853, 'branch-provision'],
+    'super-admin/actions/_branches.php' => ['4ad921754e06d31ded38833856b94dd1', 31731, 'branch-provision'],
     'super-admin/actions/_profile-hook.php' => ['c4aa87287fc977dcb03e281a6f1b8a41', 8663, 'branch-provision'],
     'super-admin/actions/_profile.php' => ['1276bedfe640e639046efbd13fe9f571', 31096, 'store-profile-upgrade'],
-    'super-admin/actions/client-branches.php' => ['292bbf009099ea8a49c4185725c89f2b', 2349, 'branch-provision'],
+    'super-admin/actions/client-branches.php' => ['8ec7f685ff0292646b98811b185e0dee', 2352, 'branch-provision'],
     'super-admin/actions/create-client.php' => ['a2d7a8d049d37658536c93b118599b4b', 3711, 'store-profile-upgrade'],
-    'super-admin/client-branches.php' => ['37ce3298c47548b95160eb6cab91c360', 50686, 'branch-provision'],
+    'super-admin/client-branches.php' => ['32a211eac2c6dbacd1973b7e2a82662b', 50671, 'branch-provision'],
     'super-admin/client-store.php' => ['5bfd47446cb1ac07e98f51efac89fc7f', 18701, 'store-profile-upgrade'],
     'super-admin/clients.php' => ['44c9fd46c5d4807668cee967bb8849f7', 76309, 'branch-provision'],
     'wholesale-billing.php' => ['0ce9347baa4013087540d7bb223f5a4c', 64273, 'store-profile-upgrade'],
@@ -982,11 +982,11 @@ echo '<table><tr><th>check</th><th>result</th><th>detail</th></tr>';
 
 /* BEGIN BRANCH HASHES */
 $brWant = [
-    'super-admin/actions/_branches.php' => ['02cca4084d2206e907dc560c4456b643', 30853],
+    'super-admin/actions/_branches.php' => ['4ad921754e06d31ded38833856b94dd1', 31731],
     'super-admin/actions/_profile-hook.php' => ['c4aa87287fc977dcb03e281a6f1b8a41', 8663],
     'super-admin/clients.php' => ['44c9fd46c5d4807668cee967bb8849f7', 76309],
-    'super-admin/client-branches.php' => ['37ce3298c47548b95160eb6cab91c360', 50686],
-    'super-admin/actions/client-branches.php' => ['292bbf009099ea8a49c4185725c89f2b', 2349],
+    'super-admin/client-branches.php' => ['32a211eac2c6dbacd1973b7e2a82662b', 50671],
+    'super-admin/actions/client-branches.php' => ['8ec7f685ff0292646b98811b185e0dee', 2352],
 ];
 /* END BRANCH HASHES */
 

@@ -112,6 +112,23 @@ function sp_branch_main(string $storeName, array $profile = []): array
 }
 
 /**
+ * The GSTIN rule, borrowed rather than re-invented.
+ *
+ * This replaces a real defect: the branch validator used to carry its own pattern,
+ * '/^[0-9][0-9A-Z][0-9A-Z][A-Z]{5}[0-9]{4}[A-Z]{1}[0-9A-Z]{1}Z[0-9A-Z]{1}$/', which is SIXTEEN characters
+ * wide — so every genuine 15-character GSTIN was refused with the message "is not a 15-character GSTIN",
+ * and an admin reading that would go check a correct number and find nothing wrong with it. _profile.php
+ * owns the app's rule (SP_GSTIN_RE) and is loaded by every page that shows this form, so use it when it is
+ * there. The literal below is byte-identical to it, and tools/sttest/branches.php compares the two
+ * strings — that is what keeps a fallback copy from becoming a second opinion.
+ */
+function spb_gstin_re(): string
+{
+    if (defined('SP_GSTIN_RE')) { return (string) constant('SP_GSTIN_RE'); }
+    return '/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/';
+}
+
+/**
  * Read the branch rows out of a create-client POST.
  *
  * Field naming: the form sends br_code[0], br_name[0], br_city[0] … because a repeating fieldset is
@@ -184,7 +201,7 @@ function sp_branch_post(?array $post = null): array
         $seenCode[$cd] = 1; $seenName[$low] = 1;
 
         $g = strtoupper($cell($gstins, $i));
-        if ($g !== '' && !preg_match('/^[0-9][0-9A-Z][0-9A-Z][A-Z]{5}[0-9]{4}[A-Z]{1}[0-9A-Z]{1}Z[0-9A-Z]{1}$/', $g)) {
+        if ($g !== '' && !preg_match(spb_gstin_re(), $g)) {
             $errors['br_gstin_' . $i] = $at . ': "' . $g . '" is not a 15-character GSTIN.';
             $g = '';
         }
