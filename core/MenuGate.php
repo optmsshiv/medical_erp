@@ -84,6 +84,7 @@ final class MenuGate
            matrix rather than being chrome only. Missing row = allow, so uploading this changes nothing
            for an existing tenant until somebody unticks the box in Settings > Roles & Permissions. */
         'notifications.php'       => ['Notifications', []],
+        'branch.php'              => ['Branches', []],
         'help-support.php'        => ['Help & Support', []],
     ];
 

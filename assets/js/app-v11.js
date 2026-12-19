@@ -34,7 +34,7 @@ window.MF = window.MF || {};
   /* Set when the SERVER answered with an error. A 500 is not an offline condition, and saying so
      in one place only is what let a broken bootstrap.php masquerade as "sign in with internet". */
   MF.serverError = 0; MF.failedEndpoint = '';
-  MF.build = 'app-v11.pilot22';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot23';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -975,6 +975,10 @@ window.MF = window.MF || {};
      The group containing the active page auto-expands. */
   const NAV = [
     { label: 'Dashboard', icon: 'grid-1x2-fill', page: 'dashboard', href: 'dashboard.php' },
+    /* R118: page 'branch' matches <body data-page="branch"> on branch.php, so itemActive() lights it
+       up without anything else being wired. The LABEL is a placeholder on purpose — see E10: the chrome
+       block repaints it to name the branch the server says you are viewing. */
+    { label: 'Branches', icon: 'buildings', page: 'branch', href: 'branch.php' },
     {
       label: 'Sales', icon: 'cart-check', items: [
         { label: 'Retail POS', icon: 'cart3', page: 'retail-pos', href: 'retail-pos.php' },
@@ -1920,6 +1924,11 @@ window.MF = window.MF || {};
     if (html === lastNavHtml && el.firstElementChild) return;
     lastNavHtml = html;
     el.innerHTML = html;
+    /* R118: NAV is a const literal, so "Branch · Ring Road" cannot be computed where the menu is declared.
+       The chrome block holds the name api/v1/topbar.php reported for this request and repaints the link's
+       text node here, after every render. Guarded: a page whose app.js predates the chrome block still
+       renders the menu, it just carries the generic title. */
+    if (MF.navBranchLabel) { MF.navBranchLabel(); }
 
     el.querySelectorAll('.mf-nav-parent').forEach((btn) => btn.addEventListener('click', () => {
       const g = btn.closest('.mf-nav-group');
@@ -2245,6 +2254,38 @@ window.MF = window.MF || {};
          When canSwitch is false the menu is R116's read-only list, character for character. */
       const sc = c.scope || {};
       const canSwitch = sc.canSwitch === true && Array.isArray(sc.options) && sc.options.length > 0;
+      /* ---- R118 ask 3 · the sidebar entry names the branch this request is looking at ----------------
+         NAV in app.js is a const literal, so "Branch · Ring Road" cannot be computed where the menu is
+         declared; patch9 E10 calls MF.navBranchLabel() at the end of every renderSidebar() instead, which is
+         why an intercepted page swap cannot silently revert the title. Three rules this keeps:
+           · nodeValue, never innerHTML — a branch name is data out of locations.name and it must not be able
+             to arrive as markup;
+           · no scope from the server, no claim: the item stays "Branches". Picking list[0] was the mistake the
+             top-bar chip already made once (see the store-name note above), and the sidebar is a worse place
+             to repeat it because the title reads as a fact about the account, not about the moment;
+           · the whole name always goes in the title attribute, so clipping never costs information. */
+      MF._branchScopeName = (sc.known === true && sc.id !== null && sc.id !== undefined && sc.name)
+        ? String(sc.name) : '';
+      MF.navBranchLabel = function () {
+        const sb = document.getElementById('mf-sidebar');
+        if (!sb) { return false; }
+        const link = sb.querySelector('a[data-mf-page="branch"]');
+        if (!link) { return false; }
+        const nm = String(MF._branchScopeName || '');
+        const want = nm ? ('Branch \u00b7 ' + clipTxt(nm, 15)) : 'Branches';
+        const tn = link.lastChild;
+        if (tn && tn.nodeType === 3) {
+          if (tn.nodeValue !== want) { tn.nodeValue = want; }
+        } else if (link.textContent !== want) {
+          /* an icon-only or wrapped label from a future render: textContent keeps it text */
+          link.textContent = want;
+        }
+        link.title = nm
+          ? ('You are viewing ' + nm + '. The numbers on that screen follow this branch.')
+          : 'Every branch together. The numbers follow the whole store.';
+        return true;
+      };
+      MF.navBranchLabel();
       const stats = {};
       list.forEach((b2) => { stats[String(b2.id)] = b2; });
       const bm = document.getElementById('mfBranchMenu');

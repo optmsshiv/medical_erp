@@ -73,17 +73,17 @@ $BUILDS = [
     'assets/js/app.js' => [
         '00fdca17a06aa256d4a899f6540e6727' => ['pilot18', 136661, 'store-profile round (R107)', 'topbar-upgrade/assets/js/app.js'],
         'e013f73625be894b773dbb788843e8dc' => ['pilot19', 164725, 'R114 top bar: bell, FY chip, profile modal', 'topbar-upgrade/assets/js/app.js'],
-        '1093a340ba5928a2e6f2b08a4bf47061' => ['pilot22', 177389, 'R117 top bar: the branch chip is now the branch switcher', 'topbar-upgrade/assets/js/app.js'],
+        '449be532edd8555f983fda8427f07cb8' => ['pilot23', 180258, 'R117 top bar: the branch chip is now the branch switcher', 'topbar-upgrade/assets/js/app.js'],
     ],
     'assets/js/app-v11.js' => [
         '00fdca17a06aa256d4a899f6540e6727' => ['pilot18', 136661, 'store-profile round (R107)', 'topbar-upgrade/assets/js/app-v11.js'],
         'e013f73625be894b773dbb788843e8dc' => ['pilot19', 164725, 'R114 top bar: bell, FY chip, profile modal', 'topbar-upgrade/assets/js/app-v11.js'],
-        '1093a340ba5928a2e6f2b08a4bf47061' => ['pilot22', 177389, 'R117 top bar: the branch chip is now the branch switcher', 'topbar-upgrade/assets/js/app-v11.js'],
+        '449be532edd8555f983fda8427f07cb8' => ['pilot23', 180258, 'R117 top bar: the branch chip is now the branch switcher', 'topbar-upgrade/assets/js/app-v11.js'],
     ],
     'core/MenuGate.php' => [
         '14355cae916976efb87f767734f661f1' => ['R81', 0, 'WhatsApp/Offline Billing labels gated, ownerExists() absent', 'topbar-upgrade/core/MenuGate.php'],
         'dabfc3f49400729469dfd4f2f42bcd53' => ['R107', 30804, 'role matrix rounds, includes dashboard.php + ownerExists()', 'topbar-upgrade/core/MenuGate.php'],
-        'b437999f05a242ca76f23b1df97c4ffc' => ['R115', 31234, 'R115 gate map (35 file keys)', 'topbar-upgrade/core/MenuGate.php'],
+        '430ca1194b7b11ab01d5a127faccd9a2' => ['R115', 31289, 'R115 gate map (36 file keys)', 'topbar-upgrade/core/MenuGate.php'],
     ],
     'settings.php' => [
         '6ac6ce90b886ccfca9a43ee6694706f0' => ['R107d', 91437, '46-item role matrix', 'store-settings-admin/settings.php'],
@@ -101,12 +101,12 @@ $DELIV = [
     'api/v1/topbar.php' => ['09c73194a37ca21cc9d65b3ca2b69290', 26935, 'topbar-upgrade'],
     'api/v1/users.php' => ['be12b0e85e5e088a93362782ec6c4fb7', 34460, 'store-settings-admin'],
     'api/v1/wholesale.php' => ['e73b7b6d373789679420d910c1e4ba83', 17014, 'store-settings-admin'],
-    'assets/js/app-v11.js' => ['1093a340ba5928a2e6f2b08a4bf47061', 177389, 'topbar-upgrade'],
-    'assets/js/app.js' => ['1093a340ba5928a2e6f2b08a4bf47061', 177389, 'topbar-upgrade'],
+    'assets/js/app-v11.js' => ['449be532edd8555f983fda8427f07cb8', 180258, 'topbar-upgrade'],
+    'assets/js/app.js' => ['449be532edd8555f983fda8427f07cb8', 180258, 'topbar-upgrade'],
     'bootstrap.php' => ['e37190519b7424c408f7753542db0a42', 13132, 'store-profile-upgrade'],
     'core/Fy.php' => ['dcacb10b47e81988baabfe785f3a6d79', 5192, 'topbar-upgrade'],
-    'core/MenuGate.php' => ['b437999f05a242ca76f23b1df97c4ffc', 31234, 'topbar-upgrade'],
-    'core/Scope.php' => ['6314f5a8597a35adfac413102cf08c74', 15226, 'topbar-upgrade'],
+    'core/MenuGate.php' => ['430ca1194b7b11ab01d5a127faccd9a2', 31289, 'topbar-upgrade'],
+    'core/Scope.php' => ['71d5d11ec658cca0419138495e9a31d1', 15808, 'topbar-upgrade'],
     'help-support.php' => ['91bc2fb200fbfd0b1ca9fa6e6c8ae3b3', 23857, 'topbar-upgrade'],
     'notifications.php' => ['e4bcd1a7f33f9f4bcd093962dfc881c4', 18244, 'topbar-upgrade'],
     'settings.php' => ['0143039a7e266958593bcd15656c638d', 91800, 'store-settings-admin'],
@@ -723,9 +723,9 @@ $sp_files = [
         'api/v1/settings.php' => [4548, 'c09d1d526cd22c0be5e8d6ce30e7619b', 21341, '4ba447ca6a854c6ab86fd30de7208e71'],
         'api/v1/users.php' => [20054, 'd57a4836b731d34d85fd072f339551a8', 34460, 'be12b0e85e5e088a93362782ec6c4fb7'],
         'api/v1/wholesale.php' => [15854, '57049b7152d9a564b9769bdcca412f86', 17014, 'e73b7b6d373789679420d910c1e4ba83'],
-        'assets/js/app.js' => [136661, '00fdca17a06aa256d4a899f6540e6727', 177389, '1093a340ba5928a2e6f2b08a4bf47061'],
-        'assets/js/app-v11.js' => [136661, '00fdca17a06aa256d4a899f6540e6727', 177389, '1093a340ba5928a2e6f2b08a4bf47061'],
-        'core/MenuGate.php' => [30804, 'dabfc3f49400729469dfd4f2f42bcd53', 31234, 'b437999f05a242ca76f23b1df97c4ffc'],
+        'assets/js/app.js' => [136661, '00fdca17a06aa256d4a899f6540e6727', 180258, '449be532edd8555f983fda8427f07cb8'],
+        'assets/js/app-v11.js' => [136661, '00fdca17a06aa256d4a899f6540e6727', 180258, '449be532edd8555f983fda8427f07cb8'],
+        'core/MenuGate.php' => [30804, 'dabfc3f49400729469dfd4f2f42bcd53', 31289, '430ca1194b7b11ab01d5a127faccd9a2'],
         'api/v1/topbar.php' => [0, '', 26935, '09c73194a37ca21cc9d65b3ca2b69290'],
         'core/Fy.php' => [0, '', 5192, 'dcacb10b47e81988baabfe785f3a6d79'],
         'help-support.php' => [0, '', 23857, '91bc2fb200fbfd0b1ca9fa6e6c8ae3b3'],
@@ -1111,7 +1111,7 @@ echo '<table><tr><th>check</th><th>result</th><th>detail</th></tr>';
 
 /* BEGIN PHASE3 HASHES */
 $p3Want = [
-    'core/Scope.php' => ['6314f5a8597a35adfac413102cf08c74', 15226],
+    'core/Scope.php' => ['71d5d11ec658cca0419138495e9a31d1', 15808],
     'api/v1/scope.php' => ['5735a8710a3bc8d25fa5606a3208d579', 5341],
 ];
 /* END PHASE3 HASHES */
@@ -1187,6 +1187,104 @@ if (!$tenants) {
                 row(null, $name . ' · present but inert', 'the columns exist and nobody is pinned: no screen changes today. '
                     . 'Pin a person (super-admin › Branches › Staff) or run phase3-backfill.sql to assign the stock.');
             }
+            /* counters: the ask of 19 Dec wants a per-branch invoice counter. On this install `counters`
+               already exists as a table, so it has to be read before anything is built on top of that name. */
+            $ctrN = -1; $ctrCols = [];
+            try {
+                $ctrCols = array_map('strval', $tq10->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS
+                                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'counters'
+                                        ORDER BY ORDINAL_POSITION")->fetchAll(PDO::FETCH_COLUMN));
+                $ctrN = (int) $tq10->query('SELECT COUNT(*) FROM counters')->fetchColumn();
+            } catch (Throwable $e) { $ctrCols = []; $ctrN = -1; }
+            row(null, $name . ' · counters table', $ctrCols
+                ? implode(', ', $ctrCols) . ' · ' . $ctrN . ' row(s)'
+                  . (in_array('location_id', $ctrCols, true) ? ' — already branch-aware' : ' — no location_id, so these rows are not per branch')
+                : 'no counters table in this database');
+
+            /* (c2) THE TRANSFER-TABLE QUESTION, answered by the server instead of by me.
+               api/v1/stock-transfers.php (sent to me 19 Dec, `stock-transfer-2.html`) inserts
+               from_counter_id / to_counter_id. The structure dump I was given declares
+               from_location_id / to_location_id, both NOT NULL, both FOREIGN KEY to locations(id). Both
+               cannot be true of one running server, and phase 3 must not guess: a branch filter written
+               against the column that is NOT there matches zero rows, which reads as "this branch has no
+               stock movements" instead of error 1054. So the self-check prints the columns this database
+               actually holds. PASS means the live endpoint and the live table agree; CHECK means they do
+               not, and says which half to change. It is deliberately never FAIL: the file on the server
+               may be an older screen I have never seen, and accusing a correct upload is the one thing
+               section 9 and 10 exist not to do. */
+            $stCols = [];
+            try {
+                $stCols = $tq10->query("SELECT COLUMN_NAME, IS_NULLABLE, COLUMN_DEFAULT, DATA_TYPE
+                                        FROM information_schema.COLUMNS
+                                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'stock_transfers'
+                                        ORDER BY ORDINAL_POSITION")->fetchAll(PDO::FETCH_ASSOC);
+            } catch (Throwable $e) { $stCols = []; }
+            if (!$stCols) {
+                row(null, $name . ' · transfer table', 'no stock_transfers table here — nothing to scope, and the stock-transfer screen has nowhere to write');
+            } else {
+                $cn = array_map('strval', array_column($stCols, 'COLUMN_NAME'));
+                $hasLoc = in_array('from_location_id', $cn, true) && in_array('to_location_id', $cn, true);
+                $hasCtr = in_array('from_counter_id', $cn, true) && in_array('to_counter_id', $cn, true);
+                /* every column the endpoint says it is writing, minus every one that exists */
+                /* exactly the keys api/v1/stock-transfers.php passes to StockTransfer::create() — read
+                   out of the file the client sent, not assumed. `status` is NOT among them, which is its
+                   own finding (see $mustButEmpty below). */
+                $writes = ['medicine_id', 'batch_id', 'qty', 'from_counter_id', 'to_counter_id',
+                           'notes', 'transferred_by'];
+                $unknown = array_values(array_diff($writes, $cn));
+                $mustButEmpty = [];
+                foreach ($stCols as $c) {
+                    if ($c['IS_NULLABLE'] === 'NO' && $c['COLUMN_DEFAULT'] === null
+                        && strtolower($c['COLUMN_NAME']) !== 'id' && stripos($c['DATA_TYPE'], 'int') !== false
+                        && !in_array(strtolower($c['COLUMN_NAME']), ['medicine_id', 'batch_id', 'qty'], true)) {
+                        $mustButEmpty[] = $c['COLUMN_NAME'];
+                    }
+                }
+                $spell = $hasLoc && $hasCtr ? 'BOTH spellings'
+                    : ($hasLoc ? 'LOCATION columns' : ($hasCtr ? 'COUNTER columns' : 'NEITHER branch nor counter columns'));
+                $detail = implode(', ', $cn) . ' — ' . $spell;
+                if ($hasCtr && !$hasLoc) {
+                    row(true, $name . ' · transfer table', $detail
+                        . ' — the live endpoint and the live table agree. Phase 3 cannot filter transfers by branch, because this table has no branch column at all: adding one is the step, not a patch.');
+                } elseif ($hasLoc && !$hasCtr) {
+                    row(null, $name . ' · transfer table', $detail
+                        . ' — the copy of api/v1/stock-transfers.php I was given writes ' . implode(', ', $unknown)
+                        . ', which do not exist here: that INSERT cannot run on this server (MySQL 1054). Either this table is the truth and the file is from another install, or the file is live and this screen has never saved a transfer. Tell me which and I will patch against it.'
+                        . ($mustButEmpty ? '  (NOT NULL with no default, so even a correct INSERT fails if they are omitted: ' . implode(', ', $mustButEmpty) . ')' : '')
+                        . '  Note what this table records: the endpoint comments that a transfer moves stock between counters at the SAME store and deliberately leaves batches.quantity untouched, and it writes transferred_by as NULL with a TODO — so an inter-branch transfer with an audit trail does not exist here today, whichever spelling the columns use.');
+                } else {
+                    row(null, $name . ' · transfer table', $detail
+                        . ' — no column names a branch or a desk, so transfers are store-wide by definition'
+                        . ($unknown ? '; the endpoint also writes ' . implode(', ', $unknown) : ''));
+                }
+            }
+            /* (c3) the consequence nobody asked about. From the dump, read this turn:
+                 `from_location_id` / `to_location_id` are int UNSIGNED NOT NULL with
+                 FOREIGN KEY (stock_transfers_ibfk_3 / _4) REFERENCES locations(id), and `status` is
+                 enum('completed','cancelled') NOT NULL DEFAULT 'completed'. The live endpoint writes
+                 counter ids instead. If a tenant's counters and locations share ids — which they do, both
+                 start at 1 — the FK is SATISFIED and the INSERT succeeds, storing "desk 1 → desk 2" as
+                 "branch 1 → branch 2". No error, no warning, and every existing row is then a wrong route.
+                 That is why this row counts the rows instead of only naming the columns. */
+            $trN = -1;
+            try { $trN = (int) $tq10->query('SELECT COUNT(*) FROM stock_transfers')->fetchColumn(); } catch (Throwable $e) { $trN = -1; }
+            if ($trN > 0 && !empty($hasLoc) && empty($hasCtr) && $ctrN > 0) {
+                $overlap = 0;
+                try {
+                    $overlap = (int) $tq10->query('SELECT COUNT(*) FROM stock_transfers t
+                        WHERE EXISTS (SELECT 1 FROM counters c WHERE c.id = t.from_location_id)
+                           OR EXISTS (SELECT 1 FROM counters c2 WHERE c2.id = t.to_location_id)')->fetchColumn();
+                } catch (Throwable $e) { $overlap = $trN; }
+                row(false, $name . ' · transfer rows', $trN . ' row(s) in stock_transfers, and this table uses the LOCATION columns while
+                    api/v1/stock-transfers.php writes counter ids — ' . $overlap . ' row(s) have a from/to value that also names a
+                    counter. If that screen has been used on this tenant, those rows are desk-to-desk movements stored as branch
+                    routes. Do not build the inter-branch transfer screen on top of this table until the two are separated.');
+            } else {
+                row(null, $name . ' · transfer rows', $trN < 0 ? 'stock_transfers could not be counted'
+                    : ($trN === 0 ? '0 rows — nothing stored, so a wrong spelling costs nothing and the table can be reshaped freely'
+                                  : $trN . ' row(s) stored'));
+            }
+
             /* (d) include the resolver and make it answer for a real row of this tenant */
             if (is_file($root . '/core/Scope.php') && !class_exists('Scope')) { require_once $root . '/core/Scope.php'; }
             if (class_exists('Scope') && in_array('users', $have, true)) {
@@ -1237,6 +1335,209 @@ echo '<div class="note"><b>What this section cannot prove.</b> It shows the bran
    . 'file by file. Until then a screen shows the whole store and says so, rather than wearing the branch '
    . 'name in the header.</div>';
 /* END SECTION 10 */
+
+/* -----------------------------------------------------------------------------
+   SECTION 11 — R118: the BRANCH PAGE, and whether it can tell the truth here
+   branch.php draws its figures by including api/v1/branch.php, which is the first endpoint in this
+   application to ask core/Scope.php for a filter. That makes two new failures possible on a live server,
+   and neither is visible in a file listing:
+     (a) an OLD core/Scope.php next to a NEW branch.php. where() used to return ' AND slocation_id = 3' —
+         a fragment PHP is happy with, MySQL answers 1054, and an endpoint written to degrade quietly turns
+         that into an empty panel. So this section CALLS where() and reads the separator back.
+     (b) a feed that answers, but answers with SQL errors it has hidden in claims.degraded. The row prints
+         the first few names, because "the screen is empty" and "this tenant has no stock_transfers table"
+         look identical from the top and are different things to fix.
+   The feed is executed the way the page executes it — same Tenant, same Auth, same file, same return
+   flag — inside output buffering with display_errors off, so a warning cannot land in the middle of this
+   table. If the include dies outright, the shutdown row below says so instead of leaving a half page.
+   ----------------------------------------------------------------------------- */
+echo '<h2><span class="num">11</span>R118 · the Branch page (can it be honest here?)</h2>';
+echo '<table><tr><th>check</th><th>result</th><th>detail</th></tr>';
+
+/* BEGIN BRPID HASHES */
+$bpWant = [
+    'branch.php' => ['0edf747d2fb9324203d49e0e54a76112', 33206],
+    'api/v1/branch.php' => ['4d208b6942fe617dfa3a27857cbf72e0', 19296],
+];
+/* END BRPID HASHES */
+
+$bpWhy = [
+    'branch.php'        => 'the screen itself — sidebar entry, KPI cards, per-branch table, movements feed',
+    'api/v1/branch.php' => 'the feed it draws from; this is the file that calls Scope::where() for the first time',
+];
+foreach ($bpWant as $bpRel => $bpWv) {
+    $bpTxt = read_file_at(__DIR__ . '/' . $bpRel);
+    if ($bpTxt === null) {
+        row(false, $bpRel . ' present', 'NOT FOUND next to this script — upload ' . $bpWhy[$bpRel]);
+        continue;
+    }
+    $bpMd5 = md5($bpTxt);
+    $bpNew = ($bpMd5 === $bpWv[0]);
+    row($bpNew, $bpRel . ' md5', ($bpNew ? 'md5 ' . $bpMd5 . ' = the build I tested (' . strlen($bpTxt) . ' B) — ' . $bpWhy[$bpRel]
+        : 'md5 ' . $bpMd5 . ', ' . strlen($bpTxt) . ' B — not the build I tested (' . $bpWv[1] . ' B). Upload the copy from phase4/'));
+}
+
+/* (a) the alias separator, on this server, with this copy of Scope.php */
+$bpScope = read_file_at(__DIR__ . '/core/Scope.php');
+if ($bpScope === null) {
+    row(false, 'core/Scope.php readable', 'the Branch page cannot filter anything without it — upload core/Scope.php from phase3/ or phase4/');
+} elseif (!class_exists('Scope')) {
+    require_once __DIR__ . '/core/Scope.php';
+    row(true, 'core/Scope.php loads', 'class Scope is defined');
+} else {
+    row(true, 'core/Scope.php loads', 'already loaded by section 10');
+}
+if (class_exists('Scope') && method_exists('Scope', 'where')) {
+    $bpFrag = Scope::where($GLOBALS['OPTMS_DB'] ?? $GLOBALS['DB'] ?? null, 's');
+    if ($bpFrag === '') {
+        row(null, 'Scope::where() with an alias', 'returned an empty fragment — no branch is in force for this session, which is normal and means the Branch page will show the whole store');
+    } elseif (strpos($bpFrag, 's.location_id') !== false) {
+        row(true, 'Scope::where() with an alias', '\'' . $bpFrag . '\' — qualified correctly, so branch.php can filter');
+    } else {
+        row(false, 'Scope::where() with an alias', '\'' . $bpFrag . '\' — this is the pre-R118 file: the alias and the column are glued together, MySQL answers 1054 and every panel on branch.php comes back blank. Upload core/Scope.php from phase4/.');
+    }
+} else {
+    row(false, 'Scope::where() callable', 'class Scope has no where() — this is not the file that ships with phase 3');
+}
+
+/* (b) run the feed the way the page runs it */
+$bpRan = false;
+$bpOut = null;
+$bpErr = null;
+/* optms-selfcheck.php deliberately does not load the app's middleware — an earlier round made that a fatal
+   500 by requiring tenant.php at the top of a script that opens its own database connection. So running the
+   real feed here is opt-in: append ?runfeed=1 to this script's URL and the three files the endpoint needs are
+   required, then api/v1/branch.php is included exactly as branch.php includes it. Without it this section
+   still proves the hashes, the resolver and the menu, and says plainly which row it did not get to run. */
+/* Three preconditions, each with its own sentence, because each has a different fix and the client is the
+   one reading this table:
+     · the app files must be visible from here  → upload this script into the app root;
+     · somebody must be signed in               → api/v1/branch.php answers an anonymous caller with a 401
+       that ENDS the request (Json::error exits), which would take the rest of this page down with it;
+     · runfeed must be asked for                → this script does not load the app middleware by default. */
+$bpMissing = [];
+foreach (['middleware/tenant.php', 'core/Auth.php', 'core/Json.php'] as $bpNeed) {
+    if (!is_file(__DIR__ . '/' . $bpNeed)) { $bpMissing[] = $bpNeed; }
+}
+$bpSigned = class_exists('Auth') ? (method_exists('Auth', 'check') && Auth::check()) : !empty($_SESSION['auth_user']['id']);
+$bpCanRun = !$bpMissing && $bpSigned && !empty($_GET['runfeed']);
+/* This line used to be followed by a second, narrower gate: "if runfeed was asked for, re-census the files and
+   run anyway". It dropped the signed-in condition, so `optms-selfcheck.php?runfeed=1` opened by a LOGGED-OUT
+   browser set $bpCanRun true, included api/v1/branch.php, and took the 401 path — Json::error exits, which ends
+   the request and leaves the rest of this page unsent, with only the shutdown row printed. One condition,
+   computed once, is the fix; and the harness now runs that exact URL signed-out to prove the page survives it.
+   The file census above is also not repeated here on purpose: api/v1/branch.php loads tenant.php with a plain
+   require, so a second load of an unguarded class declaration would itself be a fatal — this section only ever
+   asks whether the files EXIST and lets the endpoint pull in what it needs, the way the page does. */
+$bpSnap = isset($_SESSION) && is_array($_SESSION) ? $_SESSION : null;
+$bpDe0 = @ini_set('display_errors', '0');
+$GLOBALS['SEC11_DONE'] = false;
+register_shutdown_function(function () {
+    if (!empty($GLOBALS['SEC11_DONE'])) { return; }
+    echo '<tr class="bad"><td class="m">FAIL</td><td>branch feed executed</td>'
+       . '<td class="d">api/v1/branch.php stopped this script outright. Nothing else on this page can be '
+       . 'trusted: report the line above it (or a screenshot of the last row that printed).</td></tr>';
+});
+if ($bpCanRun) {
+    $bpRan = true;
+    ob_start();
+    try {
+        $GLOBALS['OPTMS_BRANCH_RETURN'] = true;
+        $bpOut = include __DIR__ . '/api/v1/branch.php';
+        unset($GLOBALS['OPTMS_BRANCH_RETURN']);
+    } catch (Throwable $bpT) {
+        $bpErr = get_class($bpT) . ': ' . $bpT->getMessage();
+    }
+    $bpEchoed = (string) ob_get_clean();
+    @ini_set('display_errors', $bpDe0);
+    if ($_SESSION !== $bpSnap) { $_SESSION = $bpSnap; }   /* section 10 promised to restore the session */
+} else {
+    $bpEchoed = '';
+    if ($bpMissing) {
+        row(false, 'branch feed executed', 'this script cannot see ' . implode(', ', $bpMissing)
+            . ' — upload optms-selfcheck.php into the app root, not a subfolder');
+    } elseif (!$bpSigned) {
+        row(null, 'branch feed executed', 'nobody is signed in to this session, and api/v1/branch.php answers an '
+            . 'anonymous caller with a 401 that ends the request. Open branch.php in the browser instead — the '
+            . 'sidebar should read "Branches", and the box at its foot names any figure this database could not supply.');
+    } else {
+        row(null, 'branch feed executed', 'not run: this script does not load the app middleware unless asked. '
+            . 'Reload as optms-selfcheck.php?runfeed=1 to execute the feed here, or open branch.php directly.');
+    }
+}
+if ($bpRan) {
+    if ($bpErr !== null) {
+        row(false, 'branch feed executed', $bpErr);
+    } elseif (!is_array($bpOut) || !isset($bpOut['scope'], $bpOut['branches'], $bpOut['totals'])) {
+        row(false, 'branch feed executed', 'did not return the expected array'
+            . (trim($bpEchoed) !== '' ? ' and printed ' . strlen($bpEchoed) . ' B of text first: ' . substr($bpEchoed, 0, 90) : ''));
+    } else {
+        $bpBad = [];
+        foreach ((array) ($bpOut['claims']['degraded'] ?? []) as $bpD) {
+            if (preg_match('/Unknown column|doesn\'t exist|base table|1054|1146|1109/i', (string) $bpD)) { $bpBad[] = $bpD; }
+        }
+        if ($bpBad) {
+            row(false, 'branch feed queries', count($bpBad) . ' schema error(s) on this tenant: '
+                . implode(' | ', array_slice($bpBad, 0, 3)));
+        } else {
+            row(true, 'branch feed queries', 'ran clean against this database. '
+                . count((array) ($bpOut['branches'] ?? [])) . ' branch row(s), '
+                . (empty($bpOut['scope']['installed']) ? 'the split is NOT installed here (phase3.sql not run) — the page will say so' : 'the split is installed')
+                . (($bpDeg = count((array) ($bpOut['claims']['degraded'] ?? []))) ? '; ' . $bpDeg . ' figure(s) unavailable, named on the screen' : ''));
+        }
+        $bpSc = $bpOut['scope'];
+        /* null, not false: a tenant that has not run phase3.sql is in the state eleven of them will be in
+           tomorrow morning, and the page is correct about it. Section 10's rule, kept here — the self-check
+           describes a missing migration, it never blames an upload for it. */
+        row(!empty($bpSc['installed']) || !empty($bpOut['singleShop']) ? true : null, 'branch page will show a comparison',
+            !empty($bpSc['installed'])
+                ? ('users.location_id exists; scope resolved to ' . ($bpSc['id'] === null ? 'the whole store' : $bpSc['name'])
+                   . ($bpSc['canSwitch'] ? ', and this session may switch' : ', and this session may not switch'))
+                : (($bpOut['singleShop'] ?? false)
+                    ? 'no locations table on this tenant: the page reports a single shop instead of an empty branch list'
+                    : 'phase3.sql has not been run on this tenant: every figure is the whole store, and the page says so'));
+        $bpTf = $bpOut['transfers']['shape'] ?? 'absent';
+        row(true, 'movements will be labelled', $bpTf === 'branch' ? 'branch-to-branch (from_location_id / to_location_id)'
+            : ($bpTf === 'desk' ? 'DESK movements (from_counter_id): these are counter transfers inside one shop, and the page prints that sentence rather than calling them inter-branch'
+            : ($bpTf === 'both' ? 'AMBIGUOUS — the table carries both spellings; read the transfer-rows row in section 10 before building on it'
+            : 'there is no stock_transfers table here')));
+        /* session_start() inside the feed, in a script that has already printed a table, produces exactly one
+           notice about headers — on a real page load there is no output yet, so it is this script's own shape,
+           not a fault in what was uploaded. Everything else that comes out of the include is a genuine FAIL. */
+        $bpStray = trim((string) preg_replace('/(Warning|Notice):\\s+session_start\\(\\)[^\\n]*/i', '', $bpEchoed));
+        if ($bpStray !== '') {
+            row(false, 'branch feed prints nothing extra', 'it echoed ' . strlen($bpStray) . ' B before returning: ' . substr($bpStray, 0, 90));
+        } else {
+            row(true, 'branch feed prints nothing extra', 'no stray output, so no warning can land inside the page');
+        }
+    }
+    $GLOBALS['SEC11_DONE'] = true;
+} elseif (isset($bpEchoed) && $bpEchoed !== '') {
+    row(false, 'branch feed output', 'unexpected text output: ' . substr($bpEchoed, 0, 90));
+}
+
+/* (c) the two things the browser needs that no PHP test can see */
+$bpJs = read_file_at(__DIR__ . '/assets/js/app.js');
+if ($bpJs === null) {
+    row(null, 'sidebar entry', 'assets/js/app.js is not readable from here, so the menu could not be checked');
+} else {
+    $bpNav = strpos($bpJs, "label: 'Branches'") !== false;
+    row($bpNav, 'sidebar entry', $bpNav
+        ? 'the Branch item is in NAV; its title is repainted with the branch name from api/v1/topbar.php'
+        : 'NOT in this copy of app.js — the sidebar will not show Branch. Expected build: pilot23 (see section 9)');
+}
+$bpGate = read_file_at(__DIR__ . '/core/MenuGate.php');
+$bpGateHas = ($bpGate !== null && strpos($bpGate, "branch.php") !== false);
+row($bpGate === null ? null : $bpGateHas, 'branch.php in the roles matrix',
+    $bpGate === null ? 'core/MenuGate.php not readable from here'
+    : ($bpGateHas
+        ? 'present — unticking "Branches" for a role now hides the item and refuses the URL'
+        : 'absent: a missing row means allow, so the page still works, but it cannot be switched off per role'));
+
+$GLOBALS['SEC11_DONE'] = true;
+echo '</table>';
+
+/* END SECTION 11 */
 
 ?>
 

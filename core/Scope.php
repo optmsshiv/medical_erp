@@ -221,6 +221,12 @@ final class Scope
         if ($id === null) { return ''; }
         $alias = preg_match('/^[A-Za-z_][A-Za-z0-9_]*\.?$/', $alias) ? $alias : '';
         $column = preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $column) ? $column : 'location_id';
+        /* Normalize the separator. where($pdo,'b') used to return ' AND blocation_id = 3' — a fragment
+           that parses as a name, raises MySQL 1054 on the caller's own query, and in an endpoint written to
+           degrade quietly comes back as "no rows" instead of an error. Every phase-3 endpoint conversion
+           passes an alias, so the dot is added here rather than trusted to 36 call sites. An empty alias
+           stays empty: that is the unaliased form (WHERE location_id = 3). */
+        if ($alias !== '' && substr($alias, -1) !== '.') { $alias .= '.'; }
         return ' AND ' . $alias . $column . ' = ' . $id;
     }
 

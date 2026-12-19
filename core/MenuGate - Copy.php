@@ -23,6 +23,12 @@ final class MenuGate
 {
     /** page basename → [ menu label (or '__ANY__'), legacy feature keys ]. */
     private const PAGES = [
+        /* 'Dashboard' is the last row of the Settings matrix that enforced nothing. It was tickable
+           for every role and the tick was written and read back correctly — no page ever consulted
+           it. NOTE for deployment: if any live role has that box UNTICKED, it starts denying
+           dashboard.php the moment this file uploads (that row could always be saved, it just did
+           nothing). Check with:  SELECT role, allowed FROM role_permissions WHERE module='Dashboard';
+           Owner is exempt anyway (privileged short-circuits the matrix). */
         'dashboard.php'          => ['Dashboard', []],
         'retail-pos.php'         => ['Retail POS', []],
         'wholesale-billing.php'  => ['Wholesale Billing', ['wholesale']],
@@ -44,6 +50,14 @@ final class MenuGate
         'schedules.php'          => ['Schedule / Class', []],
         'compliance-reports.php' => ['Compliance Register', ['compliance_export']],
         'payments.php'           => ['Payments', []],
+        /* R82: these two nav items (app.js:1043-1044, Administration group) had NO checkbox of their
+           own — they were listed under 'Store Settings', so the only way to hide the WhatsApp console
+           or Offline Billing was to also switch off Store Settings. They now gate on their own matrix
+           labels. The second element is unchanged: menu_whatsapp / menu_offline_billing remain the
+           super-admin PER-TENANT kill-switches, which apply on top of the role tick.
+           NOTE for existing tenants: a missing row means ALLOW, so tenant-catchup.sql copies each
+           role's current 'Store Settings' value into these two rows before the new default seed runs,
+           otherwise this change would silently open (or close) them on upload. */
         'whatsapp.php'           => ['WhatsApp', ['menu_whatsapp']],
         'offline-admin.php'      => ['Offline Billing', ['menu_offline_billing']],
         'expenses.php'           => ['Expenses', ['expenses']],
@@ -66,6 +80,11 @@ final class MenuGate
                                                  'Due Reports', 'GST']],
         // settings.php bundles six admin tabs; it opens if ANY of them is allowed.
         'settings.php'           => ['__ANY__', ['Users', 'Roles & Permissions', 'Store Settings', 'Invoice Settings', 'Tax Settings', 'Audit Logs']],
+        /* R114: the activity centre reads dues, expiry and prescription queues, so it belongs in the
+           matrix rather than being chrome only. Missing row = allow, so uploading this changes nothing
+           for an existing tenant until somebody unticks the box in Settings > Roles & Permissions. */
+        'notifications.php'       => ['Notifications', []],
+        'help-support.php'        => ['Help & Support', []],
     ];
 
     /* A page whose permission depends on a query parameter. 'GST' and 'GST Reports' both point at
@@ -278,7 +297,14 @@ final class MenuGate
         return $cached = [
             'role'      => $role,
             'effective' => ($role === '' ? 'staff' : $role),
-            'privileged' => ($role === '' ? !self::matrixConfigured()
+            /* A blank role is privileged when there is NO INTENT to deny yet: either the tenant has
+               no permission rows, or it has no owner at all. The second half matters because a NEW
+               client database is now born with a seeded matrix (schema.sql, R81) -- so matrixConfigured()
+               is true on day one, and if provisioning created the first account with an empty role
+               that person would be locked out of Settings on a system they just bought. If no account
+               in the tenant looks like an owner, whoever is signed in IS the owner by elimination.
+               Once any owner-shaped user row exists, a blank role is just staff again. */
+            'privileged' => ($role === '' ? (!self::matrixConfigured() || !self::ownerExists())
                                           : (strpos($role, 'owner') !== false || strpos($role, 'admin') !== false)),
         ];
     }
@@ -288,6 +314,29 @@ final class MenuGate
 
     /** The role used for permission lookups; a blank/legacy value resolves to the schema default. */
     public static function effectiveRole(): string { return self::signedIn()['effective']; }
+
+    /* Does this tenant have an account that looks like an owner? Deliberately the same substring
+       test the app has always used for privilege ('owner' / 'admin'), and deliberately tolerant of
+       both spellings it has stored ('Owner / Admin' and 'owner_admin'). Fails OPEN (returns true ->
+       caller treats blank role as NOT privileged) only on a real answer; if the query itself breaks
+       this returns false, which keeps a blank role privileged -- a broken query must never be the
+       thing that locks a shop owner out of a fresh install. */
+    private static function ownerExists(): bool
+    {
+        static $seen = null;
+        if ($seen !== null) { return $seen; }
+        $seen = true;
+        try {
+            if (class_exists('Tenant') && method_exists('Tenant', 'db')) {
+                $pdo = Tenant::db();
+                $st = $pdo->prepare("SELECT 1 FROM users WHERE status <> 'disabled'
+                    AND (LOWER(role) LIKE '%owner%' OR LOWER(role) LIKE '%admin%') LIMIT 1");
+                $st->execute();
+                $seen = (bool) $st->fetch(PDO::FETCH_NUM);
+            }
+        } catch (Throwable $e) { $seen = true; }
+        return $seen;
+    }
 
     /** True once this tenant has saved at least one permission row. */
     public static function matrixConfigured(): bool { return (bool) self::matrixRows(); }
