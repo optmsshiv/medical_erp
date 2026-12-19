@@ -34,7 +34,7 @@ window.MF = window.MF || {};
   /* Set when the SERVER answered with an error. A 500 is not an offline condition, and saying so
      in one place only is what let a broken bootstrap.php masquerade as "sign in with internet". */
   MF.serverError = 0; MF.failedEndpoint = '';
-  MF.build = 'app-v11.pilot21';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot22';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -2236,23 +2236,89 @@ window.MF = window.MF || {};
           : txt + ' — this store has one location';
         bs.classList.toggle('is-multi', !!br.multi);
       }
+      /* ---- R117 · the chip becomes the switcher, using only what the server already decided --------
+         api/v1/topbar.php sends data.scope = {installed, known, id, name, pinned, canSwitch, options[]},
+         and Scope::options() already includes the synthetic id 0 "All branches" row plus a current flag.
+         canSwitch is computed by core/Scope.php as isManager() && !pinned, so this file never decides
+         permission from a role label: your users.role holds a DISPLAY string ('Owner / Admin'), and a
+         client-side guess at that is exactly how an owner gets locked out of their own switcher.
+         When canSwitch is false the menu is R116's read-only list, character for character. */
+      const sc = c.scope || {};
+      const canSwitch = sc.canSwitch === true && Array.isArray(sc.options) && sc.options.length > 0;
+      const stats = {};
+      list.forEach((b2) => { stats[String(b2.id)] = b2; });
       const bm = document.getElementById('mfBranchMenu');
       if (bm) {
-        bm.innerHTML = `<h6 class="dropdown-header small-xs text-uppercase">Locations</h6>` +
-          (list.length ? list.map((b2) => `<div class="mf-branch">
+        const moveLine = (st) => st
+          ? `${MF.num(st.sent || 0)} out · ${MF.num(st.received || 0)} in${st.lastMove ? ' · last ' + MF.esc(String(st.lastMove).slice(0, 10)) : ''}`
+          : 'No transfers recorded yet';
+        const rows = canSwitch
+          ? sc.options.map((o) => {
+              const id = Number(o.id) || 0;
+              const st = stats[String(id)] || null;
+              const on = o.current === true || (id === 0 && (sc.id === null || sc.id === undefined));
+              return `<button type="button" class="mf-branch mf-switch${on ? ' is-on' : ''}" data-loc="${id}"
+                  data-name="${MF.esc(o.name)}">
+                <div class="mf-branch-ico"><i class="bi bi-${id === 0 ? 'collection' : (o.isMain ? 'house-door-fill' : 'geo-alt-fill')}"></i></div>
+                <div class="flex-grow-1 min-w-0">
+                  <div class="fw-semibold mf-branch-nm" style="font-size:.8rem" title="${MF.esc(o.name)}">${MF.esc(clipTxt(o.name, 24))}`
+                + (id !== 0 && o.code ? `<span class="mf-code-tag">${MF.esc(o.code)}</span>` : '')
+                + (on ? `<span class="mf-main-tag">Viewing</span>` : '')
+                + `</div>
+                  <div class="small-xs text-2">${id === 0 ? 'Every branch combined' : moveLine(st)}</div>
+                </div>
+                <i class="bi ${on ? 'bi-check2 mf-switch-tick' : 'd-none'}"></i>
+              </button>`;
+            }).join('')
+          : (list.length ? list.map((b2) => `<div class="mf-branch">
                 <div class="mf-branch-ico"><i class="bi bi-${b2.isMain ? 'house-door-fill' : 'geo-alt-fill'}"></i></div>
                 <div class="flex-grow-1 min-w-0">
                   <div class="fw-semibold mf-branch-nm" style="font-size:.8rem" title="${MF.esc(b2.name)}">${MF.esc(clipTxt(b2.name, 24))}`
                     + (b2.isMain ? `<span class="mf-main-tag">Main</span>` : '')
                     + (b2.code ? `<span class="mf-code-tag">${MF.esc(b2.code)}</span>` : '')
                     + `</div>
-                  <div class="small-xs text-2">${MF.num(b2.sent || 0)} out · ${MF.num(b2.received || 0)} in${b2.lastMove ? ' · last ' + MF.esc(String(b2.lastMove).slice(0, 10)) : ''}</div>
+                  <div class="small-xs text-2">${moveLine(b2)}</div>
                 </div>
               </div>`).join('')
-            : `<div class="px-3 py-2 small-xs text-2">${MF.esc(br.note || 'This store runs as a single location.')}</div>`) +
-          `<div class="dropdown-divider"></div>
-           <div class="px-3 py-2 small-xs text-2"><i class="bi bi-info-circle me-1"></i>Stock, bills and dues are recorded for the ${list.length > 1 ? 'store as a whole' : 'store'}. ${MF.esc(br.note || '')}</div>
+            : `<div class="px-3 py-2 small-xs text-2">${MF.esc(br.note || 'This store runs as a single location.')}</div>`);
+        bm.innerHTML = `<h6 class="dropdown-header small-xs text-uppercase">${canSwitch ? 'View this store for' : 'Locations'}</h6>` + rows
+          + `<div class="px-3 pb-1 small-xs" id="mfSwitchMsg"></div>`
+          + `<div class="dropdown-divider"></div>
+           <div class="px-3 py-2 small-xs text-2"><i class="bi bi-info-circle me-1"></i>${MF.esc(
+               (sc.installed && sc.note) ? sc.note
+               : `Stock, bills and dues are recorded for the ${list.length > 1 ? 'store as a whole' : 'store'}. ${br.note || ''}`.trim())}</div>
            <a class="dropdown-item mf-qa" href="stock-transfer.php"><span class="mf-qa-ico" style="--c:#0E7490;--b:#E0F2FE"><i class="bi bi-arrow-left-right"></i></span>Move stock between locations</a>`;
+        /* One request at a time, and never a reload the server has not earned. A row already marked
+           is-on is a deliberate no-op: clicking the branch you are viewing must not look like a bug.
+           On success the rows stay disabled on purpose — the page is reloading, and a second write
+           racing that reload would change the scope out from under the numbers being drawn. */
+        if (canSwitch) {
+          const msg = bm.querySelector('#mfSwitchMsg');
+          const btns = Array.prototype.slice.call(bm.querySelectorAll('button.mf-switch'));
+          btns.forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              if (btn.disabled || btn.classList.contains('is-on')) return;
+              const id = parseInt(btn.getAttribute('data-loc'), 10);
+              if (!Number.isFinite(id) || id < 0) return;
+              btns.forEach((b3) => { b3.disabled = true; });
+              if (msg) { msg.textContent = 'Switching…'; msg.className = 'px-3 pb-1 small-xs text-2'; }
+              try {
+                /* MF.Api, not fetch: it carries this app's envelope check (json.ok), the 401 redirect to
+                   login.php, and MF.isOffline() — an offline till must refuse a scope change loudly
+                   instead of queueing one the counter can neither see nor undo. */
+                await MF.Api.post('scope.php', { location_id: id === 0 ? 'all' : id });
+                if (msg) { msg.textContent = 'Now viewing ' + (id === 0 ? 'all branches' : (btn.getAttribute('data-name') || 'that branch')) + '. Reloading…'; }
+                location.reload();
+              } catch (e) {
+                if (msg) {
+                  msg.textContent = 'Not switched: ' + String((e && e.message) || 'the server did not answer').replace(/[.\s]+$/, '') + '.';
+                  msg.className = 'px-3 pb-1 small-xs mf-switch-bad';
+                }
+                btns.forEach((b3) => { b3.disabled = false; });
+              }
+            });
+          });
+        }
       }
       /* A role with these unticked in Settings > Roles & Permissions loses the menu entry AND the
          page (core/MenuGate.php has the rows). The chrome follows the same answer instead of
@@ -2507,6 +2573,18 @@ window.MF = window.MF || {};
       .mf-fy-bar i { display:block; height:100%; background:linear-gradient(90deg,#2E8B78,#176B5B); border-radius:999px; }
       .mf-branch { display:flex; align-items:center; gap:.6rem; padding:.45rem .6rem; border-radius:10px; }
       .mf-branch:hover { background:#F6FAF9; }
+      /* R117: the same rows, when they are clickable. They inherit width/height from .mf-branch so the
+         list does not shift between read-only and switcher mode; :focus-visible because a till keyboard
+         operator has to see where they are, and is-on keeps the hover colour so a ticked row cannot be
+         mistaken for an unpressed one. */
+      button.mf-switch { width:100%; text-align:left; border:0; background:transparent; color:inherit;
+        cursor:pointer; font:inherit; }
+      button.mf-switch:disabled { cursor:default; opacity:.55; }
+      button.mf-switch:focus-visible { outline:2px solid #176B5B; outline-offset:-2px; border-radius:10px; }
+      .mf-branch.is-on { background:#E6F1EE; box-shadow:inset 0 0 0 1px #BFD8D1; }
+      .mf-branch.is-on:hover { background:#E6F1EE; }
+      .mf-switch-tick { color:#0F4D42; font-size:.95rem; }
+      .mf-switch-bad { color:#B42318; }
       .mf-branch-ico { width:28px; height:28px; border-radius:9px; background:#E0F2FE; color:#0E7490;
         display:inline-flex; align-items:center; justify-content:center; }
       .mf-pmodal-dialog { max-width:420px; }
