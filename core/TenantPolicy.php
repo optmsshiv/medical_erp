@@ -87,6 +87,29 @@ final class TenantPolicy
         return is_array($r) && ($r['status'] ?? '') === 'suspended';
     }
 
+    /**
+     * R120 · offline desktop access.
+     *
+     * clients.offline_desktop_enabled is the one control-plane switch that DEFAULTS TO OFF, so it is
+     * deliberately not routed through allowed(), whose entire contract is fail-open: an unreachable
+     * master must never stop a pharmacy selling. Here the opposite is wanted. No tenant row, no column,
+     * or an unreadable master all answer "off", because a till quietly working offline that was never
+     * licensed to is worse than a till that tells the shop to ring you. That trade-off is the reverse of
+     * every other switch in this class, which is why it is written down next to the code.
+     *
+     * @return array{on:bool,why:string}
+     */
+    public static function offlineDesktop(?array $tenant = null): array
+    {
+        $r = self::row($tenant);
+        if (!is_array($r)) { return ['on' => false, 'why' => 'tenant row not readable from the control plane']; }
+        if (!array_key_exists('offline_desktop_enabled', $r)) {
+            return ['on' => false, 'why' => 'clients.offline_desktop_enabled is not on this master yet — run database/2026_12_20_plan_quota.sql'];
+        }
+        $on = (int) ($r['offline_desktop_enabled'] ?? 0) === 1;
+        return ['on' => $on, 'why' => $on ? 'allowed by this client' : 'switched off for this client'];
+    }
+
     public static function allowed(?array $tenant, string $feature): bool
     {
         $r = self::row($tenant);

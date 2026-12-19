@@ -49,6 +49,20 @@ function sp_check_input(): array
         foreach ($r['e'] as $field => $why) { $list[] = ($names[$field] ?? $field) . ' ' . $why; }
         throw new RuntimeException('Store profile was not accepted: ' . implode('; ', $list) . '. Nothing was created.');
     }
+    /* R115 · multi-branch. Validated HERE, in the same pre-provisioning gate that already refuses a
+       bad GSTIN, so a wrong branch code stops the client being created at all rather than being
+       discovered after the database exists. Guarded by is_file(): if _branches.php has not been
+       uploaded yet this must not turn into a fatal, it must behave like the previous round. */
+    if (isset($_POST['branch_mode']) && is_file(__DIR__ . '/_branches.php')) {
+        require_once __DIR__ . '/_branches.php';
+        $spB = sp_branch_post($_POST);
+        if ($spB['errors']) {
+            $spBl = [];
+            foreach ($spB['errors'] as $spBk => $spBerr) { $spBl[] = $spBerr; }
+            throw new RuntimeException('Branch details were not accepted: ' . implode('; ', $spBl) . '. Nothing was created.');
+        }
+    }
+
     if (isset($_POST['logo_data']) && trim((string) $_POST['logo_data']) !== '') {
         $junk = null;
         sp_probe_logo(trim((string) $_POST['logo_data']), $junk);   /* cheap pre-flight: reject before cPanel work */
@@ -79,6 +93,7 @@ function sp_after_provision(array $result): array
     $out = ['written' => 0, 'skipped' => 0, 'code' => '', 'logo' => '', 'notes' => []];
     try {
         require_once __DIR__ . '/_lib.php';
+        require_once __DIR__ . '/_branches.php';
         $sd = strtolower(trim((string) ($result['subdomain'] ?? '')));
         if ($sd === '') { $out['notes'][] = 'no subdomain returned by provisioning'; return $out; }
 
@@ -105,6 +120,29 @@ function sp_after_provision(array $result): array
         $seeded = sp_seed($pdo, $clean, false);
         $out['written'] = $seeded['written'];
         $out['skipped'] = $seeded['skipped'];
+
+        /* ---- R115 · multi-branch at provisioning ---------------------------------------------
+           Every new tenant gets a locations table, because the alternative — adding it later —
+           means a migration over live sales data. branch_mode decides how many rows:
+             single → one Main branch carrying the store profile you just typed
+             multi  → the rows from the form (validated by sp_branch_post)
+             later  → the table exists with a single Main row, so the chip and any later phase have
+                      something to point at, and the owner can add branches themselves.
+           A failure here must NOT fail provisioning: the store is already created and paid for. */
+        $out['branches'] = ['created' => 0, 'updated' => 0, 'main' => '', 'notes' => [], 'table' => 'absent'];
+        try {
+            $bp = sp_branch_post($_POST);
+            foreach ($bp['errors'] as $bk => $berr) { $out['notes'][] = $bk . ': ' . $berr; }
+            foreach ($bp['warnings'] as $bk => $bwarn) { $out['notes'][] = 'note (' . $bk . '): ' . $bwarn; }
+            $brows = $bp['rows'];
+            if ($bp['mode'] !== 'multi' || !$brows) {
+                $brows = [sp_branch_main((string) $clean['store_name'], $clean)];
+            }
+            $out['branches'] = sp_seed_branches($pdo, $brows);
+            foreach ($out['branches']['notes'] as $bn) { $out['notes'][] = 'branch: ' . $bn; }
+        } catch (Throwable $be) {
+            $out['notes'][] = 'branch table could not be created: ' . $be->getMessage();
+        }
         /* Only claim the code once it is actually in the tenant's database. */
         $out['code'] = (string) $clean['store_code'];
 

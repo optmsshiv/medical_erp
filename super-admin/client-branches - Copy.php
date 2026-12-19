@@ -110,7 +110,7 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Branches<?= $cl_ ? ' — ' . $esc($cl_['name']) : '' ?> · OPTMS-RX Admin</title>
 <style>
-<style>
+
     :root {
         --ink:#1A1D27; --ink-2:#5B6270; --ink-3:#8A8F9A; --line:#E5E7F0; --bg:#F4F5F9;
         --brand:#4338CA; --brand-strong:#3730A3; --brand-soft:#EEF0FE; --ring:rgba(67,56,202,.14);
@@ -275,7 +275,7 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
         th:nth-child(3), td:nth-child(3) { display:none; }
         .audit time { width:auto; }
     }
-</style>
+
     /* the fieldset above was written for a form inside the Clients page; this is a page of its own, so
        only the frame differs — same tokens, same card, no new colours */
     .spb-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
@@ -404,6 +404,16 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
                 #spBranchMode input:focus-visible + .sb-card { outline: 2px solid var(--brand, #4338CA);
                     outline-offset: 2px; }
                 #spBranchMode .sb-mode:first-child input:checked + .sb-card .sb-ico { background: #E6F1EE; color: #176B5B; }
+
+                /* `hidden` was not hiding. This page's own stylesheet declares `.field { display:flex }`
+                   (clients.php:90) and `#spBranches` carries class="field full", so an author rule outranked
+                   the browser's default `[hidden] { display:none }` — a client on "Single store" saw the
+                   branch rows and the Add branch button the entire time. Specificity is irrelevant to that
+                   loss: UA rules sit below author rules. Same trap this file already guards with
+                   `.sp-stop[hidden]`, and the fix is written for the hidden state only, so clearing
+                   `hidden` returns the panel to `display:flex`. !important because the create-client page's
+                   other stylesheets are the client's and are not in this file. */
+                #spBranches[hidden] { display:none !important; }
 
                 #spBranches .sb-head { display: flex; align-items: flex-end; justify-content: space-between;
                     gap: 10px; margin: 14px 0 8px; }
@@ -579,16 +589,36 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
                         reindex();
                     }
                     add.addEventListener('click', function () { addRow({}); });
-                    var mode = form ? form.querySelectorAll('[name="branch_mode"]') : [];
-                    for (var m = 0; m < mode.length; m++) {
-                        mode[m].addEventListener('change', function () {
-                            var multi = this.value === 'multi';
-                            box.hidden = !multi;
-                            if (multi && !rows.querySelectorAll('.sb-row').length) {
-                                addRow({ main: true });
-                            }
-                            msg.textContent = '';
-                        });
+                    var modeInputs = form ? form.querySelectorAll('[name="branch_mode"]') : [];
+                    var hasModes = modeInputs.length > 0;
+
+                    /* One function, called on change AND once at load. Two reasons both matter:
+                       - a browser restores a checked radio across a reload without firing `change`, so an
+                         admin who chose "Multiple branches", reloaded the page, and came back would find the
+                         panel hidden with no rows to type into;
+                       - `box.hidden` by itself proved nothing about what is on screen (see the CSS guard
+                         above), so the visible state and the attribute are now set in the same call.
+                       On the branch screen (client-branches.php) there are no radios at all — that page IS
+                       the multi case, and its panel ships without `hidden` — so no radios means shown. */
+                    function syncMode() {
+                        var chosen = hasModes ? form.querySelector('[name="branch_mode"]:checked') : null;
+                        var multi = !hasModes || (!!chosen && chosen.value === 'multi');
+                        box.hidden = !multi;
+                        box.style.display = multi ? '' : 'none';   /* the inline declaration is the belt;
+                                                                       the stylesheet rule is the braces,
+                                                                       and it works with JavaScript off */
+                        /* a disabled control is not submitted: an admin who typed three branches and then
+                           went back to "Single store" must not have those rows ride along invisibly. The
+                           server already ignores them — sp_branch_post() returns no rows unless
+                           branch_mode is multi — this stops the POST carrying them at all. */
+                        var ctl = box.querySelectorAll('input, select, textarea, button');
+                        for (var z = 0; z < ctl.length; z++) { ctl[z].disabled = !multi; }
+                        if (multi && hasModes && !rows.querySelectorAll('.sb-row').length) {
+                            addRow({ main: true });
+                        }
+                    }
+                    for (var m = 0; m < modeInputs.length; m++) {
+                        modeInputs[m].addEventListener('change', function () { msg.textContent = ''; syncMode(); });
                     }
                     if (STATES.length) {
                         var dl = document.createElement('datalist');
@@ -634,6 +664,9 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
                                  address: window.SPB_ADDRESS || '', phone: window.SPB_PHONE || '',
                                  gstin: window.SPB_GSTIN || '' });
                     }
+                    /* after the seeded row, not before it: syncMode() is what disables the controls, and a
+                       row created afterwards would sit enabled inside a hidden panel. */
+                    syncMode();
                 })();
                 </script>
                 

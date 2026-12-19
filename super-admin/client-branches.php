@@ -80,6 +80,19 @@ if ($id > 0) {
     try {
         $master = Database::master();
         $state = sp_branch_page_state(method_exists($master, 'pdo') ? $master->pdo() : $master, $id);
+        /* R120 · the cap is a MASTER fact (clients.max_branches) and the count is a TENANT fact
+           (rows in that tenant's locations table). Read separately, compared once, and never guessed by
+           the form. A master where 2026_12_20_plan_quota.sql has not run has no column at all, and
+           $qbMax stays 0, which falls back to SP_MAX_BRANCHES — the screen keeps working, it just has no
+           quota to show. */
+        $qbMax = 0;
+        try {
+            $qbRow = master()->query('SELECT max_branches FROM clients WHERE id = ' . (int) $id . ' LIMIT 1')->fetch();
+            $qbMax = isset($qbRow['max_branches']) ? (int) $qbRow['max_branches'] : 0;
+        } catch (Throwable $e) { $qbMax = 0; }
+        $qbCeil = defined('SP_MAX_BRANCHES') ? SP_MAX_BRANCHES : 25;
+        $qbCap = $qbMax > 0 ? min($qbMax, $qbCeil) : $qbCeil;
+        $qbHave = count((array) ($state['rows'] ?? []));
     } catch (Throwable $e) {
         $err = $e->getMessage();
     }
@@ -349,8 +362,23 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
                     <div class="sb-head">
                         <label for="sbRow0Name">Branch details
                             <span class="sb-sub">name required, everything else optional</span></label>
-                        <span class="sb-count"><b id="sbCount">1</b> of <?= defined('SP_MAX_BRANCHES') ? SP_MAX_BRANCHES : 25 ?></span>
+                        <span class="sb-count"><b id="sbCount">1</b> of <?= (int) $qbCap ?><?= $qbMax > 0 ? ' on plan' : ' max' ?></span>
                     </div>
+<?php if ($qbHave >= $qbCap) { ?>
+                    <div class="sb-quota" style="margin:0 0 9px;padding:8px 10px;border-radius:10px;font-size:.84rem;
+                         background:<?= $qbHave > $qbCap ? '#FDECEA' : '#FEF3E2' ?>;
+                         border:1px solid <?= $qbHave > $qbCap ? '#F3C4BE' : '#F3D6A6' ?>;
+                         color:<?= $qbHave > $qbCap ? '#9A2E24' : '#8A5A08' ?>">
+                        <?php if ($qbHave > $qbCap) { ?>
+                            This tenant has <b><?= $qbHave ?> branches</b> and its plan allows <b><?= $qbCap ?></b>.
+                            The migration set the cap below reality: you can <b>edit every branch it already has</b>,
+                            but adding one will be refused. Raise the limit on the Clients screen.
+                        <?php } else { ?>
+                            At the plan limit: <b><?= $qbHave ?> of <?= $qbCap ?></b> branches used. Adding another
+                            needs the limit raised on the Clients screen first.
+                        <?php } ?>
+                    </div>
+                    <?php } ?>
                     <div id="sbRows"></div>
                     <div class="sb-foot">
                         <button type="button" class="sb-add" id="sbAdd"><i class="bi bi-plus-lg"></i> Add branch</button>
@@ -487,7 +515,10 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
                 (function () {
                     /* Self-contained: no framework, no external file, and it never assumes the profile
                        script above ran — sp_state_names() is only used to prefill a datalist. */
-                    var MAX = <?= defined('SP_MAX_BRANCHES') ? SP_MAX_BRANCHES : 25 ?>;
+                    /* R120 · the form stops at this client's own cap, not the application ceiling, so nobody is
+                       invited to fill in rows the server will refuse. The ceiling still bounds it:
+                       sp_branch_post() applies min() server-side, and the test suite proves both. */
+                    var MAX = <?= (int) min($qbCap, defined('SP_MAX_BRANCHES') ? SP_MAX_BRANCHES : 25) ?>;
                     var STATES = <?= function_exists('sp_state_names') ? json_encode(array_values(sp_state_names())) : '[]' ?>;
                     var box = document.getElementById('spBranches');
                     var rows = document.getElementById('sbRows');

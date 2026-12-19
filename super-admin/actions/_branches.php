@@ -58,7 +58,7 @@ function spb_cut($t, int $n): string
 }
 
 /** Hard ceiling. A form that lets you type 400 branches on day one is a form nobody trusts. */
-const SP_MAX_BRANCHES = 25;
+if (!defined('SP_MAX_BRANCHES')) { define('SP_MAX_BRANCHES', 25); }   /* R120: _plan_quota.php may already carry it */
 
 /**
  * The DDL, as ONE string, so the self-check and the provisioning hook execute identical text.
@@ -143,10 +143,12 @@ function spb_gstin_re(): string
  * the only way rows survive a server-side validation failure without a JS framework. The index is
  * used for ORDER ONLY — never as the branch id, and never trusted to be contiguous.
  *
+ * @param int $maxBranches          the client's plan quota (clients.max_branches); 0 = no quota supplied
+ * @param int $existingBranchCount  branches this tenant already has, counted in ITS OWN database
  * @return array{mode: string, rows: array<int,array<string,mixed>>, errors: array<string,string>,
  *               warnings: array<string,string>}
  */
-function sp_branch_post(?array $post = null): array
+function sp_branch_post(?array $post = null, int $maxBranches = 0, int $existingBranchCount = 0): array
 {
     $post = $post ?? $_POST;
     $mode = strtolower(trim((string) ($post['branch_mode'] ?? 'single')));
@@ -183,6 +185,24 @@ function sp_branch_post(?array $post = null): array
         $errors['branch_count'] = 'Only ' . SP_MAX_BRANCHES . ' branches can be created at once — '
             . $n . ' were submitted. Add the rest from Store Settings afterwards.';
         $n = SP_MAX_BRANCHES;
+    }
+    /* R120 · the per-client plan quota, enforced HERE rather than in the two screens.
+       Both the create-client form and the branch screen arrive at this function, so a cap checked in
+       either page could be walked around by the other one. The rule is deliberately not `n > cap`:
+       a tenant that already has 3 branches and was migrated to max_branches = 1 must still be able to
+       rename a shop, correct a GSTIN and save. What it must NOT be able to do is GROW. So the ceiling
+       for a save is max(cap, count already there) — you may keep what you have, you may not add.
+       $maxBranches = 0 means "no quota supplied" (an older caller, or a master where R120 has not run),
+       which falls back to the SP_MAX_BRANCHES ceiling above and never invents a limit. */
+    $quota = $maxBranches > 0 ? min($maxBranches, SP_MAX_BRANCHES) : 0;
+    $allowed = $quota > 0 ? max($quota, $existingBranchCount) : SP_MAX_BRANCHES;
+    if ($quota > 0 && $n > $allowed) {
+        $errors['branch_quota'] = 'This client is limited to ' . $quota . ' branch' . ($quota === 1 ? '' : 'es')
+            . ' on its plan. It currently has ' . $existingBranchCount . '.'
+            . ($existingBranchCount >= $quota
+                ? ' You can edit the branches it already has, but not add more — raise the limit on the Clients screen first.'
+                : ' Remove the extra rows, or raise the limit on the Clients screen.');
+        $n = $allowed;
     }
     if ($n === 0) {
         $errors['branch_count'] = 'Multi-branch was chosen but no branch was filled in. '
@@ -864,7 +884,7 @@ function sp_client_branch_rows(PDO $pdo): array
  *
  * @return array{ok: bool, errors: array<string,string>, result: array<string,mixed>, current: array}
  */
-function sp_client_branch_save(PDO $pdo, array $post, array $profile = []): array
+function sp_client_branch_save(PDO $pdo, array $post, array $profile = [], int $maxBranches = 0): array
 {
     $cur = sp_client_branch_rows($pdo);
     if (!$cur['editable']) {
@@ -872,7 +892,10 @@ function sp_client_branch_save(PDO $pdo, array $post, array $profile = []): arra
     }
     /* force the multi path: this screen exists precisely to add branches to a single-store client */
     $post['branch_mode'] = 'multi';
-    $bp = sp_branch_post($post);
+    /* R120 · the count of branches already in THIS tenant's locations table is taken here, not from the
+       caller, because the caller only ever has the master row. Passing a number that came from anywhere
+       else is how a quota ends up comparing against the wrong shop. */
+    $bp = sp_branch_post($post, $maxBranches, count((array) ($cur['rows'] ?? [])));
     if ($bp['errors']) {
         return ['ok' => false, 'errors' => $bp['errors'], 'result' => [], 'current' => $cur];
     }
@@ -888,7 +911,16 @@ function sp_client_branch_save(PDO $pdo, array $post, array $profile = []): arra
        the form FROM the client record, which is where a human can correct it. */
     unset($profile);
     $res = sp_seed_branches($pdo, $bp['rows'], ['overwrite' => true]);
-    return ['ok' => true, 'errors' => [], 'result' => $res, 'current' => sp_client_branch_rows($pdo)];
+    $after = sp_client_branch_rows($pdo);
+    if ($maxBranches > 0) {
+        $n = count((array) ($after['rows'] ?? []));
+        $cap = min($maxBranches, SP_MAX_BRANCHES);
+        if ($n >= $cap) {
+            $res['notes'][] = 'Plan quota reached: ' . $n . ' of ' . $cap . ' branches. '
+                . 'Adding another will be refused until the limit is raised on the Clients screen.';
+        }
+    }
+    return ['ok' => true, 'errors' => [], 'result' => $res, 'current' => $after];
 }
 
 /**

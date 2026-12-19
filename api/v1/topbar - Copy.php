@@ -403,10 +403,63 @@ if ($wantIt('branch') && tb_has($pdo, 'locations')) {
     $branchOut['note'] = 'This database has no locations table yet, so the app runs as a single location.';
 }
 
+/* ------------------------------------------------------------------ phase 3 · the active scope
+ * Round 115/116 told the truth about branches: they are one row in locations and nothing else knows
+ * about them. Phase 3 changes that, and the top bar has to say which of the two worlds this tenant is
+ * in, per person:
+ *
+ *   installed=false  users.location_id does not exist — phase3.sql has not been run here.
+ *   pinned=false     the signed-in user is not assigned to a branch (an admin, or an unsplit store).
+ *   id/name          the branch their screens are filtered to, which core/Scope.php decided from the
+ *                    database — NOT from a query string, so nobody can widen their own view with a URL.
+ *
+ * Deliberately not claimed here: whether any *number* on the page is actually scoped. That depends on the
+ * endpoint the page called, and only some of them have been given Scope::where() so far. The note says
+ * exactly that, because a chip that says "Outlet" while the stock table below it is the whole store is
+ * the kind of lie this header has been built not to tell.
+ */
+$scopeOut = ['installed' => false, 'known' => false, 'id' => null, 'name' => '', 'pinned' => false,
+             'canSwitch' => false, 'options' => [], 'note' => ''];
+if ($wantIt('branch')) {
+    if (!class_exists('Scope') && is_file(dirname(__DIR__, 2) . '/core/Scope.php')) {
+        require_once dirname(__DIR__, 2) . '/core/Scope.php';
+    }
+    if (!class_exists('Scope')) {
+        $scopeOut['note'] = 'core/Scope.php is not installed, so every screen shows the whole store.';
+    } elseif (!tb_has($pdo, 'locations')) {
+        $scopeOut['note'] = 'This database has no locations table yet, so there is nothing to scope to.';
+    } else {
+        $sid = Scope::id($pdo);
+        $scopeOut['known'] = true;
+        $scopeOut['installed'] = (Scope::trace()['source'] ?? '') !== 'not-installed';
+        $scopeOut['pinned'] = (Scope::trace()['source'] ?? '') === 'user';
+        $scopeOut['canSwitch'] = Scope::isManager() && !$scopeOut['pinned'];
+        $scopeOut['options'] = $scopeOut['canSwitch'] ? Scope::options($pdo) : [];
+        if ($sid !== null) {
+            $scopeOut['id'] = $sid;
+            try {
+                $st = $pdo->prepare('SELECT name FROM locations WHERE id = :id LIMIT 1');
+                $st->execute([':id' => $sid]);
+                $scopeOut['name'] = (string) ($st->fetchColumn() ?: '');
+            } catch (Throwable $e) {
+                $scopeOut['name'] = '';
+            }
+            $scopeOut['note'] = $scopeOut['name'] === ''
+                ? 'Scoped to branch #' . $sid . ', which no longer exists — pick a branch or clear it.'
+                : 'Stock and bills shown for ' . $scopeOut['name'] . ' only, where the screen supports it.';
+        } else {
+            $scopeOut['note'] = $scopeOut['installed']
+                ? 'You see every branch combined. Nothing is filtered until a person is pinned or you switch.'
+                : 'Run phase3.sql on this database to pin staff to a branch.';
+        }
+    }
+}
+
 Json::ok(['data' => [
     'fy' => $fyOut,
     'store' => $storeOut,
     'branch' => $branchOut,
+    'scope' => $scopeOut,
     'notifications' => [
         'generatedAt' => date('c'),
         'total' => count($items),
