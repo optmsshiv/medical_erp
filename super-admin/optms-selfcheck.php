@@ -96,8 +96,9 @@ $BUILDS = [
 $DELIV = [
     '_superseded/app-v11.js' => ['00fdca17a06aa256d4a899f6540e6727', 136661, 'store-profile-upgrade'],
     '_superseded/app.js' => ['00fdca17a06aa256d4a899f6540e6727', 136661, 'store-profile-upgrade'],
+    'api/v1/scope.php' => ['5735a8710a3bc8d25fa5606a3208d579', 5341, 'topbar-upgrade'],
     'api/v1/settings.php' => ['4ba447ca6a854c6ab86fd30de7208e71', 21341, 'store-settings-admin'],
-    'api/v1/topbar.php' => ['b725a39f93228e51a2f6277771ba810c', 23828, 'topbar-upgrade'],
+    'api/v1/topbar.php' => ['09c73194a37ca21cc9d65b3ca2b69290', 26935, 'topbar-upgrade'],
     'api/v1/users.php' => ['be12b0e85e5e088a93362782ec6c4fb7', 34460, 'store-settings-admin'],
     'api/v1/wholesale.php' => ['e73b7b6d373789679420d910c1e4ba83', 17014, 'store-settings-admin'],
     'assets/js/app-v11.js' => ['2456de7805596b144a04164263559e5a', 171986, 'topbar-upgrade'],
@@ -105,10 +106,11 @@ $DELIV = [
     'bootstrap.php' => ['e37190519b7424c408f7753542db0a42', 13132, 'store-profile-upgrade'],
     'core/Fy.php' => ['dcacb10b47e81988baabfe785f3a6d79', 5192, 'topbar-upgrade'],
     'core/MenuGate.php' => ['b437999f05a242ca76f23b1df97c4ffc', 31234, 'topbar-upgrade'],
+    'core/Scope.php' => ['859c86d62f8f9dbdbea39cbf88888860', 13949, 'topbar-upgrade'],
     'help-support.php' => ['91bc2fb200fbfd0b1ca9fa6e6c8ae3b3', 23857, 'topbar-upgrade'],
     'notifications.php' => ['e4bcd1a7f33f9f4bcd093962dfc881c4', 18244, 'topbar-upgrade'],
     'settings.php' => ['0143039a7e266958593bcd15656c638d', 91800, 'store-settings-admin'],
-    'super-admin/actions/_branches.php' => ['4ad921754e06d31ded38833856b94dd1', 31731, 'branch-provision'],
+    'super-admin/actions/_branches.php' => ['508cc587c3a25e0afa87c86e3fc7cead', 49175, 'branch-provision'],
     'super-admin/actions/_profile-hook.php' => ['c4aa87287fc977dcb03e281a6f1b8a41', 8663, 'branch-provision'],
     'super-admin/actions/_profile.php' => ['1276bedfe640e639046efbd13fe9f571', 31096, 'store-profile-upgrade'],
     'super-admin/actions/client-branches.php' => ['8ec7f685ff0292646b98811b185e0dee', 2352, 'branch-provision'],
@@ -724,7 +726,7 @@ $sp_files = [
         'assets/js/app.js' => [136661, '00fdca17a06aa256d4a899f6540e6727', 171986, '2456de7805596b144a04164263559e5a'],
         'assets/js/app-v11.js' => [136661, '00fdca17a06aa256d4a899f6540e6727', 171986, '2456de7805596b144a04164263559e5a'],
         'core/MenuGate.php' => [30804, 'dabfc3f49400729469dfd4f2f42bcd53', 31234, 'b437999f05a242ca76f23b1df97c4ffc'],
-        'api/v1/topbar.php' => [0, '', 23828, 'b725a39f93228e51a2f6277771ba810c'],
+        'api/v1/topbar.php' => [0, '', 26935, '09c73194a37ca21cc9d65b3ca2b69290'],
         'core/Fy.php' => [0, '', 5192, 'dcacb10b47e81988baabfe785f3a6d79'],
         'help-support.php' => [0, '', 23857, '91bc2fb200fbfd0b1ca9fa6e6c8ae3b3'],
         'notifications.php' => [0, '', 18244, 'e4bcd1a7f33f9f4bcd093962dfc881c4'],
@@ -982,7 +984,7 @@ echo '<table><tr><th>check</th><th>result</th><th>detail</th></tr>';
 
 /* BEGIN BRANCH HASHES */
 $brWant = [
-    'super-admin/actions/_branches.php' => ['4ad921754e06d31ded38833856b94dd1', 31731],
+    'super-admin/actions/_branches.php' => ['508cc587c3a25e0afa87c86e3fc7cead', 49175],
     'super-admin/actions/_profile-hook.php' => ['c4aa87287fc977dcb03e281a6f1b8a41', 8663],
     'super-admin/clients.php' => ['44c9fd46c5d4807668cee967bb8849f7', 76309],
     'super-admin/client-branches.php' => ['32a211eac2c6dbacd1973b7e2a82662b', 50671],
@@ -1082,9 +1084,159 @@ if (!$tenants) {
     }
 }
 echo '</table>';
-echo '<div class="note">What round 115 does NOT do: no transaction table (batches, sales, purchases, payments, '
-   . 'expenses, cash_counts, counters, users) has gained a location_id, so stock, invoices and GST filing are still '
-   . 'store-wide. Branches recorded here are the layer that work builds on — see BRANCHES.md phases 3 and 4.</div>';
+echo '<div class="note">What round 115 does NOT do: recording a branch does not split stock, invoices or GST '
+   . 'filing. Whether THIS database has moved past that is measured in section 10, not asserted here — the '
+   . 'sentence this note replaced claimed no transaction table has a location_id, which stopped being a '
+   . 'property of the build the moment phase3.sql is run on a tenant. A self-check that restates the release '
+   . 'notes instead of reading the database is the exact failure rounds 115 and 116 were spent removing.</div>';
+/* END SECTION 9 */
+
+/* -----------------------------------------------------------------------------
+   SECTION 10 — PHASE 3: can a branch actually filter anything, HERE?
+   Section 9 answers "is the branch table installed". Phase 3 asks a different question — does a person's
+   branch narrow what they see — and it fails in its own ways, so it gets its own section:
+     (a) the two app files uploaded?  core/Scope.php is the resolver, api/v1/scope.php is the switcher.
+     (b) has phase3.sql been RUN on this tenant?  Four nullable columns + four indexes, per tenant, and
+         eleven tenants means eleven answers. A tenant that skipped it must keep working: that is the
+         design, so this row is a CHECK, never a FAIL.
+     (c) the data: is anybody pinned, and is any stock assigned? A pinned staffer whose batches were never
+         assigned sees a smaller number than the Owner does — correct, and the first thing they will ask.
+     (d) it RUNS core/Scope.php. Not a grep for a function name: an include, with a synthetic session, so a
+         file that parses but resolves nothing reads FAIL here. Rounds 115/116 both shipped a file that
+         looked right in a diff and did nothing at runtime; this is the section that would have caught them.
+   Nothing in this section writes. Reads, one include, and a session snapshot restored at the end.
+   ----------------------------------------------------------------------------- */
+echo '<h2><span class="num">10</span>Phase 3 · branch scoping (the split itself)</h2>';
+echo '<table><tr><th>check</th><th>result</th><th>detail</th></tr>';
+
+/* BEGIN PHASE3 HASHES */
+$p3Want = [
+    'core/Scope.php' => ['859c86d62f8f9dbdbea39cbf88888860', 13949],
+    'api/v1/scope.php' => ['5735a8710a3bc8d25fa5606a3208d579', 5341],
+];
+/* END PHASE3 HASHES */
+
+/* Why each file matters, per file — same rule as section 9: one generic reason made a forgotten endpoint
+   unreadable. Kept outside the generated region because bake rewrites $p3Want and must never touch prose. */
+$p3Why = [
+    'core/Scope.php'   => 'without it no screen can tell one branch from another — this is the file that answers "which branch is this request?"',
+    'api/v1/scope.php' => 'without it the top-bar branch chip stays a directory: an admin can see the branches but not switch to one',
+];
+foreach ($p3Want as $rel => $wv) {
+    $path = $root . '/' . $rel;
+    if (!is_file($path)) {
+        row(false, $rel, 'NOT UPLOADED — ' . $p3Why[$rel] . '. Upload it from topbar-upgrade/' . $rel);
+        continue;
+    }
+    $got = md5((string) file_get_contents($path));
+    row($got === $wv[0], $rel, number_format(filesize($path)) . ' B · ' . $got
+        . ($got === $wv[0] ? '  = the build I tested (' . number_format($wv[1]) . ' B)'
+                           : '  ≠ my copy (' . $wv[0] . ', ' . number_format($wv[1]) . ' B) — an older or hand-edited file'));
+}
+
+$p3Tables = ['users', 'batches', 'sales', 'stock_adjustments'];
+$p3Idx = ['users' => 'idx_users_location', 'batches' => 'idx_batches_location',
+          'sales' => 'idx_sales_location', 'stock_adjustments' => 'idx_sa_location'];
+if (!$tenants) {
+    row(null, 'phase-3 columns', 'SKIPPED — no tenant database was reachable from this page');
+} else {
+    $seen10 = [];
+    foreach ($tenants as $cl) {
+        $name = (string) ($cl['db_name'] ?: $cl['subdomain']);
+        if (isset($seen10[$name])) { continue; }
+        $seen10[$name] = 1;
+        try {
+            $tq10 = ($cl['db_user'] ?? '') !== ''
+                ? new PDO('mysql:host=' . (($cl['db_host'] ?? '') !== '' ? $cl['db_host'] : 'localhost') . ';dbname=' . $name . ';charset=utf8mb4',
+                          (string) $cl['db_user'], (string) ($cl['db_password'] ?? ''), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION])
+                : $pdo;
+        } catch (Throwable $e) { row(null, $name . ' · phase 3', 'cannot connect: ' . $e->getMessage()); continue; }
+        if (!$tq10) { continue; }
+        try {
+            $have = [];
+            foreach ($p3Tables as $t) {
+                $c = $tq10->query('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                                   AND TABLE_NAME = ' . $tq10->quote($t) . " AND COLUMN_NAME = 'location_id'")->fetchColumn();
+                if ($c) { $have[] = $t; }
+            }
+            if (!$have) {
+                row(null, $name . ' · phase 3', 'not installed here — every number on every screen is the whole store, by design. '
+                    . 'To change that: run branch-provision/phase3.sql in phpMyAdmin with this database selected (re-runnable, adds only).');
+                continue;
+            }
+            $idxs = $tq10->query('SELECT DISTINCT INDEX_NAME FROM information_schema.STATISTICS
+                                  WHERE TABLE_SCHEMA = DATABASE() AND INDEX_NAME IN ('
+                . implode(',', array_map([$tq10, 'quote'], $p3Idx)) . ')')->fetchAll(PDO::FETCH_COLUMN);
+            $missing = array_values(array_diff(array_values($p3Idx), $idxs));
+            row(count($have) === 4 && !$missing, $name . ' · phase 3',
+                count($have) . ' of 4 tables have location_id [' . implode(', ', $have) . ']'
+                . ($missing ? ' — MISSING INDEX: ' . implode(', ', $missing) . ' (run phase3.sql again; it adds what is absent)'
+                            : ' — all four indexes present, so a branch filter is an indexed lookup, not a scan'));
+            $pinned = -1; $unassigned = -1; $orphan = -1;
+            try { $pinned = (int) $tq10->query('SELECT COUNT(*) FROM users WHERE location_id IS NOT NULL')->fetchColumn(); } catch (Throwable $e) { }
+            try { $unassigned = (int) $tq10->query('SELECT COUNT(*) FROM batches WHERE location_id IS NULL')->fetchColumn(); } catch (Throwable $e) { }
+            try {
+                $orphan = (int) $tq10->query('SELECT COUNT(*) FROM users u LEFT JOIN locations l ON l.id = u.location_id
+                                             WHERE u.location_id IS NOT NULL AND l.id IS NULL')->fetchColumn();
+            } catch (Throwable $e) { }
+            row(null, $name . ' · staffing', $pinned . ' staffer(s) pinned to a branch · ' . $unassigned
+                . ' batch row(s) with no branch yet'
+                . ($unassigned > 0 ? ' — until those are assigned or backfilled, a pinned staffer sees less stock than the Owner does' : '')
+                . ($orphan > 0 ? ' · ' . $orphan . ' pinned to a branch that no longer exists — un-pin them' : ''));
+            if ($pinned === 0) {
+                row(null, $name . ' · present but inert', 'the columns exist and nobody is pinned: no screen changes today. '
+                    . 'Pin a person (super-admin › Branches › Staff) or run phase3-backfill.sql to assign the stock.');
+            }
+            /* (d) include the resolver and make it answer for a real row of this tenant */
+            if (is_file($root . '/core/Scope.php') && !class_exists('Scope')) { require_once $root . '/core/Scope.php'; }
+            if (class_exists('Scope') && in_array('users', $have, true)) {
+                $snapshot = $_SESSION;
+                try {
+                    $rowP = $tq10->query('SELECT id, role, location_id FROM users WHERE location_id IS NOT NULL ORDER BY id LIMIT 1')->fetch();
+                    if ($rowP) {
+                        $_SESSION = ['user' => ['id' => (int) $rowP['id'], 'role' => (string) $rowP['role']]];
+                        if (method_exists('Scope', 'reset')) { Scope::reset(); }
+                        $frag = Scope::where($tq10, 'b.');
+                        $want10 = ' AND b.location_id = ' . (int) $rowP['location_id'];
+                        $bn = '';
+                        try {
+                            $sq = $tq10->prepare('SELECT name FROM locations WHERE id = :id');
+                            $sq->execute([':id' => (int) $rowP['location_id']]);
+                            $bn = (string) ($sq->fetchColumn() ?: '');
+                        } catch (Throwable $e) { $bn = ''; }
+                        row($frag === $want10, $name . ' · Scope filters',
+                            htmlspecialchars($rowP['role']) . ' #' . (int) $rowP['id']
+                            . ($bn !== '' ? ' of ' . htmlspecialchars($bn) : '') . ' → '
+                            . ($frag === '' ? 'NO FRAGMENT — the resolver ignored the pin' : htmlspecialchars($frag))
+                            . ($frag === $want10 ? '  = expected' : '  ≠ expected ' . $want10));
+                    } else {
+                        row(null, $name . ' · Scope filters', 'skipped — nobody is pinned yet, so there is nothing to resolve');
+                    }
+                    $rowA = $tq10->query('SELECT id, role FROM users WHERE location_id IS NULL ORDER BY id LIMIT 1')->fetch();
+                    if ($rowA) {
+                        $_SESSION = ['user' => ['id' => (int) $rowA['id'], 'role' => (string) $rowA['role']]];
+                        if (method_exists('Scope', 'reset')) { Scope::reset(); }
+                        row(Scope::where($tq10, 'b.') === '', $name . ' · Scope leaves the unassigned alone',
+                            'unassigned #' . (int) $rowA['id'] . ' gets no fragment, so their query is the one that runs today');
+                    }
+                } catch (Throwable $e) {
+                    row(false, $name . ' · Scope executes', 'including core/Scope.php and resolving it failed: ' . $e->getMessage());
+                }
+                $_SESSION = $snapshot;
+                if (method_exists('Scope', 'reset')) { Scope::reset(); }
+            }
+        } catch (Throwable $e) {
+            row(null, $name . ' · phase 3', 'could not be checked: ' . $e->getMessage());
+        }
+    }
+}
+echo '</table>';
+echo '<div class="note"><b>What this section cannot prove.</b> It shows the branch columns exist and that '
+   . 'core/Scope.php resolves a filter for a pinned person. It cannot show that every screen applies that '
+   . 'filter — a page honours it only once its endpoint calls Scope::where(), and that is being rolled out '
+   . 'file by file. Until then a screen shows the whole store and says so, rather than wearing the branch '
+   . 'name in the header.</div>';
+/* END SECTION 10 */
 
 ?>
 
