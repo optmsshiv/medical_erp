@@ -55,7 +55,38 @@ try {
             break;
 
         case 'save_plan_trial':
+            /* R120 · plan, cadence, branch cap and the offline-desktop switch save through ONE call, validated
+               by the same optms_validate_plan_quota() the create form and the branch screen use — one rule,
+               three screens. The original code below still runs untouched, so an admin who only edits the
+               trial date gets exactly the behaviour and the flash they have always got: this is additive.
+               The tenant's own branch count is fetched before validating, because "max_branches = 1" is only
+               an error if the shop already has two branches, and that number lives in the TENANT database. */
             $changes = [];
+            $changesWarn = [];
+            require_once __DIR__ . '/_plan_quota.php';
+            $pqCols = [];
+            try {
+                $pqCols = master()->query('SELECT COLUMN_NAME FROM information_schema.COLUMNS
+                                           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'clients\'')
+                    ->fetchAll(PDO::FETCH_COLUMN);
+            } catch (Throwable $e) { $pqCols = []; }
+            $pqPrices = [];
+            foreach (planPrices() as $pqCode => $pqRow) { $pqPrices[$pqCode] = (float) ($pqRow['price'] ?? 0); }
+            $pqBranches = 0;
+            try {
+                if (function_exists('sp_tenant_pdo')) {
+                    $pqT = sp_tenant_pdo($client);
+                    $pqT = is_array($pqT) ? ($pqT[0] ?? null) : $pqT;
+                    if ($pqT instanceof PDO) { $pqBranches = (int) $pqT->query('SELECT COUNT(*) FROM locations')->fetchColumn(); }
+                }
+            } catch (Throwable $e) { $pqBranches = 0; }
+            $pq = optms_apply_plan_quota(master(), $client, $_POST, $pqPrices, $pqBranches, 'audit', [], $pqCols);
+            if (!$pq['ok']) {
+                flashErr(implode('  ', $pq['errors']));
+                back();
+            }
+            foreach ($pq['warnings'] as $pqW) { $changesWarn[] = (string) $pqW; }
+            foreach ($pq['changes'] as $pqC) { $changes[] = (string) $pqC; }
             $newPlan = strtolower(trim((string) ($_POST['plan'] ?? '')));
             if ($newPlan !== '' && $newPlan !== strtolower((string) ($client['plan'] ?? 'trial'))) {
                 if (!in_array($newPlan, ['trial', 'standard', 'annual'], true)) { flashErr('Unknown plan.'); back(); }

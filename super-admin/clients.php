@@ -608,6 +608,20 @@ $nav = 'clients';
                     background: var(--line, #E5E7F0); transition: background .18s; }
                 #spBranches .sb-row.sb-main::before { background: linear-gradient(180deg, #176B5B, #0F4C41); }
                 #spBranches .sb-row.sb-main { border-color: #BFD8D1; background: #FBFDFC; }
+                /* R121 · row provenance. A saved row reads as a record being edited — calm border, code
+                   field visibly inert — while a new row carries the accent tag, so an admin can see which
+                   cards will insert and which will update before pressing Save. */
+                #spBranches .sb-tag { flex: 0 0 auto; align-self: center; font-size: .66rem; font-weight: 700;
+                    letter-spacing: .04em; text-transform: uppercase; border-radius: 999px; padding: 3px 9px;
+                    background: #E9F5F0; color: #146B4F; border: 1px solid #C2E3D6; white-space: nowrap; }
+                #spBranches .sb-tag-new { background: var(--brand-soft, #EEF2FF); color: var(--brand, #4338CA);
+                    border-color: #D6DBFB; }
+                #spBranches .sb-tag-closed { background: #F4F5F8; color: #6B7280; border-color: #E1E4EA; }
+                #spBranches .sb-saved { border-color: #DCE7E2; }
+                #spBranches .sb-saved input[readonly] { background: #F7F9F8; color: #4B5563; font-family: ui-monospace,
+                    SFMono-Regular, Menlo, monospace; letter-spacing: .02em; cursor: default; }
+                #spBranches .sb-closed { opacity: .93; background: #FCFCFD; }
+                #spBranches .sb-closed .sb-idx { color: #6B7280; background: #F4F5F8; border-color: #E1E4EA; }
                 #spBranches .sb-top { display: flex; gap: 9px; align-items: flex-end; flex-wrap: wrap; }
                 #spBranches .sb-idx { flex: 0 0 auto; align-self: center; font-size: .66rem; font-weight: 800;
                     letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3, #8A8F9A);
@@ -698,9 +712,19 @@ $nav = 'clients';
                             if (badge) { badge.textContent = kids[k].classList.contains('sb-main') ? 'Main' : 'Branch ' + (k + 1); }
                         }
                         cnt.textContent = String(kids.length);
-                        add.disabled = kids.length >= MAX;
-                        add.innerHTML = kids.length >= MAX
-                            ? '<i class="bi bi-check2-circle"></i> Limit reached (' + MAX + ')'
+                        var atCap = kids.length >= MAX;
+                        var isPlan = atCap && window.SPB_CAP > 0 && MAX === Math.min(window.SPB_CAP, MAX);
+                        add.disabled = atCap;
+                        add.title = atCap
+                            ? (isPlan
+                                ? 'The plan for this client allows ' + MAX + ' branch' + (MAX === 1 ? '' : 'es')
+                                  + '. Raise the limit on the Clients screen to add another.'
+                                : 'The application ceiling is ' + MAX + ' branches per client.')
+                            : '';
+                        add.innerHTML = atCap
+                            ? (isPlan
+                                ? '<i class="bi bi-lock-fill"></i> Plan limit (' + MAX + ')'
+                                : '<i class="bi bi-check2-circle"></i> Limit reached (' + MAX + ')')
                             : '<i class="bi bi-plus-lg"></i> Add branch';
                     }
                     function mkRow(v) {
@@ -730,6 +754,51 @@ $nav = 'clients';
                             var st = d.querySelector('[name^="br_state"]');
                             st.setAttribute('list', 'spStateList');
                         }
+                        /* R121 · a branch that already exists in the tenant database keeps its code.
+                           sp_client_branch_save() matches submitted rows to stored rows BY CODE — an admin
+                           who retypes or clears that field does not rename a branch, they orphan it: the old
+                           row stays and a new one appears beside it. That is the failure the "1 existing
+                           branch(es) have no code" lock was written to catch, and locking the field is the
+                           actual fix. Only rows the page marked `existing` are locked, and the create-client
+                           form never sets that flag, so a brand-new tenant is unaffected. */
+                        if (v.existing) {
+                            d.className += ' sb-saved';
+                            d.setAttribute('data-saved', '1');
+                            var cd = d.querySelector('[name^="br_code"]');
+                            if (cd) {
+                                cd.readOnly = true;
+                                cd.setAttribute('tabindex', '-1');
+                                cd.title = 'The branch code identifies this branch to the database — it cannot be changed here.';
+                            }
+                            var tp = d.querySelector('.sb-top');
+                            if (tp) {
+                                var tg = document.createElement('span');
+                                tg.className = 'sb-tag';
+                                tg.title = 'This branch is already in the database. Editing it updates it in place; nothing is duplicated.';
+                                tg.innerHTML = '<i class="bi bi-check2"></i> Saved';
+                                tp.insertBefore(tg, tp.querySelector('.sb-del'));
+                            }
+                        } else {
+                            var tn = d.querySelector('.sb-top');
+                            if (tn && window.SPB_SHOWNEW) {
+                                var tg2 = document.createElement('span');
+                                tg2.className = 'sb-tag sb-tag-new';
+                                tg2.innerHTML = '<i class="bi bi-stars"></i> New';
+                                tn.insertBefore(tg2, tn.querySelector('.sb-del'));
+                            }
+                        }
+                        if (v.closed) {
+                            d.className += ' sb-closed';
+                            var tc = d.querySelector('.sb-top');
+                            if (tc) {
+                                var tg3 = document.createElement('span');
+                                tg3.className = 'sb-tag sb-tag-closed';
+                                tg3.title = 'This branch is marked closed in the tenant database. Saving keeps it closed; it stays out of the branch comparison.';
+                                tg3.innerHTML = '<i class="bi bi-slash-circle"></i> Closed';
+                                tc.insertBefore(tg3, tc.querySelector('.sb-del'));
+                            }
+                        }
+                        if (v.id) { d.setAttribute('data-loc-id', String(v.id)); }
                         /* Radios are only mutually exclusive inside one NAME group, and the server needs
                            br_is_main[0], br_is_main[1] … as separate keys — one key per row, present means
                            "this row is main". Distinct names therefore buy no exclusivity in the browser:
@@ -791,6 +860,11 @@ $nav = 'clients';
                            branch_mode is multi — this stops the POST carrying them at all. */
                         var ctl = box.querySelectorAll('input, select, textarea, button');
                         for (var z = 0; z < ctl.length; z++) { ctl[z].disabled = !multi; }
+                        /* reindex() owns the Add button's disabled state — that is where the cap rule lives —
+                           and the loop above has just switched every control back on. Re-applying it here is
+                           what keeps a client that is already at its plan limit from getting a live Add
+                           button the moment the panel opens. */
+                        if (multi) { reindex(); }
                         if (multi && hasModes && !rows.querySelectorAll('.sb-row').length) {
                             addRow({ main: true });
                         }
@@ -833,8 +907,33 @@ $nav = 'clients';
                     /* after the seeded row, not before it: syncMode() is what disables the controls, and a
                        row created afterwards would sit enabled inside a hidden panel. */
                     syncMode();
+                    /* R121 · unsaved-change awareness, opt-in via window.SPB_STICKY so the create-client
+                       page (which resets its whole form on failure) is untouched. A branch editor is a form
+                       people return to after a phone call; losing 6 typed rows to a stray navigation is the
+                       complaint this prevents. */
+                    if (window.SPB_STICKY && form) {
+                        var dirty = false, badge = document.getElementById('sbDirty');
+                        var mark = function () {
+                            if (dirty) { return; }
+                            dirty = true;
+                            if (badge) { badge.style.display = 'inline-flex'; }
+                            form.setAttribute('data-dirty', '1');
+                        };
+                        form.addEventListener('input', mark);
+                        form.addEventListener('change', mark);
+                        form.addEventListener('submit', function () {
+                            dirty = false;
+                            if (badge) { badge.style.display = 'none'; }
+                            form.removeAttribute('data-dirty');
+                        });
+                        window.addEventListener('beforeunload', function (e) {
+                            if (!dirty) { return; }
+                            e.preventDefault();
+                            e.returnValue = '';
+                        });
+                    }
                 })();
-                </script>
+                                </script>
                 <!-- ===== OPTMS multi-branch — round 115 (ends) ===== -->
                 <!-- ===== OPTMS plan & quotas — round 120 (begins) ===== -->
                 <div class="field full" id="spPlanQuota">

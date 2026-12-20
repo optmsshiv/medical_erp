@@ -55,6 +55,38 @@ function sp_check_input(): array
        uploaded yet this must not turn into a fatal, it must behave like the previous round. */
     if (isset($_POST['branch_mode']) && is_file(__DIR__ . '/_branches.php')) {
         require_once __DIR__ . '/_branches.php';
+        /* R120 · the same pre-provision gate now checks the plan fields too, and with the branch rows
+           counted from the POST. A client cannot be created on a tier the validator refuses, and cannot
+           be created with more branch rows than the cap the admin just typed — otherwise the very first
+           save on the branch screen is refused and provisioning has already promised success.
+           is_file() first: an admin who uploaded clients.php but not _plan_quota.php must get round 119
+           behaviour, not a fatal in the middle of creating a tenant. */
+        if (isset($_POST['plan']) && is_file(__DIR__ . '/_plan_quota.php')) {
+            require_once __DIR__ . '/_plan_quota.php';
+            $spPQ = optms_validate_plan_quota($_POST,
+                max(0, count((array) ($_POST['br_name'] ?? []))),
+                function_exists('planPrices') ? array_map(static function ($r) { return (float) ($r['price'] ?? 0); }, planPrices()) : []);
+            if ($spPQ['errors']) {
+                $spPQl = [];
+                foreach ($spPQ['errors'] as $spPQk => $spPQerr) { $spPQl[] = $spPQerr; }
+                throw new RuntimeException('Plan and quotas were not accepted: ' . implode('; ', $spPQl) . '. Nothing was created.');
+            }
+        }
+        $spB = sp_branch_post($_POST, isset($_POST['max_branches']) ? (int) $_POST['max_branches'] : 0,
+            max(0, count((array) ($_POST['br_name'] ?? []))));
+        if ($spB['errors']) {
+            $spBl = [];
+            foreach ($spB['errors'] as $spBk => $spBerr) { $spBl[] = $spBerr; }
+            throw new RuntimeException('Branch details were not accepted: ' . implode('; ', $spBl) . '. Nothing was created.');
+        }
+    }
+
+    /* R115 · multi-branch. Validated HERE, in the same pre-provisioning gate that already refuses a
+       bad GSTIN, so a wrong branch code stops the client being created at all rather than being
+       discovered after the database exists. Guarded by is_file(): if _branches.php has not been
+       uploaded yet this must not turn into a fatal, it must behave like the previous round. */
+    if (isset($_POST['branch_mode']) && is_file(__DIR__ . '/_branches.php')) {
+        require_once __DIR__ . '/_branches.php';
         $spB = sp_branch_post($_POST);
         if ($spB['errors']) {
             $spBl = [];
@@ -100,6 +132,30 @@ function sp_after_provision(array $result): array
         $row = master()->query('SELECT id, name, db_name, db_user, db_password, db_host, whatsapp'
             . ' FROM clients WHERE subdomain = ' . master()->quote($sd) . ' LIMIT 1')->fetch();
         if (!$row) { $out['notes'][] = 'client row not found after provisioning'; return $out; }
+
+        /* R120 · the plan fields now reach the master row here, AFTER provisioning, and never as a
+           throw: the tenant exists, is billed for, and works — a quota hiccup must not turn a green
+           onboarding into a red one. optms_apply_plan_quota() validates again, writes only columns that
+           exist, and returns 'written' so the note below says what actually happened. */
+        if (isset($_POST['plan']) && is_file(__DIR__ . '/_plan_quota.php')) {
+            try {
+                require_once __DIR__ . '/_plan_quota.php';
+                $pqCols = master()->query('SELECT COLUMN_NAME FROM information_schema.COLUMNS
+                                           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'clients\'')
+                    ->fetchAll(PDO::FETCH_COLUMN);
+                $pqApply = optms_apply_plan_quota(master(), (array) $row, $_POST,
+                    function_exists('planPrices') ? array_map(static function ($r) { return (float) ($r['price'] ?? 0); }, planPrices()) : [],
+                    max(0, count((array) ($_POST['br_name'] ?? []))), 'audit', [], $pqCols);
+                if ($pqApply['ok'] && $pqApply['written']) {
+                    $out['notes'][] = 'plan: ' . implode(', ', $pqApply['changes']);
+                } elseif (!$pqApply['ok']) {
+                    $out['notes'][] = 'plan not saved: ' . implode('; ', $pqApply['errors']) . ' — set it on the Clients screen';
+                }
+                foreach ($pqApply['warnings'] as $pqW) { $out['notes'][] = 'plan note: ' . $pqW; }
+            } catch (Throwable $pqE) {
+                $out['notes'][] = 'plan could not be saved: ' . $pqE->getMessage();
+            }
+        }
 
         $clean = sp_validate($_POST)['v'];
         /* The business name is the store name unless the admin typed a different one:

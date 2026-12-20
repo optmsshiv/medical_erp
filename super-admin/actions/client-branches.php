@@ -33,14 +33,20 @@ try {
     $profile = ['store_name' => (string) ($client['name'] ?? ''), 'store_city' => (string) ($client['city'] ?? ''),
                 'store_state' => (string) ($client['state'] ?? ''), 'store_address' => (string) ($client['address'] ?? ''),
                 'store_phone' => (string) ($client['phone'] ?? ''), 'store_gstin' => (string) ($client['gstin'] ?? '')];
-    $res = sp_client_branch_save($tpdo, $_POST, $profile);
+    /* R120/R121 · the plan cap travels with the client row, and the branch count the validator compares
+       against is read from the TENANT database inside sp_client_branch_save(), not from the POST — a form
+       can be edited, the database cannot. A master where 2026_12_20_plan_quota.sql has not run has no
+       max_branches column: 0 means "no quota supplied", so sp_branch_post() falls back to the
+       SP_MAX_BRANCHES ceiling instead of inventing a limit of zero and locking the admin out. */
+    $quota = isset($client['max_branches']) ? (int) $client['max_branches'] : 0;
+    $res = sp_client_branch_save($tpdo, $_POST, $profile, $quota);
     if (!$res['ok']) {
         $_SESSION['flash_error'] = implode('  ', $res['errors']);
     } else {
         $msg = sp_branch_summary($res['result']);
         if ($res['result']['notes']) { $msg .= '  (' . implode('; ', $res['result']['notes']) . ')'; }
         $_SESSION['flash_ok_msg'] = $msg;
-        $bp = sp_branch_post($_POST + ['branch_mode' => 'multi']);
+        $bp = sp_branch_post($_POST + ['branch_mode' => 'multi'], $quota, count((array) ($res['current']['rows'] ?? [])));
         if (!empty($bp['warnings'])) { $_SESSION['flash_warn_msg'] = implode('  ', $bp['warnings']); }
     }
 } catch (Throwable $e) {

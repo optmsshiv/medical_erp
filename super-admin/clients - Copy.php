@@ -33,6 +33,29 @@ try { $hasPlan = (bool) Database::master()->query("SHOW COLUMNS FROM clients LIK
 try { $hasTrial = (bool) Database::master()->query("SHOW COLUMNS FROM clients LIKE 'trial_ends_at'")->fetch(); } catch (Throwable $e) { $hasTrial = false; }
 
 $today = date('Y-m-d');
+
+/* R120 · plan codes come from billing_plans (the table the portal edits prices in), so a tier added
+   there appears here without a code change. The fallback keeps the page usable on a master where
+   2026_10_20_billing.sql has not run — an empty plan list would otherwise render a form with nothing
+   to choose, which reads as a broken page rather than an unmigrated database. */
+$pqPlans = ['trial' => 'Trial — 14 days', 'standard' => 'Standard — monthly', 'annual' => 'Annual — yearly commit',
+            'starter' => 'Starter', 'growth' => 'Growth', 'pro' => 'Pro', 'enterprise' => 'Enterprise'];
+$pqHasQuota = false;
+try {
+    $pqRows = Database::master()->query('SELECT code, name, price FROM billing_plans ORDER BY sort_order, code')->fetchAll();
+    if ($pqRows) {
+        $pqPlans = [];
+        foreach ($pqRows as $pqR) {
+            $pqPlans[strtolower((string) $pqR['code'])] = trim((string) $pqR['name']) !== ''
+                ? (string) $pqR['name'] : ucfirst((string) $pqR['code']);
+        }
+    }
+} catch (Throwable $e) { /* no billing_plans yet — the fallback list above stands */ }
+try {
+    $pqHasQuota = (bool) Database::master()->query(
+        "SHOW COLUMNS FROM clients LIKE 'max_branches'")->fetch();
+} catch (Throwable $e) { $pqHasQuota = false; }
+
 $auditRows = [];
 try { $auditRows = Database::master()->query('SELECT action, detail, created_at FROM admin_audit ORDER BY id DESC LIMIT 8')->fetchAll(); }
 catch (Throwable $e) { $auditRows = []; }
@@ -813,6 +836,161 @@ $nav = 'clients';
                 })();
                 </script>
                 <!-- ===== OPTMS multi-branch — round 115 (ends) ===== -->
+                <!-- ===== OPTMS plan & quotas — round 120 (begins) ===== -->
+                <div class="field full" id="spPlanQuota">
+                    <label>Plan &amp; quotas
+                        <span class="pq-sub">what this client is billed on, and how far it can grow</span>
+                    </label>
+                    <div class="pq-grid">
+                        <label class="pq-f">
+                            <span class="pq-cap">Plan</span>
+                            <select name="plan" id="pqPlan">
+<?php foreach ($pqPlans as $pqCode => $pqLabel) { ?>
+                                <option value="<?= htmlspecialchars($pqCode) ?>"<?= $pqCode === 'trial' ? ' selected' : '' ?>><?= htmlspecialchars($pqLabel) ?></option>
+<?php } ?>
+                            </select>
+                        </label>
+                        <label class="pq-f">
+                            <span class="pq-cap">Billing cycle</span>
+                            <select name="billing_cycle" id="pqCycle">
+                                <option value="monthly" selected>Monthly</option>
+                                <option value="quarterly">Quarterly</option>
+                                <option value="annual">Annual</option>
+                            </select>
+                        </label>
+                        <label class="pq-f w120">
+                            <span class="pq-cap">Max branches</span>
+                            <input type="number" name="max_branches" id="pqMax" value="1" min="1"
+                                   max="<?= defined('SP_MAX_BRANCHES') ? SP_MAX_BRANCHES : 25 ?>" step="1">
+                        </label>
+                        <label class="pq-f">
+                            <span class="pq-cap">Trial ends</span>
+                            <input type="date" name="trial_ends_at" id="pqTrial">
+                        </label>
+                    </div>
+                    <div class="pq-foot">
+                        <label class="pq-sw">
+                            <input type="hidden" name="offline_desktop_present" value="1">
+                            <input type="checkbox" name="offline_desktop_enabled" value="1" id="pqOffline">
+                            <span>Offline desktop allowed</span>
+                        </label>
+                        <input type="text" name="quota_reason" id="pqReason" maxlength="200"
+                               placeholder="Why (optional, up to 200 characters — recorded in the audit log)">
+                    </div>
+                    <div id="pqWarn" class="pq-warn" role="status"></div>
+                    <div class="hint">The plan list comes from <b>Billing → Plan prices</b>, so a tier with no price
+                        there is accepted but never invoiced — this form will tell you which one that is.
+                        <b>Max branches</b> is a ceiling, not a count: it can be lowered to what the tenant really
+                        has, never under it, and <?= defined('SP_MAX_BRANCHES') ? SP_MAX_BRANCHES : 25 ?> is the hard limit
+                        no plan can raise. Offline desktop is off until you switch it on.</div>
+                </div>
+                <style>
+                /* Round 120 · deliberately a sibling of #spBranchMode / #spBranches, never a child.
+                   syncMode() disables every control inside #spBranches while the branch panel is hidden, and
+                   a disabled control is not submitted — plan fields placed inside it would vanish from the POST
+                   the moment someone selected "Single store". */
+                #spPlanQuota .pq-sub { font-weight: 500; color: var(--ink-3, #8A8F9A); font-size: .78rem;
+                    display: block; margin-top: 1px; }
+                #spPlanQuota .pq-grid { display: grid; gap: 10px; margin-top: 8px;
+                    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+                #spPlanQuota .pq-f { display: block; min-width: 0; }
+                #spPlanQuota .pq-f.w120 { max-width: 132px; }
+                #spPlanQuota .pq-cap { display: block; font-size: .68rem; font-weight: 700; letter-spacing: .05em;
+                    text-transform: uppercase; color: var(--ink-3, #8A8F9A); margin-bottom: 4px; }
+                #spPlanQuota select, #spPlanQuota input[type="date"], #spPlanQuota input[type="number"] {
+                    width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line, #E5E7F0);
+                    border-radius: 10px; font: inherit; font-size: .9rem; background: #fff; color: var(--ink, #1A1D27); }
+                #spPlanQuota select:focus, #spPlanQuota input:focus { outline: none;
+                    border-color: var(--brand, #4338CA); box-shadow: 0 0 0 3px rgba(67, 56, 202, .12); }
+                #spPlanQuota .pq-foot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+                #spPlanQuota .pq-sw { display: inline-flex; gap: 7px; align-items: center; font-size: .86rem;
+                    cursor: pointer; white-space: nowrap; }
+                #spPlanQuota .pq-sw input[type="checkbox"] { width: 15px; height: 15px; accent-color: #176B5B; }
+                #spPlanQuota .pq-foot input[type="text"] { flex: 1 1 240px; min-width: 180px; padding: 7px 10px;
+                    border: 1px solid var(--line, #E5E7F0); border-radius: 10px; font: inherit; font-size: .86rem; }
+                #spPlanQuota .pq-warn { display: none; margin-top: 9px; padding: 8px 10px; border-radius: 10px;
+                    background: #FEF3E2; border: 1px solid #F3D6A6; color: #8A5A08; font-size: .82rem; }
+                #spPlanQuota .pq-warn.on { display: block; }
+                #spPlanQuota .pq-warn.bad { background: #FDECEA; border-color: #F3C4BE; color: #9A2E24; }
+                #spPlanQuota select[disabled], #spPlanQuota input[disabled] { background: #F4F5F8; color: #9AA0AC; }
+                #spPlanQuota .hint { margin-top: 9px; }
+                </style>
+                <script>
+                (function () {
+                    /* Plan → cadence defaults, and the trial date only means something on a trial. The rule
+                       lives here so the form cannot send a nonsense combination; it lives on the server too
+                       (actions/_plan_quota.php) because a browser is a suggestion, not a control. */
+                    var form = document.getElementById('clientForm') || document.querySelector('form');
+                    var plan = document.getElementById('pqPlan'), cyc = document.getElementById('pqCycle');
+                    var mx = document.getElementById('pqMax'), tr = document.getElementById('pqTrial');
+                    var warn = document.getElementById('pqWarn');
+                    if (!plan || !cyc || !mx || !tr || !warn) { return; }
+                    var CEIL = parseInt(mx.getAttribute('max'), 10) || 25;
+                    var touchedCycle = false, touchedTrial = false, ceilingHit = false;
+                    function def(tone, text) {
+                        warn.className = 'pq-warn on' + (tone === 'bad' ? ' bad' : '');
+                        warn.textContent = text;
+                    }
+                    function clearWarn() { warn.className = 'pq-warn'; warn.textContent = ''; }
+                    function clamp() {
+                        var raw = parseInt(mx.value, 10);
+                        var n = raw;
+                        if (isNaN(n) || n < 1) { n = 1; }
+                        ceilingHit = !isNaN(raw) && raw > CEIL;
+                        if (ceilingHit) { n = CEIL; def('bad', 'The ceiling is ' + CEIL + ' branches per client — that is the application limit, not this form.'); }
+                        mx.value = n;
+                    }
+                    function sync(fromPlan) {
+                        var p = plan.value;
+                        if (p === 'trial') {
+                            if (!touchedCycle) { cyc.value = 'monthly'; }
+                            tr.disabled = false;
+                        } else {
+                            /* a paid plan with no price behind it is the failure mode the design review caught:
+                               billing-action.php skips the client quietly, so say it while they are filling the form */
+                            if (!touchedCycle) { cyc.value = (p === 'annual') ? 'annual' : 'monthly'; }
+                            if (fromPlan && !touchedTrial && tr.value) { tr.value = ''; }
+                            tr.disabled = (p !== 'trial');
+                        }
+                        clamp();
+                        rowsWarn();
+                    }
+                    function rowsWarn() {
+                        if (ceilingHit) { return; }   /* the ceiling message is the more important one */
+                        var rows = document.querySelectorAll('#sbRows .sb-row');
+                        var n = parseInt(mx.value, 10) || 1;
+                        if (rows.length > n) {
+                            def('bad', rows.length + ' branch rows are filled in but the limit is ' + n +
+                                '. Raise the limit, or remove the extra rows — the server will refuse this otherwise.');
+                        } else if (rows.length === n && rows.length > 0) {
+                            def('', 'At the limit: ' + n + ' of ' + n + '. Adding another branch will need the limit raised first.');
+                        } else if (rows.length !== n) { clearWarn(); }
+                    }
+                    plan.addEventListener('change', function () { sync(true); });
+                    cyc.addEventListener('change', function () { touchedCycle = true; sync(false); });
+                    tr.addEventListener('change', function () { touchedTrial = true; });
+                    /* clamp only fixes the number; sync() is what re-checks it against the rows already
+                       on screen. With clamp bound alone, an admin who typed 3 branch rows and then lowered the
+                       cap to 2 saw the stale previous warning and no complaint about the new one. */
+                    mx.addEventListener('input', function () { clamp(); rowsWarn(); });
+                    mx.addEventListener('blur', function () { clamp(); rowsWarn(); });
+                    if (form) {
+                        form.addEventListener('submit', function () {
+                            /* A disabled control is not submitted, so the trial date is re-enabled for the POST
+                               and cleared here instead — its value would be refused by the server on a paid plan
+                               anyway, and silently dropping it is worse than sending an empty string.
+                               NOTE the scope: this touches ONLY #pqTrial. The branch panel's disabled controls
+                               (round 119) are left disabled on purpose — re-enabling them here is exactly how
+                               hidden branch rows get POSTed again. */
+                            if (plan.value !== 'trial') { tr.disabled = false; tr.value = ''; }
+                            clamp();
+                        });
+                    }
+                    sync(false);
+                })();
+                </script>
+                <!-- ===== OPTMS plan & quotas — round 120 (ends) ===== -->
+
                 <div class="field full">
                     <label for="whatsapp">WhatsApp number <span style="font-weight:500;color:var(--ink-3)">(optional — onboarding &amp; payment alerts)</span></label>
                     <div class="control">
@@ -858,6 +1036,9 @@ $nav = 'clients';
                     $cStatus  = strtolower((string) ($c['status'] ?? 'trial'));
                     $cPlan    = (string) ($c['plan'] ?? 'trial');
                     $cTrial   = (string) ($c['trial_ends_at'] ?? '');
+    $cCycle    = strtolower((string) ($c['billing_cycle'] ?? 'monthly'));
+    $cMax      = isset($c['max_branches']) ? (int) $c['max_branches'] : 0;
+    $cOffline  = isset($c['offline_desktop_enabled']) ? (int) $c['offline_desktop_enabled'] : -1;
                     $trialTxt = ''; $trialCls = 'trialchip';
                     if ($cTrial !== '' && strtolower($cPlan) === 'trial') {   // paid plans: trial date is history, not a countdown
                         $days = (int) ((strtotime($cTrial) - strtotime($today)) / 86400);
@@ -888,7 +1069,10 @@ $nav = 'clients';
                                 <?php endif; ?>
                                 <form method="POST" action="/super-admin/actions/client-password.php" style="display:inline" onsubmit="return confirm('Reset the primary admin password for <?= htmlspecialchars(addslashes($c['name'])) ?>? The new password shows once.');"><input type="hidden" name="client_id" value="<?= (int) $c['id'] ?>">
                                     <button type="submit" class="act" title="Reset admin password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3M12 15v2"/></svg></button></form>
-                                <button type="button" class="act" title="Trial &amp; plan" data-trial data-id="<?= (int) $c['id'] ?>" data-name="<?= htmlspecialchars($c['name']) ?>" data-trialdate="<?= htmlspecialchars($cTrial) ?>" data-plan="<?= htmlspecialchars($cPlan) ?>">
+                                <button type="button" class="act" title="Trial &amp; plan" data-trial data-id="<?= (int) $c['id'] ?>" data-name="<?= htmlspecialchars($c['name']) ?>" data-trialdate="<?= htmlspecialchars($cTrial) ?>" data-plan="<?= htmlspecialchars($cPlan) ?>"
+                                            data-cycle="<?= htmlspecialchars($cCycle) ?>"
+                                            data-maxbranches="<?= (int) $cMax ?>"
+                                            data-offline="<?= $cOffline >= 0 ? (int) $cOffline : '' ?>">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>
                                 <button type="button" class="act" title="Feature control" data-feat data-id="<?= (int) $c['id'] ?>" data-name="<?= htmlspecialchars($c['name']) ?>">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2.5"/><circle cx="7" cy="16" r="2.5"/></svg></button>
@@ -949,6 +1133,39 @@ $nav = 'clients';
                     <div class="hint">Plan change keeps the current status.</div>
                 </div>
             </div>
+            <div class="row2">
+                <div class="field">
+                    <label for="ovCycle">Billing cycle</label>
+                    <select id="ovCycle" name="billing_cycle">
+                        <option value="monthly">Monthly</option>
+                        <option value="quarterly">Quarterly</option>
+                        <option value="annual">Annual</option>
+                    </select>
+                    <div class="hint">Drives the invoice window: monthly, calendar quarter, or the calendar year.</div>
+                </div>
+                <div class="field">
+                    <label for="ovMax">Max branches</label>
+                    <input type="number" id="ovMax" name="max_branches" min="1"
+                           max="<?= defined('SP_MAX_BRANCHES') ? SP_MAX_BRANCHES : 25 ?>" step="1">
+                    <div class="hint" id="ovMaxHint">Cannot be lowered below the branches this tenant already has.</div>
+                </div>
+            </div>
+            <div class="row2">
+                <div class="field">
+                    <label style="display:flex;gap:7px;align-items:center">
+                        <input type="hidden" name="offline_desktop_present" value="1">
+                        <input type="checkbox" name="offline_desktop_enabled" value="1" id="ovOffline">
+                        <span>Offline desktop allowed</span>
+                    </label>
+                    <div class="hint">Off until switched on. This is the deliberate exception to the control plane's
+                        fail-open default — offline till software stops when this is off.</div>
+                </div>
+                <div class="field">
+                    <label for="ovReason">Reason (audit)</label>
+                    <input type="text" id="ovReason" name="quota_reason" maxlength="200" placeholder="Optional, up to 200 characters">
+                </div>
+            </div>
+            <div id="ovWarn" style="display:none;margin-top:10px;padding:8px 10px;border-radius:10px;background:#FEF3E2;border:1px solid #F3D6A6;color:#8A5A08;font-size:.82rem"></div>
             <div class="macts">
                 <button type="button" class="btn-ghost" data-close>Cancel</button>
                 <button type="submit" name="act" value="save_plan_trial" class="btn">Save changes</button>
@@ -1008,6 +1225,24 @@ document.querySelectorAll('[data-trial]').forEach(function (b) {
         document.getElementById('trialWho').textContent = b.dataset.name;
         document.getElementById('trialDate').value = b.dataset.trialdate || '';
         document.getElementById('planSel').value = b.dataset.plan || 'trial';
+        /* R120 · the modal edits the same five fields the create form does, so it prefills from the row.
+           `data-offline` is '' when the master has no column yet — sending a checkbox in that case would
+           make the save look like a deliberate "off" when it is really "not migrated". */
+        var oc = document.getElementById('ovCycle');
+        if (oc) { oc.value = (b.dataset.cycle || 'monthly'); }
+        var om = document.getElementById('ovMax');
+        if (om) { om.value = b.dataset.maxbranches && b.dataset.maxbranches !== '0' ? b.dataset.maxbranches : '1'; }
+        var oo = document.getElementById('ovOffline');
+        if (oo) {
+            oo.checked = b.dataset.offline === '1';
+            oo.disabled = b.dataset.offline === '';
+            var hint = document.getElementById('ovMaxHint');
+            if (hint) { hint.textContent = b.dataset.offline === ''
+                ? 'clients.max_branches is not on this master yet — run database/2026_12_20_plan_quota.sql.'
+                : 'Cannot be lowered below the branches this tenant already has.'; }
+        }
+        var or_ = document.getElementById('ovReason');
+        if (or_) { or_.value = ''; }
         openOv('trialOv');
     });
 });
