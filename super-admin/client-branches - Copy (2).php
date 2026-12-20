@@ -26,16 +26,21 @@ function sp_branch_page_state(PDO $master, int $id): array
     $client = $st->fetch(PDO::FETCH_ASSOC) ?: null;
     if (!$client) {
         return ['client' => null, 'rows' => [], 'table' => 'absent', 'editable' => false, 'why' => '',
-                'profile' => [], 'err' => 'No client with id ' . $id . ' in the registry. Use the Clients list — do not type an id.'];
+                'profile' => [], 'metrics' => ['by_id' => [], 'notes' => [], 'ready' => false], 'err' => 'No client with id ' . $id . ' in the registry. Use the Clients list — do not type an id.'];
     }
     [$tpdo, $cerr] = sp_tenant_pdo($client);
     if (!$tpdo) {
         return ['client' => $client, 'rows' => [], 'table' => 'unknown', 'editable' => false, 'why' => '',
-                'profile' => [], 'err' => $cerr];
+                'profile' => [], 'metrics' => ['by_id' => [], 'notes' => [], 'ready' => false], 'err' => $cerr];
     }
     $cur = sp_client_branch_rows($tpdo);
+    /* R121 · the per-branch activity figures are read on the SAME tenant connection, inside the function
+       that is already executed by tools/sttest/branchpage.php. Guarded, because a tenant whose database is
+       reachable but half-migrated must still get its branch list — the directory falls back to dashes. */
+    $met = ['by_id' => [], 'unassigned' => [], 'notes' => [], 'fy' => '', 'ready' => false];
+    try { $met = sp_branch_metrics($tpdo); } catch (Throwable $e) { $met['notes'][] = 'activity figures skipped: ' . $e->getMessage(); }
     return ['client' => $client, 'rows' => $cur['rows'], 'table' => $cur['table'],
-            'editable' => $cur['editable'], 'why' => $cur['why'], 'err' => '',
+            'editable' => $cur['editable'], 'why' => $cur['why'], 'err' => '', 'metrics' => $met,
             'profile' => sp_branch_profile($tpdo, $client, $cur)];
 }
 
@@ -108,6 +113,72 @@ $pr_ = (isset($state['profile']) && is_array($state['profile'])) ? $state['profi
 $spbGaps = 0;
 foreach ($state['rows'] as $spbR) {
     if (trim((string) $spbR['address']) === '' && trim((string) $spbR['city']) === '') { $spbGaps++; }
+}
+
+/* ---------------------------------------------------------------- R121 · quota, activity, export
+   Everything the two new panels need is computed once, here, from data the page already holds:
+   $state['client'] came from SELECT * so clients.max_branches is present without a second query, and
+   $state['metrics'] came from the same tenant connection that produced the branch rows. */
+$rbCeil = defined('SP_MAX_BRANCHES') ? SP_MAX_BRANCHES : 25;
+$rbCap = isset($cl_['max_branches']) ? (int) $cl_['max_branches'] : 0;   /* 0 = not migrated on this master */
+$rbLimit = $rbCap > 0 ? min($rbCap, $rbCeil) : $rbCeil;
+$rbRows = (array) ($state['rows'] ?? []);
+$rbMet = (array) ($state['metrics'] ?? []);
+$rbById = (array) ($rbMet['by_id'] ?? []);
+$rbUnass = (array) ($rbMet['unassigned'] ?? []);
+$rbReady = !empty($rbMet['ready']);
+$rbActive = 0; $rbClosed = 0; $rbNoCode = 0; $rbNoCity = 0; $rbLastSeen = '';
+foreach ($rbRows as $rbR) {
+    if ((int) ($rbR['is_active'] ?? 1) === 1) { $rbActive++; } else { $rbClosed++; }
+    if (trim((string) ($rbR['code'] ?? '')) === '') { $rbNoCode++; }
+    if (trim((string) ($rbR['city'] ?? '')) === '' && trim((string) ($rbR['address'] ?? '')) === '') { $rbNoCity++; }
+    $lb = (string) (($rbById[(int) ($rbR['id'] ?? 0)]['last_bill'] ?? ''));
+    if ($lb !== '' && $lb > $rbLastSeen) { $rbLastSeen = $lb; }
+}
+$rbUsed = count($rbRows);
+$rbFree = max(0, $rbLimit - $rbUsed);
+
+/* Indian grouping, because a pharmacy owner reads ₹1,23,450 and misreads ₹123,450. number_format() alone
+   gives western thousands, which is the thing that makes a revenue column look like a different number. */
+$rbGroup = static function (string $d): string {
+    if (strlen($d) <= 3) { return $d; }
+    return preg_replace('/\B(?=(\d{2})+(?!\d))/', ',', substr($d, 0, -3)) . ',' . substr($d, -3);
+};
+$rbMoney = static function ($v) use ($rbGroup): string {
+    $n = round((float) $v, 2);
+    $s = number_format(abs($n), 2, '.', '');
+    $p = explode('.', $s);
+    return ($n < 0 ? '-' : '') . "\u{20B9}" . $rbGroup($p[0]) . ($p[1] === '00' ? '' : '.' . $p[1]);
+};
+$rbWhen = static function (string $d): string {
+    if ($d === '' || $d === '0000-00-00') { return ''; }
+    $t = strtotime($d);
+    if (!$t) { return $d; }
+    $days = (int) floor((time() - $t) / 86400);
+    if ($days <= 0) { return 'today'; }
+    if ($days === 1) { return 'yesterday'; }
+    if ($days < 31) { return $days . ' days ago'; }
+    return date('d M Y', $t);
+};
+/* The CSV is built from the same array the table renders, so an export can never disagree with what is
+   on screen. Client-side Blob, no endpoint: a download of this data must not become a new URL to secure. */
+$rbTable = [];
+foreach ($rbRows as $rbR) {
+    $m = $rbById[(int) ($rbR['id'] ?? 0)] ?? [];
+    $rbTable[] = [
+        'name' => (string) ($rbR['name'] ?? ''), 'code' => (string) ($rbR['code'] ?? ''),
+        'main' => (int) ($rbR['is_main'] ?? 0) === 1, 'active' => (int) ($rbR['is_active'] ?? 1) === 1,
+        'address' => (string) ($rbR['address'] ?? ''), 'city' => (string) ($rbR['city'] ?? ''),
+        'state' => (string) ($rbR['state'] ?? ''), 'pincode' => (string) ($rbR['pincode'] ?? ''),
+        'phone' => (string) ($rbR['phone'] ?? ''), 'gstin' => (string) ($rbR['gstin'] ?? ''),
+        'manager' => (string) ($rbR['manager_name'] ?? ''), 'manager_phone' => (string) ($rbR['manager_phone'] ?? ''),
+        'staff' => isset($m['staff']) ? (int) $m['staff'] : null,
+        'bills' => isset($m['bills']) ? (int) $m['bills'] : null,
+        'net' => isset($m['net']) ? (float) $m['net'] : null,
+        'due' => isset($m['due']) ? (float) $m['due'] : null,
+        'stock_lines' => isset($m['stock_lines']) ? (int) $m['stock_lines'] : null,
+        'last_bill' => (string) ($m['last_bill'] ?? ''),
+    ];
 }
 $flashOk    = $_SESSION['flash_ok_msg'] ?? null;
 $flashWarn  = $_SESSION['flash_warn_msg'] ?? null;
@@ -312,6 +383,79 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
     .spb-save:hover { background:var(--brand-strong); }
     .spd-lock { background:var(--warn-soft); border:1px solid #F0DCB0; color:var(--warn);
         border-radius:11px; padding:9px 14px; font-size:.86rem; font-weight:600; }
+    /* ========================================================== R121 · quota meter and directory
+       Same tokens as the Clients page (--brand, --line, --ink-3, --ok, --warn) — nothing new is
+       introduced that the rest of the admin does not already use. */
+    .spb-meter { display:flex; align-items:center; gap:18px; flex-wrap:wrap; background:#fff;
+        border:1px solid var(--line); border-radius:16px; padding:13px 16px; margin-bottom:14px;
+        box-shadow:0 1px 3px rgba(16,32,64,.05); }
+    .spb-meter-l { min-width:158px; }
+    .spb-meter-k { display:block; font-size:.68rem; font-weight:700; letter-spacing:.06em;
+        text-transform:uppercase; color:var(--ink-3); }
+    .spb-meter-v { font-size:1.42rem; font-weight:700; letter-spacing:-.02em; }
+    .spb-meter-v em { font-style:normal; font-size:.86rem; font-weight:600; color:var(--ink-3); }
+    .spb-meter-s { display:block; font-size:.78rem; color:var(--ink-2); margin-top:1px; }
+    .spb-segs { display:flex; gap:4px; flex:1 1 200px; flex-wrap:wrap; }
+    .spb-seg { width:20px; height:9px; border-radius:999px; background:#EDEFF4; border:1px solid #E1E4EA; }
+    .spb-seg.is-on { background:linear-gradient(180deg, var(--brand), var(--brand-strong, #372DA8));
+        border-color:transparent; }
+    .spb-seg.is-over { background:#C9822E; border-color:transparent; }
+    .spb-seg-more { font-size:.76rem; color:var(--warn); font-weight:700; align-self:center; }
+    .spb-meter-r { display:flex; gap:8px; align-items:center; }
+    .spb-mini { font-size:.8rem; color:var(--brand); text-decoration:none; border:1px solid var(--line);
+        background:#fff; border-radius:9px; padding:5px 10px; }
+    .spb-mini:hover { background:var(--brand-soft); }
+    .spb-dir { padding:14px 16px 12px; }
+    .spd-bar { display:flex; gap:12px; align-items:flex-end; justify-content:space-between; flex-wrap:wrap;
+        margin-bottom:11px; }
+    .spd-h { margin:0; font-size:1rem; }
+    .spd-sub { margin:2px 0 0; font-size:.79rem; color:var(--ink-3); }
+    .spd-tools { display:flex; gap:7px; align-items:center; flex-wrap:wrap; }
+    .spd-q { min-width:184px; padding:7px 11px; border:1px solid var(--line); border-radius:10px;
+        font:inherit; font-size:.85rem; background:#FCFCFD; }
+    .spd-q:focus, .spd-sel:focus { outline:none; border-color:var(--brand); box-shadow:0 0 0 3px var(--ring); }
+    .spd-sel { padding:7px 9px; border:1px solid var(--line); border-radius:10px; font:inherit;
+        font-size:.83rem; background:#fff; }
+    .spd-btn { padding:7px 11px; border:1px solid var(--line); border-radius:10px; background:#fff;
+        font:inherit; font-size:.82rem; font-weight:600; color:var(--ink-2); cursor:pointer; }
+    .spd-btn:hover { background:var(--bg); border-color:#D7DBE6; }
+    .spd-scroll { overflow-x:auto; border:1px solid var(--line); border-radius:12px; }
+    .spd-t { width:100%; border-collapse:separate; border-spacing:0; font-size:.84rem; }
+    .spd-t th { position:sticky; top:0; background:var(--bg); text-align:left; font-size:.67rem;
+        font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--ink-3);
+        padding:8px 10px; border-bottom:1px solid var(--line); white-space:nowrap; z-index:1; }
+    .spd-t td { padding:8px 10px; border-bottom:1px solid #F1F2F7; vertical-align:top; }
+    .spd-t tbody tr:last-child td { border-bottom:0; }
+    .spd-t tbody tr:hover { background:#FBFBFE; }
+    .spd-t .num { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .spd-n b { font-weight:650; }
+    .spd-code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:.79rem;
+        color:var(--ink-2); white-space:nowrap; }
+    .spd-pill { font-size:.62rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em;
+        border-radius:999px; padding:2px 7px; margin-left:6px; background:#E6F1EE; color:#0F4C41;
+        border:1px solid #BFD8D1; }
+    .spd-pill.is-closed { background:#F4F5F8; color:#6B7280; border-color:#E1E4EA; }
+    .spd-dim { color:var(--ink-3); }
+    .spd-bad { color:var(--bad); font-weight:600; }
+    .spd-due { color:#A8541C; font-weight:600; }
+    .spd-ph { font-variant-numeric:tabular-nums; }
+    .spd-note { font-size:.81rem; color:var(--ink-2); background:var(--bg); border:1px solid var(--line);
+        border-radius:10px; padding:8px 11px; margin:0 0 10px; }
+    .spd-foot { font-size:.78rem; color:var(--ink-3); margin:9px 0 0; }
+    .spd-foot.is-warn { color:#A8541C; background:#FEF6EC; border:1px solid #F3D6A6; border-radius:10px;
+        padding:8px 11px; }
+    .spd-link { border:0; background:none; color:var(--brand); font:inherit; font-size:.78rem;
+        text-decoration:underline; cursor:pointer; padding:0; }
+    .sb-dirty { display:none; align-items:center; gap:5px; font-size:.78rem; font-weight:600;
+        color:var(--warn); }
+    .sb-dirty::before { content:''; width:7px; height:7px; border-radius:50%; background:var(--warn); }
+    @media (max-width:760px) { .spb-meter { gap:12px; } }
+    @media print {
+        .spb-head, .spb-tools, .spb-meter-r, .spb-actions, .spd-tools, .spb-note { display:none !important; }
+        .spb-card, .spb-meter { border:1px solid #CCC; box-shadow:none; }
+        .spd-scroll { overflow:visible; }
+        body { background:#fff; }
+    }
 </style>
 </head>
 <body>
@@ -355,9 +499,247 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
         <?php if ($state['why'] !== ''): ?>
             <div class="spb-note<?= $state['editable'] ? '' : ' is-lock' ?>"><?= $esc($state['why']) ?></div>
         <?php endif; ?>
+        <?php /* ================================================================ R121 · quota meter
+            Rendered server-side. The screen's whole history is JS that ran before its data existed, so
+            anything the admin must be able to SEE is emitted by PHP and the JavaScript only enhances it. */ ?>
+        <div class="spb-meter">
+            <div class="spb-meter-l">
+                <span class="spb-meter-k">Branch quota</span>
+                <span class="spb-meter-v"><?= $rbUsed ?> <em>of</em> <?= $rbLimit ?></span>
+                <span class="spb-meter-s">
+                    <?php if ($rbCap > 0): ?>
+                        plan allows <?= $rbLimit ?> · <?= $rbFree ?> slot<?= $rbFree === 1 ? '' : 'es' ?> free
+                        <?php if ($rbUsed > $rbLimit): ?>
+                            · <b><?= $rbUsed - $rbLimit ?> over</b>
+                        <?php endif; ?>
+                    <?php else: ?>
+                        no per-client limit on this master yet · ceiling <?= $rbCeil ?>
+                    <?php endif; ?>
+                </span>
+            </div>
+            <div class="spb-segs" role="img" aria-label="<?= $rbUsed ?> of <?= $rbLimit ?> branch slots used">
+                <?php $rbShown = min(max($rbLimit, 1), $rbCeil); for ($i = 1; $i <= $rbShown; $i++):
+                    $over = $i > $rbLimit; ?>
+                    <span class="spb-seg<?= $i <= $rbUsed ? ($over ? ' is-over' : ' is-on') : '' ?>"
+                          title="<?= $over ? 'above the plan limit' : ($i <= $rbUsed ? 'slot ' . $i . ' used' : 'slot ' . $i . ' free') ?>"></span>
+                <?php endfor; ?>
+                <?php if ($rbUsed > $rbShown): ?><span class="spb-seg-more">+<?= $rbUsed - $rbShown ?></span><?php endif; ?>
+            </div>
+            <div class="spb-meter-r">
+                <a class="spb-mini" href="/super-admin/clients.php">Change limit</a>
+                <?php if ($rbUsed >= $rbLimit && $rbCap > 0): ?>
+                    <span class="spb-chip is-warn">adding is blocked</span>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <?php if ($rbRows): ?>
+        <div class="spb-card spb-dir">
+            <div class="spd-bar">
+                <div>
+                    <h2 class="spd-h">Branches on record</h2>
+                    <p class="spd-sub"><?= $rbActive ?> active<?= $rbClosed ? ', ' . $rbClosed . ' closed' : '' ?>
+                        · billed figures for <?= $esc((string) ($rbMet['fy'] ?? 'this FY')) ?>
+                        <?php if ($rbLastSeen !== ''): ?> · last bill <?= $esc($rbWhen($rbLastSeen)) ?><?php endif; ?></p>
+                </div>
+                <div class="spd-tools">
+                    <input type="search" id="spdQ" class="spd-q" placeholder="Filter branches…"
+                           aria-label="Filter branches by name, code, city or manager">
+                    <select id="spdSort" class="spd-sel" aria-label="Sort branches">
+                        <option value="main">Main first</option>
+                        <option value="name">Name A–Z</option>
+                        <option value="bills">Most bills</option>
+                        <option value="net">Highest revenue</option>
+                        <option value="staff">Most staff</option>
+                        <option value="last">Latest activity</option>
+                    </select>
+                    <button type="button" class="spd-btn" id="spdCsv"><i class="bi bi-download"></i> CSV</button>
+                    <button type="button" class="spd-btn" id="spdPrint" title="Print this list"><i class="bi bi-printer"></i></button>
+                </div>
+            </div>
+            <?php if (!$rbReady && !empty($rbMet['notes'])): ?>
+                <div class="spd-note"><i class="bi bi-info-circle"></i> Activity figures are not available for this tenant:
+                    <?= $esc(implode(' · ', (array) $rbMet['notes'])) ?>
+                    <span class="spd-dim">Branch details below are real — only the billed / staff / stock columns are empty.</span></div>
+            <?php endif; ?>
+            <div class="spd-scroll">
+            <table class="spd-t" id="spdT">
+                <thead><tr>
+                    <th>Branch</th><th>Code</th><th>Place</th><th>Contact</th>
+                    <th class="num">Staff</th><th class="num">Bills</th><th class="num">Net (FY)</th>
+                    <th class="num">Dues</th><th class="num">Stock</th><th>Last bill</th>
+                </tr></thead>
+                <tbody>
+                <?php foreach ($rbTable as $rbD): ?>
+                    <tr data-name="<?= $esc($rbD['name']) ?>"
+                        data-code="<?= $esc($rbD['code']) ?>"
+                        data-city="<?= $esc($rbD['city'] . ' ' . $rbD['state'] . ' ' . $rbD['address']) ?>"
+                        data-mgr="<?= $esc($rbD['manager'] . ' ' . $rbD['phone']) ?>"
+                        data-main="<?= $rbD['main'] ? 1 : 0 ?>" data-active="<?= $rbD['active'] ? 1 : 0 ?>"
+                        data-bills="<?= (int) ($rbD['bills'] ?? 0) ?>" data-net="<?= (float) ($rbD['net'] ?? 0) ?>"
+                        data-staff="<?= (int) ($rbD['staff'] ?? 0) ?>" data-last="<?= $esc($rbD['last_bill']) ?>"
+                        data-addr="<?= ($rbD['address'] === '' && $rbD['city'] === '') ? 1 : 0 ?>"
+                        data-nocode="<?= $rbD['code'] === '' ? 1 : 0 ?>">
+                        <td class="spd-n">
+                            <b><?= $esc($rbD['name']) ?></b>
+                            <?php if ($rbD['main']): ?><span class="spd-pill is-main">Main</span><?php endif; ?>
+                            <?php if (!$rbD['active']): ?><span class="spd-pill is-closed">Closed</span><?php endif; ?>
+                        </td>
+                        <td class="spd-code"><?= $rbD['code'] !== '' ? $esc($rbD['code']) : '<span class="spd-bad" title="No code: this row cannot be matched on save">none</span>' ?></td>
+                        <td><?= $rbD['city'] !== '' ? $esc($rbD['city']) : '<span class="spd-dim">' . ($rbD['address'] !== '' ? $esc(mb_substr($rbD['address'], 0, 22)) . '…' : '—') . '</span>' ?>
+                            <?php if ($rbD['state'] !== ''): ?><span class="spd-dim">, <?= $esc($rbD['state']) ?></span><?php endif; ?></td>
+                        <td>
+                            <?= $rbD['phone'] !== '' ? '<span class="spd-ph">' . $esc($rbD['phone']) . '</span>' : '' ?>
+                            <?= $rbD['manager'] !== '' ? '<span class="spd-dim"> · ' . $esc($rbD['manager']) . '</span>' : ($rbD['phone'] === '' ? '<span class="spd-dim">—</span>' : '') ?>
+                        </td>
+                        <td class="num"><?= $rbD['staff'] === null ? '<span class="spd-dim">—</span>' : (int) $rbD['staff'] ?></td>
+                        <td class="num"><?= $rbD['bills'] === null ? '<span class="spd-dim">—</span>' : (int) $rbD['bills'] ?></td>
+                        <td class="num"><?= $rbD['net'] === null ? '<span class="spd-dim">—</span>' : $rbMoney($rbD['net']) ?></td>
+                        <td class="num"><?= $rbD['due'] === null || (float) $rbD['due'] <= 0 ? '<span class="spd-dim">—</span>' : '<span class="spd-due">' . $rbMoney($rbD['due']) . '</span>' ?></td>
+                        <td class="num"><?= $rbD['stock_lines'] === null ? '<span class="spd-dim">—</span>' : (int) $rbD['stock_lines'] . ' <span class="spd-dim">lines</span>' ?></td>
+                        <td><?= $rbD['last_bill'] === '' ? '<span class="spd-dim">never</span>' : $esc($rbWhen($rbD['last_bill'])) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+            </div>
+            <p class="spd-foot" id="spdEmpty" hidden>No branch matches that filter. <button type="button" class="spd-link" id="spdClear">Clear</button></p>
+            <?php if (($rbUnass['bills'] ?? null) || ($rbUnass['staff'] ?? null)): ?>
+                <p class="spd-foot is-warn"><i class="bi bi-exclamation-triangle"></i>
+                    Outside any branch: <?= (int) ($rbUnass['staff'] ?? 0) ?> staff account(s) and
+                    <?= (int) ($rbUnass['bills'] ?? 0) ?> bill(s) worth <?= $rbMoney($rbUnass['net'] ?? 0) ?> have no branch attached,
+                    so they appear in totals but in no branch column. Assign them in the tenant app (Users) or run phase 3 backfill.</p>
+            <?php endif; ?>
+        </div>
+        <?php endif; ?>
+
         <div class="spb-card">
             <form method="POST" action="/super-admin/actions/client-branches.php" id="spbForm">
                 <input type="hidden" name="client_id" value="<?= (int) $id ?>">
+        <script>
+        /* ================================================================= R121 · the seed travels BEFORE the
+           fieldset that reads it.
+
+           The form's own script (lifted from the shared block, byte for byte) seeds its rows when it runs,
+           and it reads window.SPB_SEED at that moment. This page printed the seed in a script tag AFTER the
+           form, so at the instant the row builder ran SPB_SEED was undefined and every visit to this screen
+           showed one blank row named "Main Branch" no matter how many branches the tenant had — the round-115
+           build, the round-120 build, and the copy on the client's server all do this. It was found by
+           executing the page in a real DOM: 3 branches in the fixture, 1 row rendered.
+
+           The fix is ordering, not logic: the data is emitted first, and tools/sttest/branchform.js now
+           asserts the row count against the seed, which is the assertion that would have failed for six
+           rounds if it had existed. */
+        window.SPB_SEED = <?= json_encode(array_map(function ($r) {
+            return ['name' => $r['name'], 'code' => $r['code'], 'address' => $r['address'], 'city' => $r['city'],
+                    'state' => $r['state'], 'pincode' => $r['pincode'], 'phone' => $r['phone'],
+                    'gstin' => $r['gstin'], 'manager' => $r['manager_name'], 'manager_phone' => $r['manager_phone'],
+                    'main' => !empty($r['is_main']),
+                    /* R121 · `existing` is what locks the code input on the row: a saved branch is matched by
+                       code, so the field is identity, not a label. `closed` carries is_active so a retired
+                       branch does not come back as a new one on the next save. `id` is for the directory's
+                       "edit this row" jump. */
+                    /* Only a row that HAS a code is locked: the code is what matches a submitted row to a
+                       stored one, so a stored row with an empty code is precisely the case where the admin
+                       must be allowed to type one in (sp_client_branch_save() refuses to save the whole list
+                       while an un-coded row exists — filling it in is the way out). */
+                    'existing' => trim((string) ($r['code'] ?? '')) !== '',
+                    'closed' => isset($r['is_active']) && (int) $r['is_active'] !== 1,
+                    'id' => (int) ($r['id'] ?? 0)];
+        }, $state['rows']), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+        /* These six feed only the FIRST row of a tenant that has no branches yet. They are read from the
+           tenant's own store profile (sp_branch_profile above), which is why a registry that lacks a city
+           column cannot make the new branch arrive empty. */
+        window.SPB_STORE   = <?= json_encode(($pr_['name'] ?? '') !== '' ? $pr_['name'] : (string) ($cl_['name'] ?? ''), JSON_UNESCAPED_UNICODE) ?>;
+        window.SPB_CITY    = <?= json_encode($pr_['city'] ?? '', JSON_UNESCAPED_UNICODE) ?>;
+        window.SPB_STATE   = <?= json_encode($pr_['state'] ?? '', JSON_UNESCAPED_UNICODE) ?>;
+        window.SPB_ADDRESS = <?= json_encode($pr_['address'] ?? '', JSON_UNESCAPED_UNICODE) ?>;
+        window.SPB_PHONE   = <?= json_encode($pr_['phone'] ?? '', JSON_UNESCAPED_UNICODE) ?>;
+        window.SPB_GSTIN   = <?= json_encode($pr_['gstin'] ?? '', JSON_UNESCAPED_UNICODE) ?>;
+        /* R121 · the editor's own context. All four are optional: the shared block behaves exactly as it did
+           when they are absent, which is why the create-client form is unaffected by this page's needs. */
+        window.SPB_CAP     = <?= (int) $rbLimit ?>;
+        window.SPB_CEIL    = <?= (int) $rbCeil ?>;
+        window.SPB_SHOWNEW = 1;
+        window.SPB_STICKY  = 1;
+        window.SPB_ROWS    = <?= json_encode($rbTable, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+        window.SPB_META    = <?= json_encode(['client' => (string) ($cl_['name'] ?? ''), 'fy' => (string) ($rbMet['fy'] ?? ''),
+                                              'limit' => $rbLimit, 'used' => $rbUsed, 'cap' => $rbCap,
+                                              'has_metrics' => $rbReady], JSON_UNESCAPED_UNICODE) ?>;
+        </script>
+        <script>
+        /* R121 · directory controls: filter, sort, CSV, print. Progressive only — the table above is
+           already complete HTML, so with JavaScript switched off every branch, code and figure is still
+           readable and printable; these handlers just reorder and narrow what is on screen. */
+        (function () {
+            var tbl = document.getElementById('spdT');
+            if (!tbl) { return; }
+            var body = tbl.tBodies[0], all = [].slice.call(tbl.rows), empty = document.getElementById('spdEmpty');
+            var key = function (r, k) { return r.getAttribute('data-' + k) || ''; };
+            function apply() {
+                var q = (document.getElementById('spdQ').value || '').trim().toLowerCase();
+                var sort = document.getElementById('spdSort').value;
+                var shown = 0;
+                all.forEach(function (r) {
+                    /* case-folding happens here, in the browser, where toLowerCase() is Unicode-aware — the
+                       server-side mb_* functions are not guaranteed on this hosting, and a Hindi branch name
+                       must still match the filter. */
+                    var hit = !q || ['name', 'code', 'city', 'mgr'].some(function (k) {
+                        return key(r, k).toLowerCase().indexOf(q) !== -1;
+                    });
+                    r.style.display = hit ? '' : 'none';
+                    if (hit) { shown++; }
+                });
+                var num = { bills: 1, net: 1, staff: 1 };
+                all.sort(function (a, b) {
+                    if (sort === 'name') { return key(a, 'name') < key(b, 'name') ? -1 : 1; }
+                    if (num[sort]) { return parseFloat(key(b, sort) || 0) - parseFloat(key(a, sort) || 0); }
+                    if (sort === 'last') { return key(b, 'last') < key(a, 'last') ? -1 : 1; }
+                    return (parseInt(key(b, 'main'), 10) || 0) - (parseInt(key(a, 'main'), 10) || 0);
+                });
+                all.forEach(function (r) { body.appendChild(r); });
+                if (empty) { empty.hidden = shown !== 0; }
+            }
+            document.getElementById('spdQ').addEventListener('input', apply);
+            document.getElementById('spdSort').addEventListener('change', apply);
+            var cl = document.getElementById('spdClear');
+            if (cl) { cl.addEventListener('click', function () {
+                document.getElementById('spdQ').value = ''; apply();
+            }); }
+            /* CSV from the same array the table rendered — a client-side Blob, so exporting this data does
+               not create a new URL that would need its own authorisation. */
+            document.getElementById('spdCsv').addEventListener('click', function () {
+                var cols = ['name', 'code', 'main', 'active', 'address', 'city', 'state', 'pincode', 'phone',
+                            'gstin', 'manager', 'manager_phone', 'staff', 'bills', 'net', 'due', 'stock_lines', 'last_bill'];
+                var rows = [[ 'Branch', 'Code', 'Main', 'Active', 'Address', 'City', 'State', 'PIN', 'Phone', 'GSTIN',
+                              'Manager', 'Manager phone', 'Staff', 'Bills (FY)', 'Net (FY)', 'Dues', 'Stock lines', 'Last bill' ]];
+                (window.SPB_ROWS || []).forEach(function (r) {
+                    rows.push(cols.map(function (c) {
+                        var v = r[c];
+                        if (v === null || v === undefined) { return ''; }
+                        if (typeof v === 'boolean') { return v ? 'yes' : 'no'; }
+                        return String(v).replace(/"/g, '""');
+                    }));
+                });
+                /* CRLF and the BOM are built with fromCharCode, not written as escapes: this line is
+                   inside a Python template string, where a backslash-n is exactly the thing that turns
+                   into a real newline and a JS syntax error. */
+                var CRLF = String.fromCharCode(13, 10);
+                var csv = String.fromCharCode(0xFEFF) + rows.map(function (r) {
+                    return r.map(function (c) { return '"' + c + '"'; }).join(',');
+                }).join(CRLF);
+
+                var a = document.createElement('a');   /* was referenced before it existed: the button threw */
+                a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+                a.download = 'branches-' + ((window.SPB_META && SPB_META.client) || 'client').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.csv';
+                document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+            });
+            var pr = document.getElementById('spdPrint');
+            if (pr) { pr.addEventListener('click', function () { window.print(); }); }
+        })();
+        </script>
+
                 <div class="field full" id="spBranches">
                     <div class="sb-head">
                         <label for="sbRow0Name">Branch details
@@ -458,6 +840,20 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
                     background: var(--line, #E5E7F0); transition: background .18s; }
                 #spBranches .sb-row.sb-main::before { background: linear-gradient(180deg, #176B5B, #0F4C41); }
                 #spBranches .sb-row.sb-main { border-color: #BFD8D1; background: #FBFDFC; }
+                /* R121 · row provenance. A saved row reads as a record being edited — calm border, code
+                   field visibly inert — while a new row carries the accent tag, so an admin can see which
+                   cards will insert and which will update before pressing Save. */
+                #spBranches .sb-tag { flex: 0 0 auto; align-self: center; font-size: .66rem; font-weight: 700;
+                    letter-spacing: .04em; text-transform: uppercase; border-radius: 999px; padding: 3px 9px;
+                    background: #E9F5F0; color: #146B4F; border: 1px solid #C2E3D6; white-space: nowrap; }
+                #spBranches .sb-tag-new { background: var(--brand-soft, #EEF2FF); color: var(--brand, #4338CA);
+                    border-color: #D6DBFB; }
+                #spBranches .sb-tag-closed { background: #F4F5F8; color: #6B7280; border-color: #E1E4EA; }
+                #spBranches .sb-saved { border-color: #DCE7E2; }
+                #spBranches .sb-saved input[readonly] { background: #F7F9F8; color: #4B5563; font-family: ui-monospace,
+                    SFMono-Regular, Menlo, monospace; letter-spacing: .02em; cursor: default; }
+                #spBranches .sb-closed { opacity: .93; background: #FCFCFD; }
+                #spBranches .sb-closed .sb-idx { color: #6B7280; background: #F4F5F8; border-color: #E1E4EA; }
                 #spBranches .sb-top { display: flex; gap: 9px; align-items: flex-end; flex-wrap: wrap; }
                 #spBranches .sb-idx { flex: 0 0 auto; align-self: center; font-size: .66rem; font-weight: 800;
                     letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3, #8A8F9A);
@@ -551,9 +947,19 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
                             if (badge) { badge.textContent = kids[k].classList.contains('sb-main') ? 'Main' : 'Branch ' + (k + 1); }
                         }
                         cnt.textContent = String(kids.length);
-                        add.disabled = kids.length >= MAX;
-                        add.innerHTML = kids.length >= MAX
-                            ? '<i class="bi bi-check2-circle"></i> Limit reached (' + MAX + ')'
+                        var atCap = kids.length >= MAX;
+                        var isPlan = atCap && window.SPB_CAP > 0 && MAX === Math.min(window.SPB_CAP, MAX);
+                        add.disabled = atCap;
+                        add.title = atCap
+                            ? (isPlan
+                                ? 'The plan for this client allows ' + MAX + ' branch' + (MAX === 1 ? '' : 'es')
+                                  + '. Raise the limit on the Clients screen to add another.'
+                                : 'The application ceiling is ' + MAX + ' branches per client.')
+                            : '';
+                        add.innerHTML = atCap
+                            ? (isPlan
+                                ? '<i class="bi bi-lock-fill"></i> Plan limit (' + MAX + ')'
+                                : '<i class="bi bi-check2-circle"></i> Limit reached (' + MAX + ')')
                             : '<i class="bi bi-plus-lg"></i> Add branch';
                     }
                     function mkRow(v) {
@@ -583,6 +989,51 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
                             var st = d.querySelector('[name^="br_state"]');
                             st.setAttribute('list', 'spStateList');
                         }
+                        /* R121 · a branch that already exists in the tenant database keeps its code.
+                           sp_client_branch_save() matches submitted rows to stored rows BY CODE — an admin
+                           who retypes or clears that field does not rename a branch, they orphan it: the old
+                           row stays and a new one appears beside it. That is the failure the "1 existing
+                           branch(es) have no code" lock was written to catch, and locking the field is the
+                           actual fix. Only rows the page marked `existing` are locked, and the create-client
+                           form never sets that flag, so a brand-new tenant is unaffected. */
+                        if (v.existing) {
+                            d.className += ' sb-saved';
+                            d.setAttribute('data-saved', '1');
+                            var cd = d.querySelector('[name^="br_code"]');
+                            if (cd) {
+                                cd.readOnly = true;
+                                cd.setAttribute('tabindex', '-1');
+                                cd.title = 'The branch code identifies this branch to the database — it cannot be changed here.';
+                            }
+                            var tp = d.querySelector('.sb-top');
+                            if (tp) {
+                                var tg = document.createElement('span');
+                                tg.className = 'sb-tag';
+                                tg.title = 'This branch is already in the database. Editing it updates it in place; nothing is duplicated.';
+                                tg.innerHTML = '<i class="bi bi-check2"></i> Saved';
+                                tp.insertBefore(tg, tp.querySelector('.sb-del'));
+                            }
+                        } else {
+                            var tn = d.querySelector('.sb-top');
+                            if (tn && window.SPB_SHOWNEW) {
+                                var tg2 = document.createElement('span');
+                                tg2.className = 'sb-tag sb-tag-new';
+                                tg2.innerHTML = '<i class="bi bi-stars"></i> New';
+                                tn.insertBefore(tg2, tn.querySelector('.sb-del'));
+                            }
+                        }
+                        if (v.closed) {
+                            d.className += ' sb-closed';
+                            var tc = d.querySelector('.sb-top');
+                            if (tc) {
+                                var tg3 = document.createElement('span');
+                                tg3.className = 'sb-tag sb-tag-closed';
+                                tg3.title = 'This branch is marked closed in the tenant database. Saving keeps it closed; it stays out of the branch comparison.';
+                                tg3.innerHTML = '<i class="bi bi-slash-circle"></i> Closed';
+                                tc.insertBefore(tg3, tc.querySelector('.sb-del'));
+                            }
+                        }
+                        if (v.id) { d.setAttribute('data-loc-id', String(v.id)); }
                         /* Radios are only mutually exclusive inside one NAME group, and the server needs
                            br_is_main[0], br_is_main[1] … as separate keys — one key per row, present means
                            "this row is main". Distinct names therefore buy no exclusivity in the browser:
@@ -644,6 +1095,11 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
                            branch_mode is multi — this stops the POST carrying them at all. */
                         var ctl = box.querySelectorAll('input, select, textarea, button');
                         for (var z = 0; z < ctl.length; z++) { ctl[z].disabled = !multi; }
+                        /* reindex() owns the Add button's disabled state — that is where the cap rule lives —
+                           and the loop above has just switched every control back on. Re-applying it here is
+                           what keeps a client that is already at its plan limit from getting a live Add
+                           button the moment the panel opens. */
+                        if (multi) { reindex(); }
                         if (multi && hasModes && !rows.querySelectorAll('.sb-row').length) {
                             addRow({ main: true });
                         }
@@ -698,8 +1154,33 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
                     /* after the seeded row, not before it: syncMode() is what disables the controls, and a
                        row created afterwards would sit enabled inside a hidden panel. */
                     syncMode();
+                    /* R121 · unsaved-change awareness, opt-in via window.SPB_STICKY so the create-client
+                       page (which resets its whole form on failure) is untouched. A branch editor is a form
+                       people return to after a phone call; losing 6 typed rows to a stray navigation is the
+                       complaint this prevents. */
+                    if (window.SPB_STICKY && form) {
+                        var dirty = false, badge = document.getElementById('sbDirty');
+                        var mark = function () {
+                            if (dirty) { return; }
+                            dirty = true;
+                            if (badge) { badge.style.display = 'inline-flex'; }
+                            form.setAttribute('data-dirty', '1');
+                        };
+                        form.addEventListener('input', mark);
+                        form.addEventListener('change', mark);
+                        form.addEventListener('submit', function () {
+                            dirty = false;
+                            if (badge) { badge.style.display = 'none'; }
+                            form.removeAttribute('data-dirty');
+                        });
+                        window.addEventListener('beforeunload', function (e) {
+                            if (!dirty) { return; }
+                            e.preventDefault();
+                            e.returnValue = '';
+                        });
+                    }
                 })();
-                </script>
+                                </script>
                 
                 <div class="spb-actions">
                     <?php if ($state['editable']): ?>
@@ -707,6 +1188,7 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
                     <?php else: ?>
                         <span class="spd-lock">Editing is locked for this client — read the note above.</span>
                     <?php endif; ?>
+                    <span class="sb-dirty" id="sbDirty">unsaved changes</span>
                     <span class="sb-sub" style="font-size:.8rem">Saving adds new branches and applies your edits.
                         A branch is never deleted here — it may hold stock or invoices — so taking a row out of
                         the list leaves it in the database. When you want to retire one properly, tell me and I
@@ -714,25 +1196,6 @@ $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8')
                 </div>
             </form>
         </div>
-        <script>
-        /* Rows come from the tenant database, already in the shape the row builder takes. is_main is
-           carried so the one main branch is the one the database says it is, not whichever sorts first. */
-        window.SPB_SEED = <?= json_encode(array_map(function ($r) {
-            return ['name' => $r['name'], 'code' => $r['code'], 'address' => $r['address'], 'city' => $r['city'],
-                    'state' => $r['state'], 'pincode' => $r['pincode'], 'phone' => $r['phone'],
-                    'gstin' => $r['gstin'], 'manager' => $r['manager_name'], 'manager_phone' => $r['manager_phone'],
-                    'main' => !empty($r['is_main'])];
-        }, $state['rows']), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
-        /* These six feed only the FIRST row of a tenant that has no branches yet. They are read from the
-           tenant's own store profile (sp_branch_profile above), which is why a registry that lacks a city
-           column cannot make the new branch arrive empty. */
-        window.SPB_STORE   = <?= json_encode(($pr_['name'] ?? '') !== '' ? $pr_['name'] : (string) ($cl_['name'] ?? ''), JSON_UNESCAPED_UNICODE) ?>;
-        window.SPB_CITY    = <?= json_encode($pr_['city'] ?? '', JSON_UNESCAPED_UNICODE) ?>;
-        window.SPB_STATE   = <?= json_encode($pr_['state'] ?? '', JSON_UNESCAPED_UNICODE) ?>;
-        window.SPB_ADDRESS = <?= json_encode($pr_['address'] ?? '', JSON_UNESCAPED_UNICODE) ?>;
-        window.SPB_PHONE   = <?= json_encode($pr_['phone'] ?? '', JSON_UNESCAPED_UNICODE) ?>;
-        window.SPB_GSTIN   = <?= json_encode($pr_['gstin'] ?? '', JSON_UNESCAPED_UNICODE) ?>;
-        </script>
     <?php endif; ?>
 </div>
 </body>

@@ -643,7 +643,27 @@ $nav = 'clients';
                     box-shadow: 0 0 0 3px var(--ring, rgba(67, 56, 202, .14)); background: #fff; }
                 #spBranches input:-webkit-autofill { -webkit-box-shadow: 0 0 0 40px #fff inset; }
                 #spBranches .sb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
-                    gap: 9px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line, #E5E7F0); }
+                    gap: 9px 10px; margin-top: 10px; padding: 11px 11px 12px; border-radius: 11px;
+                    background: linear-gradient(180deg, #FAFBFD, #F7F8FC); border: 1px solid #EDEFF5; }
+                #spBranches .sb-row.sb-main .sb-grid { background: linear-gradient(180deg, #F8FCFB, #F4FAF8);
+                    border-color: #DDEDE8; }
+                /* The identity line: a code should look like a key, not like another text box. */
+                #spBranches .sb-f.code .sb-i[readonly] { background: #F4F6F9; border-style: dashed; border-color: #D7DDE8;
+                    border-radius: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                    font-size: .8rem; letter-spacing: .06em; color: #374151; text-align: center; }
+                #spBranches .sb-f.code .sb-i[readonly]:focus-visible { box-shadow: 0 0 0 3px rgba(67,56,202,.14); }
+                /* A value the page did NOT type is labelled, so nobody reads an inherited address as a
+                   branch-specific one and then wonders where the number came from. */
+                #spBranches .sb-i[data-src="profile"] { background: #FFFDF5; border-color: #EBDCB0;
+                    box-shadow: inset 2px 0 0 #D9A441; }
+                #spBranches .sb-src { flex: 0 0 auto; align-self: center; display: inline-flex; align-items: center;
+                    gap: 4px; font-size: .64rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+                    color: #8A6D1F; background: #FDF6E3; border: 1px solid #EBDCB0; border-radius: 999px; padding: 2px 8px; }
+                #spBranches .sb-row.sb-new { border-style: solid; }
+                #spBranches .sb-del { transition: background .15s, color .15s, transform .15s; }
+                #spBranches .sb-del:hover { background: #FDECEA; color: #9A2E24; transform: scale(1.06); }
+                @media (prefers-reduced-motion: reduce) {
+                    #spBranches .sb-row, #spBranches .sb-i, #spBranches .sb-del { transition: none; } }
                 #spBranches .sb-pill { flex: 0 0 auto; align-self: center; cursor: pointer; position: relative; }
                 #spBranches .sb-pill input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; }
                 #spBranches .sb-pill span { display: inline-flex; align-items: center; gap: 5px; font-size: .76rem;
@@ -753,6 +773,39 @@ $nav = 'clients';
                         if (STATES.length) {
                             var st = d.querySelector('[name^="br_state"]');
                             st.setAttribute('list', 'spStateList');
+                        }
+                        /* R121 · the main branch inherits whatever the tenant has not filled in (see
+                           sp_branch_inherit() on the page). Inheritance must be visible or it is a lie:
+                           the field carries a marker, the row carries a chip, and the moment the admin
+                           types in one of them that field stops claiming to be inherited. */
+                        if (v.inherited && v.inherited.length) {
+                            for (var q = 0; q < v.inherited.length; q++) {
+                                /* ^= and not = : every field inside a row is indexed (br_address[0]),
+                                   so an exact match finds nothing and the marker — the only thing the
+                                   amber style keys off — would never appear on screen. */
+                                var els = d.querySelectorAll('[name^="br_' + v.inherited[q] + '"]');
+                                if (els.length) { els[0].setAttribute('data-src', 'profile'); }
+                            }
+                            var chip = document.createElement('span');
+                            chip.className = 'sb-src';
+                            chip.title = 'These values came from Store Settings, because this branch is the '
+                                + 'main branch and the field was empty. Edit any of them to override it — the '
+                                + 'value is saved to THIS branch, it does not change Store Settings.';
+                            chip.innerHTML = '<i class="bi bi-magic"></i> from Store Settings';
+                            var pill = d.querySelector('.sb-pill');
+                            /* the pill lives inside .sb-top, not directly in the row, so the insert must be
+                               made against the pill's OWN parent — against d this throws NotFoundError and
+                               the whole row is lost */
+                            if (pill && pill.parentNode) { pill.parentNode.insertBefore(chip, pill); }
+                            else { d.querySelector('.sb-top').appendChild(chip); }
+                            var src = d.querySelectorAll('[data-src="profile"]');
+                            for (var w = 0; w < src.length; w++) {
+                                src[w].addEventListener('input', function () {
+                                    this.removeAttribute('data-src');
+                                    var top = d.querySelector('.sb-src');
+                                    if (top && !d.querySelector('[data-src="profile"]')) { top.remove(); }
+                                });
+                            }
                         }
                         /* R121 · a branch that already exists in the tenant database keeps its code.
                            sp_client_branch_save() matches submitted rows to stored rows BY CODE — an admin

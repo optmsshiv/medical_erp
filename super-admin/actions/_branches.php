@@ -501,6 +501,15 @@ function sp_phase3_targets(): array
 function sp_phase3_sql(): string
 {
     $out = '';
+    /* Why this guard exists: a person reads this file in phpMyAdmin, gets curious, selects ONE line and
+       clicks Go. If that line happens to be a PREPARE, @sql was never SET in that session and MySQL
+       answers `#1064 — syntax error near 'NULL'`, which reads like a broken script when it is really a
+       half-run one. So every PREPARE is preceded by: if @sql came from nowhere, execute a SELECT that
+       says so instead. Inert on a full run, where @sql is SET immediately above each PREPARE. */
+    $guard = <<<SQL
+SET @sql := IF(@sql IS NULL, 'SELECT CONCAT(''This statement needs the SET line directly above it, run in the same session: '', ''phpMyAdmin Import tab — not one pasted line'') AS read_this_first', @sql);
+SQL;
+
     foreach (sp_phase3_targets() as $table => $t) {
         $idx = $t['index'];
         $out .= <<<SQL
@@ -515,6 +524,7 @@ SET @sql := IF(
           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @t AND COLUMN_NAME = 'location_id') > 0,
         'SELECT ''skip: {$table}.location_id already exists'' AS phase3',
         'ALTER TABLE `{$table}` ADD COLUMN `location_id` INT UNSIGNED NULL DEFAULT NULL'));
+{$guard}
 PREPARE p3 FROM @sql; EXECUTE p3; DEALLOCATE PREPARE p3;
 
 -- and its index (every branch-filtered query is a range scan on this)
@@ -526,6 +536,7 @@ SET @sql := IF(
           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @t AND INDEX_NAME = '{$idx}') > 0,
         'SELECT ''skip: index {$idx} already exists'' AS phase3',
         'ALTER TABLE `{$table}` ADD INDEX `{$idx}` (`location_id`)'));
+{$guard}
 PREPARE p3 FROM @sql; EXECUTE p3; DEALLOCATE PREPARE p3;
 
 SQL;
@@ -549,7 +560,9 @@ SQL;
  */
 function sp_phase3_backfill_sql(): string
 {
+
     return <<<'SQL'
+
 -- ============================================================
 -- REPORT ONLY. Nothing below this line changes data.
 -- ============================================================
@@ -563,6 +576,7 @@ SET @locmain := (SELECT COUNT(*) FROM information_schema.COLUMNS
                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'locations' AND COLUMN_NAME = 'is_main');
 SET @sql := IF(@loc = 0, 'SELECT ''branches in this database'' AS what, 0 AS how_many',
                'SELECT ''branches in this database'' AS what, COUNT(*) AS how_many FROM locations');
+SET @sql := IF(@sql IS NULL, 'SELECT CONCAT(''This statement needs the SET line directly above it, run in the same session: '', ''phpMyAdmin Import tab — not one pasted line'') AS read_this_first', @sql);
 PREPARE p3r FROM @sql; EXECUTE p3r; DEALLOCATE PREPARE p3r;
 
 SET @sql := IF(@loc = 0,
@@ -570,29 +584,40 @@ SET @sql := IF(@loc = 0,
     IF(@locmain = 0,
         'SELECT ''locations is the old shape (no is_main/code): save the Branches screen once to repair it, then run this file'' AS phase3',
         'SELECT id, code, name, is_main FROM locations ORDER BY is_main DESC, id'));
+SET @sql := IF(@sql IS NULL, 'SELECT CONCAT(''This statement needs the SET line directly above it, run in the same session: '', ''phpMyAdmin Import tab — not one pasted line'') AS read_this_first', @sql);
 PREPARE p3r FROM @sql; EXECUTE p3r; DEALLOCATE PREPARE p3r;
 
 SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
                 AND TABLE_NAME = 'batches' AND COLUMN_NAME = 'location_id') = 0,
     'SELECT ''skip the report: batches has no location_id — run phase3.sql in THIS database first'' AS phase3',
-    'SELECT ''batches with no branch yet'' AS what, COUNT(*) AS how_many, COALESCE(SUM(quantity),0) AS units, COALESCE(SUM(loose_qty),0) AS loose_units FROM batches WHERE location_id IS NULL');
+    IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                AND TABLE_NAME = 'batches' AND COLUMN_NAME = 'loose_qty') = 0,
+        'SELECT ''batches with no branch yet'' AS what, COUNT(*) AS how_many, COALESCE(SUM(quantity),0) AS units, 0 AS loose_units FROM batches',
+        'SELECT ''batches with no branch yet'' AS what, COUNT(*) AS how_many, COALESCE(SUM(quantity),0) AS units, COALESCE(SUM(loose_qty),0) AS loose_units FROM batches'));
+SET @sql := IF(@sql IS NULL, 'SELECT CONCAT(''This statement needs the SET line directly above it, run in the same session: '', ''phpMyAdmin Import tab — not one pasted line'') AS read_this_first', @sql);
 PREPARE p3r FROM @sql; EXECUTE p3r; DEALLOCATE PREPARE p3r;
 
 SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
                 AND TABLE_NAME = 'sales' AND COLUMN_NAME = 'location_id') = 0,
     'SELECT ''skip the report: sales has no location_id — run phase3.sql in THIS database first'' AS phase3',
     'SELECT ''sales with no branch yet'' AS what, COUNT(*) AS how_many FROM sales WHERE location_id IS NULL');
+SET @sql := IF(@sql IS NULL, 'SELECT CONCAT(''This statement needs the SET line directly above it, run in the same session: '', ''phpMyAdmin Import tab — not one pasted line'') AS read_this_first', @sql);
 PREPARE p3r FROM @sql; EXECUTE p3r; DEALLOCATE PREPARE p3r;
 
 SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
                 AND TABLE_NAME = 'stock_adjustments' AND COLUMN_NAME = 'location_id') = 0,
     'SELECT ''skip the report: stock_adjustments has no location_id — run phase3.sql in THIS database first'' AS phase3',
     'SELECT ''adjustments with no branch yet'' AS what, COUNT(*) AS how_many FROM stock_adjustments WHERE location_id IS NULL');
+SET @sql := IF(@sql IS NULL, 'SELECT CONCAT(''This statement needs the SET line directly above it, run in the same session: '', ''phpMyAdmin Import tab — not one pasted line'') AS read_this_first', @sql);
 PREPARE p3r FROM @sql; EXECUTE p3r; DEALLOCATE PREPARE p3r;
 
 -- ============================================================
 -- THE MOVE. Read the report above, then change 0 to 1 and run only this part.
 -- ============================================================
+/* @confirm and a main branch are not the only preconditions: these tables only get a
+   location_id when phase3.sql has been run in THIS database. Without a column check a backfill
+   on an un-migrated tenant died with #1054 in the middle of the UPDATEs, after the report had
+   already told the reader the column was missing. Each UPDATE now asks the same question. */
 SET @confirm := 0;
 
 /* Set via a prepared statement, because on a tenant where phase3.sql has not run (or where locations is the
@@ -601,24 +626,35 @@ SET @confirm := 0;
 SET @main := NULL;
 SET @sql := IF(@locmain = 0, 'SELECT NULL INTO @main',
                'SELECT id INTO @main FROM locations WHERE is_main = 1 ORDER BY id LIMIT 1');
+SET @sql := IF(@sql IS NULL, 'SELECT CONCAT(''This statement needs the SET line directly above it, run in the same session: '', ''phpMyAdmin Import tab — not one pasted line'') AS read_this_first', @sql);
 PREPARE p3m FROM @sql; EXECUTE p3m; DEALLOCATE PREPARE p3m;
 
 SET @sql := IF(@confirm <> 1,
     'SELECT ''ABORTED: set @confirm := 1 above the line that runs the update'' AS phase3',
     IF(@main IS NULL,
         'SELECT ''ABORTED: no branch is flagged main — tick one on the Branches screen first'' AS phase3',
-        'UPDATE batches SET location_id = @main WHERE location_id IS NULL'));
+        IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'batches' AND COLUMN_NAME = 'location_id') = 0,
+            'SELECT ''ABORTED: batches has no location_id — run phase3.sql in THIS database first'' AS phase3',
+            'UPDATE batches SET location_id = @main WHERE location_id IS NULL')));
+SET @sql := IF(@sql IS NULL, 'SELECT CONCAT(''This statement needs the SET line directly above it, run in the same session: '', ''phpMyAdmin Import tab — not one pasted line'') AS read_this_first', @sql);
 PREPARE p3 FROM @sql; EXECUTE p3; DEALLOCATE PREPARE p3;
 
 -- sales + adjustments get the same treatment: history was written at the shop that existed then.
-SET @sql := IF(@confirm <> 1 OR @main IS NULL,
-    'SELECT ''skipped (either @confirm := 0 or no main branch)'' AS phase3',
+SET @slq_tbl := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'sales' AND COLUMN_NAME = 'location_id');
+SET @sql := IF(@confirm <> 1 OR @main IS NULL OR @slq_tbl = 0,
+    'SELECT ''skipped: set @confirm := 1, flag a main branch, and run phase3.sql in THIS database first'' AS phase3',
     'UPDATE sales SET location_id = @main WHERE location_id IS NULL');
+SET @sql := IF(@sql IS NULL, 'SELECT CONCAT(''This statement needs the SET line directly above it, run in the same session: '', ''phpMyAdmin Import tab — not one pasted line'') AS read_this_first', @sql);
 PREPARE p3 FROM @sql; EXECUTE p3; DEALLOCATE PREPARE p3;
 
-SET @sql := IF(@confirm <> 1 OR @main IS NULL,
-    'SELECT ''skipped (either @confirm := 0 or no main branch)'' AS phase3',
+SET @alq_tbl := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'stock_adjustments' AND COLUMN_NAME = 'location_id');
+SET @sql := IF(@confirm <> 1 OR @main IS NULL OR @alq_tbl = 0,
+    'SELECT ''skipped: set @confirm := 1, flag a main branch, and run phase3.sql in THIS database first'' AS phase3',
     'UPDATE stock_adjustments SET location_id = @main WHERE location_id IS NULL');
+SET @sql := IF(@sql IS NULL, 'SELECT CONCAT(''This statement needs the SET line directly above it, run in the same session: '', ''phpMyAdmin Import tab — not one pasted line'') AS read_this_first', @sql);
 PREPARE p3 FROM @sql; EXECUTE p3; DEALLOCATE PREPARE p3;
 
 -- proof: after a backfill every batch has a branch, and the unit total has not moved.
@@ -629,9 +665,23 @@ SET @bhasloc := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCH
                   AND TABLE_NAME = 'batches' AND COLUMN_NAME = 'location_id');
 SET @sql := IF(@bhasloc = 0, 'SELECT ''nothing was moved: batches has no location_id here'' AS check_after',
                'SELECT ''batches still unassigned'' AS check_after, COUNT(*) AS how_many FROM batches WHERE location_id IS NULL');
+SET @sql := IF(@sql IS NULL, 'SELECT CONCAT(''This statement needs the SET line directly above it, run in the same session: '', ''phpMyAdmin Import tab — not one pasted line'') AS read_this_first', @sql);
 PREPARE p3p FROM @sql; EXECUTE p3p; DEALLOCATE PREPARE p3p;
-SELECT 'total units in the store (must equal the number in the report)' AS check_after,
-       COALESCE(SUM(quantity), 0) AS units, COALESCE(SUM(loose_qty), 0) AS loose_units FROM batches;
+/* This is the proof line of the whole file, and it was the one statement here with no guard:
+   `batches.loose_qty` exists only on a tenant that has had the sub-unit column added (bootstrap.php
+   guards the same absence in PHP), so on an older tenant this SELECT died with #1054 directly after
+   a backfill that had worked. The proof line is the last thing a reader looks at, and a proof line
+   that errors is a proof line nobody trusts. Guarded now, like everything else in the file. */
+SET @bl := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'batches' AND COLUMN_NAME = 'location_id');
+SET @blq := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'batches' AND COLUMN_NAME = 'loose_qty');
+SET @sql := IF(@bl = 0, 'SELECT ''nothing to prove: batches has no location_id in this database'' AS check_after',
+            IF(@blq = 0,
+               'SELECT ''total units in the store (must equal the number in the report)'' AS check_after, COALESCE(SUM(quantity), 0) AS units, 0 AS loose_units FROM batches',
+               'SELECT ''total units in the store (must equal the number in the report)'' AS check_after, COALESCE(SUM(quantity), 0) AS units, COALESCE(SUM(loose_qty), 0) AS loose_units FROM batches'));
+SET @sql := IF(@sql IS NULL, 'SELECT CONCAT(''This statement needs the SET line directly above it, run in the same session: '', ''phpMyAdmin Import tab — not one pasted line'') AS read_this_first', @sql);
+PREPARE p3q FROM @sql; EXECUTE p3q; DEALLOCATE PREPARE p3q;
 SQL;
 }
 
@@ -926,6 +976,34 @@ function sp_client_branch_save(PDO $pdo, array $post, array $profile = [], int $
         }
     }
     return ['ok' => true, 'errors' => [], 'result' => $res, 'current' => $after];
+}
+
+/**
+ * Fill the blanks of one branch row from the store profile — blanks ONLY, never a value the admin typed.
+ *
+ * This is the auto-fetch the client asked for, and it is deliberately narrow: the main branch IS the
+ * original shop, so an address left empty on that row is not "this branch has no address", it is the
+ * profile's address (sp_branch_main() seeds it that way at provisioning, and the footer of this very form
+ * already promises the inheritance). A SECOND branch inherits nothing except city and state, because a
+ * branch in another district would otherwise silently report the wrong one and the GSTIN rule for that
+ * branch would be computed from a state it is not in.
+ *
+ * @param array $row  one row from sp_client_branch_rows()
+ * @param array $pro  sp_branch_profile()
+ */
+function sp_branch_inherit(array $row, array $pro): array
+{
+    $main = !empty($row['is_main']);
+    $want = $main ? ['name', 'address', 'city', 'state', 'pincode', 'phone', 'gstin'] : ['city', 'state'];
+    $from = [];
+    foreach ($want as $k) {
+        if (trim((string) ($row[$k] ?? '')) === '' && trim((string) ($pro[$k] ?? '')) !== '') {
+            $row[$k] = (string) $pro[$k];
+            $from[] = $k;
+        }
+    }
+    $row['inherited'] = $from;
+    return $row;
 }
 
 /**

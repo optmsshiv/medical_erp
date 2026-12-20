@@ -839,6 +839,10 @@ function sp_client_branch_rows(PDO $pdo): array
     foreach ($want as $c) { if (in_array($c, $cols, true)) { $sel[] = "`$c`"; } }
     if ($hasCode) { $sel[] = '`code`'; }
     if ($hasMain) { $sel[] = '`is_main`'; }
+    /* R121 · id is what the activity figures join on (users.location_id, sales.location_id,
+       batches.location_id). It never reaches the form: SPB_SEED maps named fields only, and
+       sp_branch_post() reads br_* inputs, so this is additive to the screen's contract. */
+    if (in_array('id', $cols, true)) { $sel[] = '`id`'; }
     $rs = $pdo->query('SELECT ' . implode(', ', $sel) . ' FROM locations'
         . ($hasMain ? ' ORDER BY is_main DESC, name ASC' : ' ORDER BY name ASC'))->fetchAll();
     $unnamed = 0;
@@ -850,6 +854,7 @@ function sp_client_branch_rows(PDO $pdo): array
         $row['is_active'] = (int) ($r['is_active'] ?? 1);
         $row['code'] = $code;
         $row['is_main'] = $hasMain ? (int) ($r['is_main'] ?? 0) : 0;
+        $row['id'] = isset($r['id']) ? (int) $r['id'] : 0;
         $out['rows'][] = $row;
     }
     /* The rules that make an edit safe: every row must be matchable by code, and the table must be
@@ -989,4 +994,115 @@ function sp_branch_summary(array $s): string
     if (!empty($s['updated'])) { $bits[] = $s['updated'] . ' filled in'; }
     if (!empty($s['main'])) { $bits[] = 'main = ' . $s['main']; }
     return $bits ? implode(', ', $bits) : 'no branch rows to write';
+}
+
+/**
+ * R121 · per-branch activity, read from the TENANT database.
+ *
+ * Why this exists: a branch list with names alone cannot answer the question an owner actually asks,
+ * which is "is this shop pulling its weight, and does it have its own stock". The three facts below are
+ * already in the tenant's database — staff assignment (users.location_id, phase 3), billing
+ * (sales.location_id) and stock lines (batches.location_id) — so this reads them instead of inventing a
+ * schema the client does not have.
+ *
+ * Two rules this function obeys, because their tenants are at different migration stages:
+ *   - NOTHING here assumes a column exists. Every query is gated on information_schema, and a tenant
+ *     that has not run phase 3 simply gets no metrics — the directory then shows a dash, not a zero, and
+ *     says why in $out['notes']. A zero would read as "this branch has no sales", which is a different
+ *     and much more alarming claim.
+ *   - One grouped query per fact, never one per branch. Twenty-five branches must cost three queries.
+ *
+ * Financial year is April–March, matching invoice_series(fy, prefix, last_no).
+ *
+ * @return array{by_id:array<int,array<string,mixed>>, unassigned:array<string,mixed>, notes:string[], fy:string}
+ */
+function sp_branch_metrics(PDO $pdo): array
+{
+    $out = ['by_id' => [], 'unassigned' => ['staff' => null, 'bills' => null, 'net' => null],
+            'notes' => [], 'fy' => '', 'ready' => false];
+    $db = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
+    $has = static function (string $table, string $col) use ($pdo, $db): bool {
+        try {
+            $st = $pdo->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS
+                                 WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?');
+            $st->execute([$db, $table, $col]);
+            return (int) $st->fetchColumn() > 0;
+        } catch (Throwable $e) { return false; }
+    };
+    $here = static function (string $table) use ($pdo, $db): bool {
+        try {
+            $st = $pdo->prepare('SELECT COUNT(*) FROM information_schema.TABLES
+                                 WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?');
+            $st->execute([$db, $table]);
+            return (int) $st->fetchColumn() > 0;
+        } catch (Throwable $e) { return false; }
+    };
+
+    $m = date('n'); $y = (int) date('Y');
+    $fyFrom = sprintf('%04d-04-01', $m >= 4 ? $y : $y - 1);
+    $fyTo = sprintf('%04d-03-31', $m >= 4 ? $y + 1 : $y);
+    $out['fy'] = 'FY ' . (substr($fyFrom, 2, 2)) . '-' . substr($fyTo, 2, 2);
+    $d30 = date('Y-m-d', strtotime('-29 days'));
+
+    /* ---- staff, per branch ---- */
+    if ($here('users') && $has('users', 'location_id')) {
+        try {
+            $rs = $pdo->query('SELECT location_id, COUNT(*) AS n FROM users
+                               WHERE COALESCE(status, \'active\') <> \'deleted\' GROUP BY location_id')->fetchAll();
+            foreach ($rs as $r) {
+                $lid = (int) ($r['location_id'] ?? 0);
+                if ($lid > 0) { $out['by_id'][$lid]['staff'] = (int) $r['n']; }
+                else { $out['unassigned']['staff'] = (int) $r['n']; }
+            }
+        } catch (Throwable $e) { $out['notes'][] = 'staff counts unavailable: ' . $e->getMessage(); }
+    } else {
+        $out['notes'][] = 'users.location_id is not on this tenant yet — staff per branch is not shown (run phase 3)';
+    }
+
+    /* ---- billing this FY, per branch: bills, net, dues, last bill date ---- */
+    if ($here('sales') && $has('sales', 'location_id')) {
+        $sum = $here('sales') && $has('sales', 'grand_total') ? 'SUM(grand_total)' : '0';
+        $due = $has('sales', 'balance_due') ? 'SUM(balance_due)' : '0';
+        $last = $has('sales', 'sale_date') ? 'MAX(sale_date)' : 'NULL';
+        $d30n = $has('sales', 'sale_date') ? 'SUM(CASE WHEN sale_date >= ' . $pdo->quote($d30) . ' THEN 1 ELSE 0 END)' : '0';
+        try {
+            $rs = $pdo->query('SELECT location_id, COUNT(*) AS bills, ' . $sum . ' AS net, ' . $due . ' AS due, '
+                . $last . ' AS last_bill, ' . $d30n . ' AS recent FROM sales
+                ' . ($has('sales', 'sale_date') ? 'WHERE sale_date >= ' . $pdo->quote($fyFrom)
+                   . ' AND sale_date <= ' . $pdo->quote($fyTo) : '') . ' GROUP BY location_id')->fetchAll();
+            foreach ($rs as $r) {
+                $lid = (int) ($r['location_id'] ?? 0);
+                $cell = ['bills' => (int) $r['bills'], 'net' => round((float) $r['net'], 2),
+                         'due' => round((float) $r['due'], 2), 'recent' => (int) $r['recent'],
+                         'last_bill' => (string) ($r['last_bill'] ?? '')];
+                if ($lid > 0) { $out['by_id'][$lid] = array_merge($out['by_id'][$lid] ?? [], $cell); }
+                else { $out['unassigned'] = array_merge($out['unassigned'], $cell); }
+            }
+            $out['fy_from'] = $fyFrom; $out['fy_to'] = $fyTo;
+        } catch (Throwable $e) { $out['notes'][] = 'billing figures unavailable: ' . $e->getMessage(); }
+    } else {
+        $out['notes'][] = 'sales.location_id is not on this tenant yet — bills per branch are not shown';
+    }
+
+    /* ---- stock lines with quantity on hand, per branch ---- */
+    if ($here('batches') && $has('batches', 'location_id') && $has('batches', 'quantity')) {
+        try {
+            /* aliases are deliberately not `lines` or `units`: LINES is a reserved word in MySQL
+               (LINES TERMINATED BY) so `COUNT(*) AS lines` is a 1064 on the server, and the failure was
+               only visible by executing the query against a real database. */
+            $rs = $pdo->query('SELECT location_id, COUNT(*) AS stock_lines, SUM(quantity) AS stock_units
+                               FROM batches WHERE quantity > 0 GROUP BY location_id')->fetchAll();
+            foreach ($rs as $r) {
+                $lid = (int) ($r['location_id'] ?? 0);
+                $cell = ['stock_lines' => (int) $r['stock_lines'], 'stock_units' => (int) $r['stock_units']];
+                if ($lid > 0) { $out['by_id'][$lid] = array_merge($out['by_id'][$lid] ?? [], $cell); }
+                else { $out['unassigned'] = array_merge($out['unassigned'], ['stock_lines' => $cell['stock_lines']]); }
+            }
+        } catch (Throwable $e) { $out['notes'][] = 'stock figures unavailable: ' . $e->getMessage(); }
+    } else {
+        $out['notes'][] = 'batches.location_id is not on this tenant yet — stock per branch is not shown';
+    }
+
+    $out['ready'] = $out['by_id'] !== [];
+    return $out;
 }
