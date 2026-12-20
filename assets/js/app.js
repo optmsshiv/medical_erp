@@ -34,7 +34,7 @@ window.MF = window.MF || {};
   /* Set when the SERVER answered with an error. A 500 is not an offline condition, and saying so
      in one place only is what let a broken bootstrap.php masquerade as "sign in with internet". */
   MF.serverError = 0; MF.failedEndpoint = '';
-  MF.build = 'app-v11.pilot23';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
+  MF.build = 'app-v11.pilot24';  /* printed at every boot + shown in the offline pill — if the till's console does not show this, the file on disk is not the file I sent */
   console.info('[Optms Rx] build', MF.build);
   /* navigator.onLine only reports "a network interface is up", so a router with no
      WAN (the common Indian-shop outage) leaves it true and the app would believe
@@ -1889,8 +1889,8 @@ window.MF = window.MF || {};
     const hrefActiveHere = allNavItems.some((it) => it.href && hrefMatches(it.href));
     let html = `
       <div class="mf-brand">
-        <img src="${(D && D.store && D.store.logo) ? '/' + String(D.store.logo).replace(/^\/+/, '') : 'assets/images/logo.svg'}" alt="${MF.esc((D && D.store && D.store.name) || 'Optms Rx')}" onerror="this.onerror=null;this.src='assets/images/logo.svg'">
-        <div class="mf-brand-name">${MF.esc((D && D.store && D.store.name) || 'Optms Rx')}<span>by Optms Tech</span></div>
+        <span class="mf-brand-tile" aria-hidden="true">Rx</span>
+        <div class="mf-brand-name">Optms Rx<span>by Optms Tech</span></div>
       </div>
       <nav class="mf-sidebar-nav">`;
     NAV.forEach((sec) => {
@@ -1916,7 +1916,7 @@ window.MF = window.MF || {};
     });
     html += `</nav>
       <div class="mf-sidebar-foot d-flex align-items-center justify-content-between">
-        <span><i class="bi bi-shop me-1"></i>Main Store · Madhepura</span>
+        <span id="mfSideFoot"><i class="bi bi-shop me-1"></i></span>
         <span class="badge badge-soft-primary">build ${String(MF.build).replace(/^app-v11\./, '')}</span>
       </div>`;
     /* Identical menu? Then leave the DOM alone. Rewriting it closes whatever
@@ -1954,6 +1954,13 @@ window.MF = window.MF || {};
     const topHtml = `
       <div class="mf-topbar-inner">
         <button class="mf-icon-btn d-lg-none" id="mfSidebarToggle" aria-label="Menu"><i class="bi bi-list"></i></button>
+        <!-- R123: page name over store name, painted by the chrome module (paintPageId) from the page's
+             own h1.page-title and api/v1/topbar.php's store block. Text nodes start empty on purpose:
+             a hardcoded fallback here would print over a real store name on a slow feed. -->
+        <div class="mf-page-id d-none d-sm-flex" id="mfPageId" title="Optms Rx">
+          <b id="mfPageName"></b>
+          <span id="mfPageStore"></span>
+        </div>
         <div class="mf-search-trigger" id="mfSearchTrigger" role="button" tabindex="0">
           <i class="bi bi-search"></i>
           <span>Search medicine, batch, invoice, customer...</span>
@@ -1972,8 +1979,12 @@ window.MF = window.MF || {};
             <div class="dropdown-menu dropdown-menu-end shadow mf-drop" id="mfFyMenu" style="min-width:264px"></div>
           </div>
 
-          <!-- Branch chip — honest about what a branch means here today -->
-          <div class="dropdown d-none d-lg-block">
+          <!-- Branch chip — honest about what a branch means here today.
+               R123: an id on the WRAPPER and it starts hidden. A chip reading "No branch yet" is a badge
+               that answers nothing and switches to nothing, so paintChrome() unhides it only when this
+               tenant really has a branch. Starting hidden rather than removing it after the feed also
+               means a slow feed never shows a chip that then vanishes. -->
+          <div class="dropdown d-none d-lg-block is-hidden" id="mfBranchWrap">
             <button class="mf-chip" id="mfBranchBtn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="true"
               aria-label="Branches">
               <i class="bi bi-diagram-3 mf-chip-ico" style="--c:#0E7490;--b:#E0F2FE"></i>
@@ -2043,13 +2054,13 @@ window.MF = window.MF || {};
             </button>
             <div class="dropdown-menu dropdown-menu-end shadow mf-drop" style="min-width:222px">
               <div class="mf-menu-head d-md-none"><b id="mfUserNameSm"></b></div>
-              <a class="dropdown-item mf-qa" href="#" id="mfProfileFromMenu"><span class="mf-qa-ico" style="--c:#176B5B;--b:#E6F1EE"><i class="bi bi-person-badge"></i></span>My profile card</a>
-              <a class="dropdown-item mf-qa" href="settings.php?tab=users"><span class="mf-qa-ico" style="--c:#0E7490;--b:#E0F2FE"><i class="bi bi-people"></i></span>Users &amp; roles</a>
-              <a class="dropdown-item mf-qa" href="settings.php?tab=store"><span class="mf-qa-ico" style="--c:#5B21B6;--b:#F1EDFD"><i class="bi bi-shop"></i></span>Store settings</a>
-              <a class="dropdown-item mf-qa" href="notifications.php"><span class="mf-qa-ico" style="--c:#B45309;--b:#FEF3E2"><i class="bi bi-bell"></i></span>Activity centre</a>
-              <a class="dropdown-item mf-qa" href="help-support.php"><span class="mf-qa-ico" style="--c:#1D4ED8;--b:#E8EEFD"><i class="bi bi-life-preserver"></i></span>Help &amp; support</a>
+              <a class="dropdown-item mf-qa" href="#" id="mfProfileFromMenu"><span class="mf-qa-ico is-flat" style="--c:#176B5B"><i class="bi bi-person-badge"></i></span>My profile card</a>
+              <a class="dropdown-item mf-qa" href="settings.php?tab=users"><span class="mf-qa-ico is-flat" style="--c:#0E7490"><i class="bi bi-people"></i></span>Users &amp; roles</a>
+              <a class="dropdown-item mf-qa" href="settings.php?tab=store"><span class="mf-qa-ico is-flat" style="--c:#5B21B6"><i class="bi bi-shop"></i></span>Store settings</a>
+              <a class="dropdown-item mf-qa" href="notifications.php"><span class="mf-qa-ico is-flat" style="--c:#B45309"><i class="bi bi-bell"></i></span>Activity centre</a>
+              <a class="dropdown-item mf-qa" href="help-support.php"><span class="mf-qa-ico is-flat" style="--c:#1D4ED8"><i class="bi bi-life-preserver"></i></span>Help &amp; support</a>
               <div class="dropdown-divider"></div>
-              <a class="dropdown-item mf-qa" href="#" id="mfLogoutMenu"><span class="mf-qa-ico" style="--c:#DC3545;--b:#FDEBEC"><i class="bi bi-box-arrow-right"></i></span>Sign out</a>
+              <a class="dropdown-item mf-qa mf-danger" href="#" id="mfLogoutMenu"><span class="mf-qa-ico is-flat" style="--c:#DC3545"><i class="bi bi-box-arrow-right"></i></span>Sign out</a>
             </div>
           </div>
         </div>
@@ -2182,7 +2193,71 @@ window.MF = window.MF || {};
       }
     }
 
+    /* ================= R123 · two painters the chrome never had =========================
+       paintPageId() fills the top bar's new left column, setAvatar() puts the user's own photo
+       in the identity button. Both are idempotent and both refuse to claim data they do not
+       have: an unknown store name renders nothing rather than 'Store', and a missing photo
+       renders the initials that were always there. */
+    function pageNameGuess() {
+      /* The page's own <h1 class="page-title"> is the truth about what this screen is called —
+         every page already carries one, and it is what the client's screenshot shows. Only when
+         a page has none do we fall back to the NAV label for data-page, then document.title. */
+      const h = document.querySelector('h1.page-title');
+      const t = h ? String(h.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      if (t) return t.slice(0, 46);
+      const pg = String((document.body && document.body.dataset.page) || '');
+      if (typeof NAV !== 'undefined' && Array.isArray(NAV)) {
+        for (const sec of NAV) {
+          if (pg && sec.page === pg && sec.label) { return String(sec.label).slice(0, 46); }
+          const hit = (sec.items || []).filter((it) => it.page === pg || (it.href && it.href.split('?')[0] === pg + '.php'))[0];
+          if (hit) return String(hit.label).slice(0, 46);
+        }
+      }
+      const d = String(document.title || '').split('\u00b7')[0].replace(/\s+/g, ' ').trim();
+      return d ? d.slice(0, 46) : '';
+    }
+    function paintPageId() {
+      const wrap = document.getElementById('mfPageId');
+      const pn = document.getElementById('mfPageName');
+      const ps = document.getElementById('mfPageStore');
+      if (!wrap && !pn) return;
+      const c = MF._chrome || {}, D = window.MF_DATA || {};
+      const page = pageNameGuess();
+      const store = String((c.store && c.store.name) || (D.store && D.store.name) || '').trim();
+      if (pn) { pn.textContent = page || 'Optms Rx'; }
+      if (ps) {
+        ps.textContent = store;
+        ps.classList.toggle('d-none', store === '');
+      }
+      if (wrap) { wrap.title = [page, store].filter(Boolean).join(' \u00b7 ') || 'Optms Rx'; }
+    }
+
+    MF.setAvatar = function (u) {
+      const host = document.getElementById('mfUserIni');
+      const nm = String((u && u.name) || '').trim();
+      const ini = nm.split(/\s+/).map((x) => x[0] || '').join('').slice(0, 2).toUpperCase() || '\u00b7\u00b7';
+      /* whoami.php publishes the same relative path users-api.php wrote to users.avatar. Leading
+         slashes are stripped so the value can only ever resolve under the site root. */
+      const av = String((u && u.avatar) || '').replace(/^\/+/, '');
+      if (host) {
+        host.textContent = '';
+        if (av) {
+          const im = document.createElement('img');
+          im.src = '/' + av;
+          im.alt = nm;
+          /* A photo that has been deleted on disk must not leave a torn square in the bar. */
+          im.addEventListener('error', function () { host.textContent = ini; });
+          host.appendChild(im);
+        } else {
+          host.textContent = ini;
+        }
+        host.title = nm ? (nm + (av ? '' : ' \u00b7 no photo yet')) : 'My profile';
+      }
+      return ini;
+    };
+
     function paintChrome() {
+      paintPageId();
       const c = MF._chrome || {};
       const fy = c.fy || {};
       const lbl = document.getElementById('mfFyLabel');
@@ -2225,24 +2300,38 @@ window.MF = window.MF || {};
          "No branch yet" when the table is missing or empty — never "Main branch" for a row the database
          does not actually mark as main. */
       const storeNm = String((c.store && c.store.name) || 'Store');
+      /* R123 · the chip earns its space only if this tenant has a branch. kind 'none' = the locations
+         table is empty, 'absent' = the table does not exist, and an empty list covers both plus a feed
+         that could not read it. Hiding the whole wrapper beats printing "No branch yet": that badge
+         answers no question, and its switcher would have exactly one thing to switch to. A single-branch
+         tenant KEEPS the chip (it names the shop a bill is being written into) but loses the caption —
+         with one location there is no other branch for it to be main of. */
+      const brKind = br.kind || (list.length ? (list.length > 1 ? 'multi' : 'unnamed') : 'none');
+      const brWrap = document.getElementById('mfBranchWrap');
+      if (brWrap) { brWrap.classList.toggle('is-hidden', !(list.length > 0 && brKind !== 'none')); }
       if (bl) {
         bl.textContent = clipTxt(storeNm, 11);
         bl.title = storeNm;
       }
       if (bs) {
-        const kind = br.kind || (list.length ? (list.length > 1 ? 'multi' : 'unnamed') : 'none');
-        const txt = {
-          'single': 'Main branch',
+        const kind = brKind;
+        const CAP = {
+          'single': '',
           'multi-main': list.length + ' branches',
           'multi': list.length + ' branches',
           'unnamed': list.length + (list.length > 1 ? ' locations' : ' location'),
           'absent': 'Single location',
           'none': 'No branch yet'
-        }[kind] || (list.length + ' branches');
+        };
+        /* `in`, not `||`: 'single' maps to an EMPTY caption on purpose (R123) and an empty string is
+           falsy, so a || fallback turned the single-branch caption into "1 branches". Caught by running
+           the painter, not by reading it. */
+        const txt = (kind in CAP) ? CAP[kind] : (list.length + ' branches');
         bs.textContent = txt;
+        bs.classList.toggle('d-none', txt === '');
         bs.title = br.main
           ? 'Main branch: ' + br.main + (br.mainCode ? ' (' + br.mainCode + ')' : '')
-          : txt + ' — this store has one location';
+          : (txt || storeNm) + ' \u2014 this store has one location';
         bs.classList.toggle('is-multi', !!br.multi);
       }
       /* ---- R117 · the chip becomes the switcher, using only what the server already decided --------
@@ -2420,7 +2509,22 @@ window.MF = window.MF || {};
       }
       const nm = String(me.name || document.getElementById('mfUserName')?.textContent || '').trim();
       const role = String(me.role || document.getElementById('mfUserRole')?.textContent || '').trim();
-      host.querySelector('#mfPmIni').textContent = document.getElementById('mfUserIni')?.textContent || '··';
+      /* R123: the modal used to copy the TEXT of the top-bar badge, which after an avatar photo is an
+         empty string — a big blank circle where the user's face should be. Copy the node instead. */
+      const pmIni = host.querySelector('#mfPmIni');
+      const topIni = document.getElementById('mfUserIni');
+      if (pmIni) {
+        pmIni.textContent = '';
+        const live = topIni && topIni.querySelector('img');
+        if (live) {
+          const cp = document.createElement('img');
+          cp.src = live.src; cp.alt = live.alt;
+          cp.addEventListener('error', function () { pmIni.textContent = MF.setAvatar(MF._me || {}); });
+          pmIni.appendChild(cp);
+        } else {
+          pmIni.textContent = (topIni && topIni.textContent) || '\u00b7\u00b7';
+        }
+      }
       host.querySelector('#mfPmName').textContent = nm || 'Signed in';
       const rc = host.querySelector('#mfPmRole');
       rc.textContent = role ? roleLabel(role) : 'Role unknown';
@@ -2657,6 +2761,39 @@ window.MF = window.MF || {};
       .mf-ptile.is-off { opacity:.55; background:#FAFBFC; cursor:not-allowed; }
       .mf-ptile.is-off .bi-lock-fill { color:#9AA8B8; }
       .mf-paccess { padding-top:.35rem; }
+      /* ---- R123 · account menu: the icons keep their colour and lose the tile behind them.
+         is-flat is applied ONLY to the account dropdown (see chrome-markup.js); Quick actions and
+         the FY menu keep their tinted squares, because there the colour is a locator and the user
+         asked about the menu under their own name. */
+      .mf-qa-ico.is-flat { background:transparent; box-shadow:none; }
+      .mf-qa:hover .mf-qa-ico.is-flat { transform:none; }
+      /* Sign out is the one thing here that leaves the screen, so it is the one item in red. */
+      a.mf-danger { color:var(--mf-danger); font-weight:650; }
+      a.mf-danger > span, a.mf-danger .mf-qa-ico i { color:var(--mf-danger); }
+      a.mf-danger:hover { background:#FEF2F2; color:#B42318; }
+      /* A profile photo, when Settings has one. object-fit means a 400x400 phone upload cannot push
+         the 34px circle open; the initials are still the fallback in markup and on error. */
+      .mf-avatar { overflow:hidden; }
+      .mf-avatar img { display:block; width:100%; height:100%; object-fit:cover; border-radius:50%; }
+      /* No branch to show -> no chip, at any viewport width. */
+      #mfBranchWrap.is-hidden { display:none !important; }
+      /* Top bar left: which page, in which store. Two lines, both clipped, never wrapping — the bar is
+         56px and a wrapping store name would push the command bar out of place. */
+      .mf-page-id { display:flex; flex-direction:column; justify-content:center; min-width:0;
+        max-width:min(44vw,290px); line-height:1.16; margin-right:.1rem; }
+      .mf-page-id b { font-size:.95rem; font-weight:750; color:var(--mf-text);
+        white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .mf-page-id span { font-size:.7rem; font-weight:550; color:var(--mf-text-2);
+        white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      /* On a phone the page title is already the huge heading under the bar; showing it twice there
+         costs the command bar its width, so the block only appears from sm up. */
+      @media (max-width:575.98px) { .mf-page-id { display:none; } }
+      /* Sidebar brand is the PRODUCT now, not the shop: a square Rx tile plus the wordmark. The shop's
+         name moved to the top bar, next to the numbers it owns. */
+      .mf-brand-tile { width:34px; height:34px; flex:0 0 34px; border-radius:10px; display:inline-flex;
+        align-items:center; justify-content:center; background:linear-gradient(160deg,#1F9B7F,#12634F);
+        color:#F2FBF8; font-weight:800; font-size:.8rem; letter-spacing:.01em;
+        box-shadow:inset 0 1px 0 rgba(255,255,255,.18), 0 2px 6px rgba(18,99,79,.3); }
       @media (max-width:575.98px) { .mf-chip { display:none; } }
       `;
       document.head.appendChild(st);
@@ -2671,8 +2808,11 @@ window.MF = window.MF || {};
         const nm = String((u && u.name) || '').trim();
         const role = String((u && u.role) || '').trim();
         if (!nm) return;   // session silent → leave placeholders
-        const ini = nm.split(/\s+/).map((x) => x[0] || '').join('').slice(0, 2).toUpperCase();
-        const i = document.getElementById('mfUserIni'); if (i) i.textContent = ini;
+        const ini = MF.setAvatar ? MF.setAvatar(u)
+          : nm.split(/\s+/).map((x) => x[0] || '').join('').slice(0, 2).toUpperCase();
+        const i = document.getElementById('mfUserIni');
+        /* do not wipe the photo setAvatar just inserted -- textContent on that node would remove it */
+        if (i && !i.querySelector('img')) { i.textContent = ini; }
         const n = document.getElementById('mfUserName'); if (n) n.textContent = nm;
         const rl = document.getElementById('mfUserRole'); if (rl && role) rl.textContent = role.charAt(0).toUpperCase() + role.slice(1);
         const ns = document.getElementById('mfUserNameSm'); if (ns) ns.textContent = nm;

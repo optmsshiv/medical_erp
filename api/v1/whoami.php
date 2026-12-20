@@ -61,9 +61,39 @@ if ($role === '') {
 $signed = MenuGate::signedIn();
 $privileged = $signed['privileged'];
 
+/* R123 · the signed-in user's own photo, so the top bar can show a face instead of letters.
+   Read from the database rather than the session: the session was written at login, and a photo
+   uploaded five minutes later has to appear without anyone signing out.
+   Everything about this read is optional. users.avatar only exists once someone has uploaded a
+   photo (users-api.php self-migrates the column on first write), this file answers EVERY page load,
+   and a tenant whose users table predates the column must still get a normal answer -- so a missing
+   column, a missing row, a missing file or a dead connection all produce '' and the browser falls
+   back to initials. Nothing here may be able to turn whoami into a 500. */
+$avatar = '';
+if ($id > 0) {
+    try {
+        $st = Tenant::db()->prepare('SELECT avatar FROM users WHERE id = ? LIMIT 1');
+        $st->execute([$id]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        $avatar = is_array($row) ? trim((string) ($row['avatar'] ?? '')) : '';
+    } catch (Throwable $e) {
+        $avatar = '';
+    }
+}
+/* Only ever a path this app wrote. users-api.php stores assets/uploads/avatars/user_<id>.<ext>;
+   anything else (an absolute URL, ../, a hand-edited row) is dropped rather than handed to the
+   browser as an <img src>. And if the file is not on disk, do not ask for it at all. */
+if ($avatar !== '' && !preg_match('#^assets/uploads/avatars/user_[0-9]{1,10}\.(png|jpe?g|webp)$#', $avatar)) {
+    $avatar = '';
+}
+if ($avatar !== '' && !is_file(dirname(__DIR__, 2) . '/' . $avatar)) {
+    $avatar = '';
+}
+
 Json::ok(['data' => [
     'id' => $id,
     'name' => $name,
     'role' => $signed['effective'],   // never 'admin' for a blank role (see the block above)
     'privileged' => $privileged,
+    'avatar' => $avatar,              // '' = no photo; the top bar shows initials
 ]]);
