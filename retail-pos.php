@@ -311,6 +311,40 @@ try {
     .pos-refill-btn:hover { background:#D6EAE4; border-color:var(--mf-primary-dark); transform:translateY(-1px); box-shadow:0 4px 12px rgba(23,107,91,.14); }
     .pos-refill-btn:active { transform:translateY(0); box-shadow:none; }
     .pos-refill-btn i { font-size:.92rem; }
+
+    /* Payment tiles and action strip */
+    .pos-pay-heading { display:flex; align-items:center; flex-wrap:wrap; gap:9px; margin:20px 0 10px; }
+    .pos-pay-heading > span:first-child { font-size:.8rem; font-weight:800; letter-spacing:.085em; text-transform:uppercase; color:#253248; }
+    .pos-pay-hint { border:1px solid #bbd1ec; border-radius:999px; background:#e8f1ff; color:#425b7a; padding:2px 9px; font-size:.69rem; font-weight:650; }
+    .pos-payment-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
+    .pos-payment-grid .pay-opt { position:relative; min-width:0; }
+    .pos-payment-grid .pay-opt input { display:block; position:absolute; width:1px; height:1px; opacity:0; clip-path:inset(50%); }
+    .pos-payment-grid .pay-opt label { position:relative; min-height:130px; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:7px; padding:11px 5px; border:1px solid #dce3ea; border-radius:11px; background:#fff; color:#172238; font-size:.86rem; font-weight:700; box-shadow:0 2px 5px rgba(24,39,60,.06); transition:border-color .15s,box-shadow .15s,background .15s; }
+    .pos-payment-grid .pay-opt label:hover { border-color:#92cbbd; box-shadow:0 4px 12px rgba(24,90,74,.1); }
+    .pos-payment-grid .pay-opt input:checked + label { border:2px solid #269482; background:#edf9f3; color:#176d5d; box-shadow:0 5px 14px rgba(31,139,116,.16); }
+    .pos-payment-grid .pay-opt input:focus-visible + label { outline:3px solid #84bffa; outline-offset:2px; }
+    .pos-payment-grid .pos-pay-icon { display:flex; align-items:center; justify-content:center; flex:0 0 42px; width:42px; height:42px; border-radius:50%; }
+    .pos-payment-grid .pos-pay-icon i { font-size:1.3rem; line-height:1; }
+    .pos-pay-cash .pos-pay-icon { background:#d7f8e7; color:#169b72; } .pos-pay-upi .pos-pay-icon { background:#f0e8ff; color:#8b4ade; }
+    .pos-pay-card .pos-pay-icon { background:#e3efff; color:#356bd6; } .pos-pay-credit .pos-pay-icon { background:#fff1ca; color:#cf8124; }
+    .pos-pay-split .pos-pay-icon { background:#cff5ed; color:#1b9180; }
+    .pos-pay-name { line-height:1.15; }
+    .pos-pay-key { display:inline-block; padding:1px 7px; border:1px solid #d5dce5; border-radius:6px; background:#f0f3f7; color:#58687b; font-size:.68rem; font-weight:700; line-height:1.3; }
+    .pos-payment-grid input:checked + label .pos-pay-key { border-color:#a8ded1; background:#d9f4ec; color:#177766; }
+    .pos-pay-active { display:none; position:absolute; top:5px; right:5px; padding:1px 5px; border:1px solid #a6dfd2; border-radius:999px; background:#d7f5ed; color:#217967; font-size:.58rem; white-space:nowrap; font-weight:700; }
+    .pos-payment-grid .pos-pay-active i { font-size:.68rem; }
+    .pos-payment-grid input:checked + label .pos-pay-active { display:block; }
+    .pos-act-row { align-items:stretch; margin-top:4px; }
+    .pos-act-row .pos-act { min-height:54px; border:1px solid #cad4df; border-radius:9px; background:#f2f5f9; color:#43566d; font-weight:700; }
+    .pos-act-row .pos-act:hover { filter:brightness(.97); }
+    .pos-act-row #posHold { background:#fff2ce; color:#97621f; border-color:#ead095; }
+    .pos-act-row #posClearCart { background:#fff0f0; color:#be363a !important; border-color:#eeb8b9; }
+    .pos-act-row #posClearCart .pos-act-key { background:#ffe0e0; border-color:#efbdbd; color:#b52f36; }
+    .pos-act-row #posHold .pos-act-key { background:#ffebbc; border-color:#efd594; color:#98641d; }
+    .pos-print-group .pos-act { border-radius:9px 0 0 9px; background:#fff; }
+    .pos-print-group .pos-print-caret { background:#fff; border-color:#cad4df; border-radius:0 9px 9px 0; }
+    @media(max-width:700px) { .pos-payment-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } .pos-payment-grid .pay-opt label { min-height:112px; } }
+    @media(max-width:390px) { .pos-payment-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .pos-act-row #posClearCart { margin-left:0 !important; } }
   </style>
 </head>
 <body data-page="retail-pos">
@@ -442,13 +476,13 @@ try {
                 <div class="col-6"><div id="posSummary"></div></div>
               </div>
 
-              <div class="sr-group-label mt-3">Payment</div>
-              <div class="row g-2 row-cols-5 mb-3">
-                <div class="col pay-opt"><input type="radio" name="posPay" id="posPayCash" value="cash" checked><label for="posPayCash"><i class="bi bi-cash"></i>Cash <small class="d-block text-muted">F3</small></label></div>
-                <div class="col pay-opt"><input type="radio" name="posPay" id="posPayUpi" value="upi"><label for="posPayUpi"><i class="bi bi-qr-code-scan"></i>UPI <small class="d-block text-muted">F4</small></label></div>
-                <div class="col pay-opt"><input type="radio" name="posPay" id="posPayCard" value="card"><label for="posPayCard"><i class="bi bi-credit-card"></i>Card <small class="d-block text-muted">F5</small></label></div>
-                <div class="col pay-opt"><input type="radio" name="posPay" id="posPayCredit" value="credit"><label for="posPayCredit"><i class="bi bi-journal-text"></i>Credit <small class="d-block text-muted">F6</small></label></div>
-                <div class="col pay-opt"><input type="radio" name="posPay" id="posPaySplit" value="split"><label for="posPaySplit"><i class="bi bi-diagram-3"></i>Split <small class="d-block text-muted">F7</small></label></div>
+              <div class="pos-pay-heading"><span>Payment</span><span class="pos-pay-hint">Select method (F3 – F7)</span></div>
+              <div class="pos-payment-grid mb-3" role="radiogroup" aria-label="Payment method">
+                <div class="pay-opt pos-pay-cash"><input type="radio" name="posPay" id="posPayCash" value="cash" checked><label for="posPayCash"><span class="pos-pay-active" aria-hidden="true"><i class="bi bi-check2"></i> Active</span><span class="pos-pay-icon"><i class="bi bi-cash-stack"></i></span><span class="pos-pay-name">Cash</span><span class="pos-pay-key">F3</span></label></div>
+                <div class="pay-opt pos-pay-upi"><input type="radio" name="posPay" id="posPayUpi" value="upi"><label for="posPayUpi"><span class="pos-pay-active" aria-hidden="true"><i class="bi bi-check2"></i> Active</span><span class="pos-pay-icon"><i class="bi bi-qr-code-scan"></i></span><span class="pos-pay-name">UPI</span><span class="pos-pay-key">F4</span></label></div>
+                <div class="pay-opt pos-pay-card"><input type="radio" name="posPay" id="posPayCard" value="card"><label for="posPayCard"><span class="pos-pay-active" aria-hidden="true"><i class="bi bi-check2"></i> Active</span><span class="pos-pay-icon"><i class="bi bi-credit-card"></i></span><span class="pos-pay-name">Card</span><span class="pos-pay-key">F5</span></label></div>
+                <div class="pay-opt pos-pay-credit"><input type="radio" name="posPay" id="posPayCredit" value="credit"><label for="posPayCredit"><span class="pos-pay-active" aria-hidden="true"><i class="bi bi-check2"></i> Active</span><span class="pos-pay-icon"><i class="bi bi-journal-text"></i></span><span class="pos-pay-name">Credit</span><span class="pos-pay-key">F6</span></label></div>
+                <div class="pay-opt pos-pay-split"><input type="radio" name="posPay" id="posPaySplit" value="split"><label for="posPaySplit"><span class="pos-pay-active" aria-hidden="true"><i class="bi bi-check2"></i> Active</span><span class="pos-pay-icon"><i class="bi bi-diagram-3"></i></span><span class="pos-pay-name">Split</span><span class="pos-pay-key">F7</span></label></div>
               </div>
 
               <div class="d-flex gap-2 pos-act-row">
