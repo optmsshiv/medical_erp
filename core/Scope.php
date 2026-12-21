@@ -272,13 +272,29 @@ final class Scope
     {
         $id = self::id($pdo);
         $src = self::$trace['source'];
-        if ($src === 'user' && $id !== null) {
-            $st = $pdo->prepare('SELECT id, name, code, is_main FROM locations WHERE id = :id');
-            $st->execute([':id' => $id]);
-            $rows = $st->fetchAll(PDO::FETCH_ASSOC);
-        } else {
-            $rows = $pdo->query('SELECT id, name, code, is_main FROM locations ORDER BY is_main DESC, id LIMIT 50')
-                        ->fetchAll(PDO::FETCH_ASSOC);
+        // Older tenants have locations.id/name but may lack code or is_main.
+        // Discover only these optional columns; never change the pinned-user filter.
+        try {
+            $columns = $pdo->query('SHOW COLUMNS FROM locations')->fetchAll(PDO::FETCH_ASSOC);
+            $names = array_map(static function ($col) { return (string) ($col['Field'] ?? ''); }, $columns);
+            if (!in_array('id', $names, true) || !in_array('name', $names, true)) {
+                return [];
+            }
+            $hasCode = in_array('code', $names, true);
+            $hasMain = in_array('is_main', $names, true);
+            $fields = 'id, name' . ($hasCode ? ', code' : '') . ($hasMain ? ', is_main' : '');
+            if ($src === 'user' && $id !== null) {
+                $st = $pdo->prepare('SELECT ' . $fields . ' FROM locations WHERE id = :id');
+                $st->execute([':id' => $id]);
+                $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+            } else {
+                $order = $hasMain ? 'is_main DESC, id' : 'id';
+                $rows = $pdo->query('SELECT ' . $fields . ' FROM locations ORDER BY ' . $order . ' LIMIT 50')
+                            ->fetchAll(PDO::FETCH_ASSOC);
+            }
+        } catch (Throwable $e) {
+            error_log('[Scope] Unable to load branch options: ' . $e->getMessage());
+            return [];
         }
         $out = [];
         if ($src !== 'user') {

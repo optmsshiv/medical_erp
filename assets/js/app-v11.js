@@ -2580,7 +2580,7 @@ window.MF = window.MF || {};
       try {
         const r = await MF.Api.get('topbar.php');
         const d = (r && r.data) || {};
-        MF._chrome = { fy: d.fy, store: d.store, branch: d.branch };
+        MF._chrome = { fy: d.fy, store: d.store, branch: d.branch, scope: d.scope };
         MF._chromeSources = d.sources || {};
         MF._feed = d.notifications || { items: [], counts: {}, total: 0 };
       } catch (e) {

@@ -450,7 +450,20 @@ if ($wantIt('branch')) {
         $scopeOut['installed'] = (Scope::trace()['source'] ?? '') !== 'not-installed';
         $scopeOut['pinned'] = (Scope::trace()['source'] ?? '') === 'user';
         $scopeOut['canSwitch'] = Scope::isManager() && !$scopeOut['pinned'];
-        $scopeOut['options'] = $scopeOut['canSwitch'] ? Scope::options($pdo) : [];
+        $scopeOptionsUnavailable = false;
+        if ($scopeOut['canSwitch']) {
+            try {
+                $scopeOut['options'] = Scope::options($pdo);
+            } catch (Throwable $e) {
+                // An older locations schema (for example, no `code` column) must
+                // not take down the whole top bar or invent a branch scope.
+                $scopeOut['canSwitch'] = false;
+                $scopeOut['options'] = [];
+                $scopeOptionsUnavailable = true;
+                $sources['scope_options'] = 'unavailable';
+                error_log('[topbar] Branch switcher unavailable: ' . $e->getMessage());
+            }
+        }
         if ($sid !== null) {
             $scopeOut['id'] = $sid;
             try {
@@ -467,6 +480,9 @@ if ($wantIt('branch')) {
             $scopeOut['note'] = $scopeOut['installed']
                 ? 'You see every branch combined. Nothing is filtered until a person is pinned or you switch.'
                 : 'Run phase3.sql on this database to pin staff to a branch.';
+        }
+        if ($scopeOptionsUnavailable) {
+            $scopeOut['note'] .= ' Branch switching is temporarily unavailable; contact your administrator.';
         }
     }
 }
