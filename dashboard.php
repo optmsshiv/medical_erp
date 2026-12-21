@@ -299,7 +299,26 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       const MF = window.MF;
+      // Date update
+      const dateEl = document.getElementById('dashDate');
+      if(dateEl) {
+        const updateClock = () => {
+          if (!dateEl.isConnected) { clearInterval(clockTimer); return; }
+          const now = new Date();
+          dateEl.textContent = now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }) + ' · Optms Rx';
+        };
+        const clockTimer = setInterval(updateClock, 1000);
+        updateClock();
+      }
+
+      // Start the stats request without waiting for the full application bootstrap.
+      // Both timings include network and any server-side session-lock wait.
+      const started = performance.now();
+      const statsPromise = MF.Api.get('dashboard-stats.php')
+        .then(res => ({ res, ms: performance.now() - started }))
+        .catch(error => ({ error, ms: performance.now() - started }));
       await MF.boot();
+      const bootMs = performance.now() - started;
       
       const D = window.MF_DATA;
       let db = D.dashboard || {};
@@ -307,7 +326,10 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
       // 1. Live stats from api/v1/dashboard-stats.php
       // MF.Api.get returns the full JSON: { ok: true, data: {...} }
       try {
-        const res = await MF.Api.get('dashboard-stats.php');
+        const result = await statsPromise;
+        if (result.error) throw result.error;
+        const res = result.res;
+        console.debug('[Dashboard timings] bootstrap: ' + Math.round(bootMs) + ' ms; stats: ' + Math.round(result.ms) + ' ms');
         const live = (res && res.data) ? res.data : res;
         if (live && live.todaySales !== undefined) {
           db = { ...db, ...live };
@@ -322,18 +344,6 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
       db.salesTrend = db.salesTrend || { today: emptyTrend, '7d': emptyTrend, '30d': emptyTrend, month: emptyTrend };
       db.salesSplit = db.salesSplit || { retail: 0, wholesale: 0 };
       D.dashboard = db;
-
-      // Date update
-      const dateEl = document.getElementById('dashDate');
-      if(dateEl) {
-        const updateClock = () => {
-          if (!dateEl.isConnected) { clearInterval(clockTimer); return; }
-          const now = new Date();
-          dateEl.textContent = now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }) + ' · Optms Rx';
-        };
-        const clockTimer = setInterval(updateClock, 10000);
-        updateClock();
-      }
 
       // Keep database wall-clock time intact; never infer a time from a date.
       const creationTime = value => {

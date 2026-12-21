@@ -10,6 +10,9 @@ if (!Auth::check()) {
     Json::error('Not authenticated.', 401);
 }
 
+// This endpoint only reads session data; release PHP's session lock before database work.
+if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
+
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     Json::error('Method not allowed.', 405);
 }

@@ -25,6 +25,9 @@ if (!Auth::check()) {
     Json::error('Not authenticated.', 401);
 }
 
+// This endpoint only reads session data; release PHP's session lock before database work.
+if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
+
 // DS_APP_TZ = the shop's time zone ("today" is worked out in it).
 // DS_DB_TZ  = the time zone sale_date values are stored in. If they differ, "today"
 // is converted for comparisons and stored values are shifted back for grouping.
@@ -335,7 +338,7 @@ try {
             'customer' => $r['customer_name'] ?? 'Walk-in Customer',
             'type'     => strcasecmp((string) ($r['channel'] ?? $r['customer_type'] ?? ''), 'Wholesale') === 0 ? 'Wholesale' : 'Retail',
             'date'     => $local ? $local->format('Y-m-d') : substr($when, 0, 10),
-            'time'     => $local ? $local->format('h:i A') : ($created ? $created->format('h:i A') : ''),
+            'time'     => $created ? $created->format('h:i:s A') : ($local ? $local->format('h:i:s A') : ''),
             'amount'   => (float) $r['grand_total'],
             'payment'  => (string) ds_first($r, ['payment_mode', 'payment_method', 'payment_type'], (float) $r['balance_due'] > 0 ? 'Credit' : '—'),
             'status'   => ds_status($r),

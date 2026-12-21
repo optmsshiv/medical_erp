@@ -1954,6 +1954,10 @@ window.MF = window.MF || {};
     const topHtml = `
       <div class="mf-topbar-inner">
         <button class="mf-icon-btn d-lg-none" id="mfSidebarToggle" aria-label="Menu"><i class="bi bi-list"></i></button>
+        <div class="mf-page-id d-none d-sm-flex" id="mfPageId" title="Store">
+          <b id="mfPageName">Store</b>
+          <span id="mfPageStore"></span>
+        </div>
         <div class="mf-search-trigger" id="mfSearchTrigger" role="button" tabindex="0">
           <i class="bi bi-search"></i>
           <span>Search medicine, batch, invoice, customer...</span>
@@ -2217,12 +2221,12 @@ window.MF = window.MF || {};
       const c = MF._chrome || {}, D = window.MF_DATA || {};
       const page = pageNameGuess();
       const store = String((c.store && c.store.name) || (D.store && D.store.name) || '').trim();
-      if (pn) { pn.textContent = page || 'Optms Rx'; }
+      if (pn) { pn.textContent = 'Store'; }
       if (ps) {
         ps.textContent = store;
         ps.classList.toggle('d-none', store === '');
       }
-      if (wrap) { wrap.title = [page, store].filter(Boolean).join(' \u00b7 ') || 'Optms Rx'; }
+      if (wrap) { wrap.title = store || 'Store'; }
     }
 
     MF.setAvatar = function (u) {
