@@ -16,8 +16,13 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="assets/css/style.css" rel="stylesheet">
   <style>
+    .dues-preview .table { margin-bottom:0; min-width:570px; }
+    .dues-preview .table th { color:#667085; font-size:.75rem; white-space:nowrap; }
+    .dues-preview .table td { font-size:.83rem; vertical-align:middle; }
+    .dues-preview .due-status { display:inline-block; padding:.2rem .5rem; border-radius:999px; background:#fff4df; color:#9a6700; font-size:.72rem; font-weight:600; white-space:nowrap; }
+    .dues-preview .due-note { color:#667085; font-size:.75rem; padding:.65rem 1rem; margin:0; }
     /* Dashboard KPI cards v2 */
-    .kpi-card-v2{ padding:1.1rem 1.25rem; }
+    .kpi-card-v2{ padding:.85rem 1rem; min-height:0; }
     .kpi-label-v2{ font-size:.83rem; font-weight:600; color:#475467; }
     .kpi-icon-v2{
       width:34px; height:34px; border-radius:10px; flex-shrink:0;
@@ -29,7 +34,7 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
     .kpi-icon-v2.tone-indigo{ background:#eceafd; color:#5b4fe0; }
     .kpi-icon-v2.tone-orange{ background:#fdf1e2; color:#d98c15; }
     .kpi-icon-v2.tone-red{ background:#fdeaea; color:#e0473f; }
-    .kpi-value-v2{ font-size:1.5rem; font-weight:800; color:#101828; margin:.4rem 0 .55rem; }
+    .kpi-value-v2{ font-size:1.5rem; font-weight:800; color:#101828; margin:.3rem 0 .4rem; }
     .kpi-delta-v2{ display:flex; align-items:center; gap:.45rem; flex-wrap:wrap; }
     .delta-pill{
       display:inline-flex; align-items:center; gap:.25rem;
@@ -199,6 +204,24 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
           </div>
         </div>
 
+        <!-- Outstanding balances -->
+        <div class="row g-3 mb-3">
+          <div class="col-12 col-xl-6">
+            <section class="card-mf h-100 dues-preview">
+              <div class="card-head"><h2 class="card-title"><i class="bi bi-people"></i>Outstanding Customer Dues</h2><div class="card-tools"><a class="btn btn-sm btn-mf-soft" href="customer-dues.php">View all <i class="bi bi-arrow-right" aria-hidden="true"></i></a></div></div>
+              <div class="table-responsive"><table class="table"><thead><tr><th>Customer</th><th>Invoice</th><th>Due date</th><th>Amount</th><th>Status</th></tr></thead><tbody id="customerDueRows"><tr><td colspan="5" class="text-center text-muted py-3">Loading dues…</td></tr></tbody></table></div>
+              <p class="due-note">Customer account payments are allocated to invoices oldest first for this preview. Due dates are not provided by the dues API.</p>
+            </section>
+          </div>
+          <div class="col-12 col-xl-6">
+            <section class="card-mf h-100 dues-preview">
+              <div class="card-head"><h2 class="card-title"><i class="bi bi-truck"></i>Outstanding Supplier Dues</h2><div class="card-tools"><a class="btn btn-sm btn-mf-soft" href="supplier-dues.php">View all <i class="bi bi-arrow-right" aria-hidden="true"></i></a></div></div>
+              <div class="table-responsive"><table class="table"><thead><tr><th>Supplier</th><th>Bill</th><th>Due date</th><th>Amount</th><th>Status</th></tr></thead><tbody id="supplierDueRows"><tr><td colspan="5" class="text-center text-muted py-3">Loading dues…</td></tr></tbody></table></div>
+              <p class="due-note">Due dates are not provided by the dues API.</p>
+            </section>
+          </div>
+        </div>
+
         <!-- Dues snapshot -->
         <div class="row g-3">
           <div class="col-12">
@@ -303,8 +326,49 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
       // Date update
       const dateEl = document.getElementById('dashDate');
       if(dateEl) {
-        dateEl.textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · Optms Rx';
+        const updateClock = () => {
+          if (!dateEl.isConnected) { clearInterval(clockTimer); return; }
+          const now = new Date();
+          dateEl.textContent = now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }) + ' · Optms Rx';
+        };
+        const clockTimer = setInterval(updateClock, 10000);
+        updateClock();
       }
+
+      // Customer bills are raw balances; account-level receipts are not assigned
+      // to invoices by that API. Allocate oldest-first for this preview only.
+      const loadDuePreview = async (kind) => {
+        const customer = kind === 'customer';
+        const body = document.getElementById(customer ? 'customerDueRows' : 'supplierDueRows');
+        if (!body) return;
+        try {
+          const response = await MF.Api.get(customer ? 'customer-dues.php' : 'supplier-dues.php');
+          const data = response && response.data ? response.data : response;
+          if (!data || !Array.isArray(data.bills) || (customer && !Array.isArray(data.customers))) throw new Error('Invalid dues response');
+          let bills = data.bills.map(b => ({ ...b }));
+          if (customer) {
+            const remaining = new Map(data.customers.map(c => [String(c.customer_id), Math.max(0, Math.round((Number(c.payments) || 0) * 100))]));
+            bills.sort((a, b) => String(a.sale_date || '').localeCompare(String(b.sale_date || '')) || (Number(a.id) - Number(b.id)));
+            bills.forEach(b => {
+              const key = String(b.customer_id), raw = Math.max(0, Math.round((Number(b.balance_due) || 0) * 100));
+              const paid = Math.min(raw, remaining.get(key) || 0);
+              remaining.set(key, (remaining.get(key) || 0) - paid);
+              b.balance_due = (raw - paid) / 100;
+            });
+          }
+          bills = bills.filter(b => Number(b.balance_due) > 0.009).slice(0, 5);
+          body.innerHTML = bills.length ? bills.map(b => `<tr>
+            <td>${MF.esc((customer ? b.customer_name : b.supplier_name) || '—')}</td>
+            <td>${MF.esc(b.invoice_no || '—')}</td><td>—</td>
+            <td class="num">${MF.fmt(Number(b.balance_due))}</td><td><span class="due-status">Due</span></td>
+          </tr>`).join('') : '<tr><td colspan="5" class="text-center text-muted py-3">No outstanding dues.</td></tr>';
+        } catch (err) {
+          console.warn('Unable to load ' + kind + ' dues:', err);
+          body.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-3">Unable to load dues. Please try again.</td></tr>';
+        }
+      };
+      loadDuePreview('customer');
+      loadDuePreview('supplier');
 
       /* F2 → New Sale shortcut */
       document.addEventListener('keydown', (e) => {

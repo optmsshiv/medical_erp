@@ -1954,13 +1954,6 @@ window.MF = window.MF || {};
     const topHtml = `
       <div class="mf-topbar-inner">
         <button class="mf-icon-btn d-lg-none" id="mfSidebarToggle" aria-label="Menu"><i class="bi bi-list"></i></button>
-        <!-- R123: page name over store name, painted by the chrome module (paintPageId) from the page's
-             own h1.page-title and api/v1/topbar.php's store block. Text nodes start empty on purpose:
-             a hardcoded fallback here would print over a real store name on a slow feed. -->
-        <div class="mf-page-id d-none d-sm-flex" id="mfPageId" title="Optms Rx">
-          <b id="mfPageName"></b>
-          <span id="mfPageStore"></span>
-        </div>
         <div class="mf-search-trigger" id="mfSearchTrigger" role="button" tabindex="0">
           <i class="bi bi-search"></i>
           <span>Search medicine, batch, invoice, customer...</span>
