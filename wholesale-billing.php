@@ -56,6 +56,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .ws-address-grid { display:grid; grid-template-columns:1fr 1fr; gap:15px; margin-top:15px; }.ws-address-grid textarea { resize:vertical; min-height:70px; }.ws-shipping-label { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }.ws-same-switch { margin:0; min-height:0; font-size:.72rem; color:#536472; }.ws-same-switch .form-check-input { cursor:pointer; }
     @media(max-width:1000px) { .ws-party-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     @media(max-width:560px) { .ws-party-grid,.ws-address-grid { grid-template-columns:1fr; }.ws-party-head,.ws-party-body { padding-left:14px; padding-right:14px; } }
+    .ws-split-box { padding:12px; border:1px solid #d6e9e3; border-radius:11px; background:#f7fcfa; }
+    .ws-split-box[hidden] { display:none; }.ws-split-title,.ws-split-foot { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center; font-size:.8rem; }.ws-split-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }.ws-split-grid label { font-size:.73rem; font-weight:650; }.ws-split-grid input { margin-top:3px; }.ws-split-foot { margin-top:9px; color:#876327; }.ws-split-foot.is-valid { color:#18775b; }
   </style>
 </head>
 <body data-page="wholesale-billing">
@@ -92,7 +94,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                     <div class="ws-hint" id="wsTypeHint"></div><div class="ws-lastbox" id="wsLastBox" hidden></div>
                   </div>
                   <div class="ws-party-field"><label class="form-label" for="wsPartyState">Place of Supply (State)</label><div class="ws-input-icon"><i class="bi bi-geo-alt" aria-hidden="true"></i><input id="wsPartyState" class="form-control" readonly placeholder="Select dealer" aria-describedby="wsStateInfo"></div><div class="ws-field-note" id="wsStateInfo">Derived from dealer GSTIN; verify the actual place of supply.</div></div>
-                  <div class="ws-party-field"><label class="form-label" for="wsPartyTerms">Payment Terms</label><div class="ws-input-icon"><i class="bi bi-calendar2-week" aria-hidden="true"></i><input id="wsPartyTerms" class="form-control" readonly placeholder="Not available"></div><div class="ws-field-note">From dealer account when available.</div></div>
+                  <div class="ws-party-field"><label class="form-label" for="wsPartyTerms">Payment Terms</label><div class="ws-input-icon"><i class="bi bi-calendar2-week" aria-hidden="true"></i><select id="wsPartyTerms" class="form-control" aria-describedby="wsDuePreview"><option value="">Select payment terms</option><option value="0">COD · Due on invoice date</option><option value="7">Net 7 Days</option><option value="15">Net 15 Days</option><option value="30">Net 30 Days</option><option value="45">Net 45 Days</option><option value="60">Net 60 Days</option><option value="90">Net 90 Days</option></select></div><div class="ws-field-note" id="wsDuePreview">Due date applies to any unpaid balance.</div></div>
                   <div class="ws-party-field"><label class="form-label" for="wsGstin">GSTIN</label><div class="ws-input-icon ws-icon-end"><input class="form-control" id="wsGstin" readonly placeholder="Auto-filled"><i class="bi bi-lock" aria-hidden="true"></i></div></div>
                   <div class="ws-party-field"><label class="form-label" for="wsDl">Drug License No.</label><input class="form-control" id="wsDl" readonly placeholder="Auto-filled"></div>
                   <div class="ws-party-field"><label class="form-label" for="wsPhone">Phone / WhatsApp</label><input type="tel" class="form-control" id="wsPhone" placeholder="Contact no." title="Auto-filled from the dealer card; changes apply only to the printed invoice"></div>
@@ -167,11 +169,22 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div class="card-mf">
               <div class="card-head"><h2 class="card-title"><i class="bi bi-credit-card"></i>Payment</h2></div>
               <div class="p-3">
-                <div class="row g-2 row-cols-4 mb-3">
+                <div class="row g-2 row-cols-2 row-cols-md-5 mb-3">
                   <div class="col pay-opt"><input type="radio" name="wsPay" id="wsPayCash" value="Cash" checked><label for="wsPayCash"><i class="bi bi-cash"></i>Cash</label></div>
                   <div class="col pay-opt"><input type="radio" name="wsPay" id="wsPayBank" value="Bank"><label for="wsPayBank"><i class="bi bi-bank"></i>Bank</label></div>
                   <div class="col pay-opt"><input type="radio" name="wsPay" id="wsPayUpi" value="UPI"><label for="wsPayUpi"><i class="bi bi-qr-code-scan"></i>UPI</label></div>
                   <div class="col pay-opt"><input type="radio" name="wsPay" id="wsPayCredit" value="Credit"><label for="wsPayCredit"><i class="bi bi-journal-text"></i>Credit</label></div>
+                  <div class="col pay-opt"><input type="radio" name="wsPay" id="wsPaySplit" value="Split"><label for="wsPaySplit"><i class="bi bi-diagram-3"></i>Split</label></div>
+                </div>
+                <div id="wsSplitBox" class="ws-split-box mb-3" hidden>
+                  <div class="ws-split-title"><b>Split payment</b><span>Total: <strong id="wsSplitTotal">₹0.00</strong></span></div>
+                  <p class="ws-field-note">Enter how much is paid by each method. Credit is the unpaid balance.</p>
+                  <div class="ws-split-grid">
+                    <label>Cash<input class="form-control form-control-sm" id="wsSplitCash" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+                    <label>UPI<input class="form-control form-control-sm" id="wsSplitUpi" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+                    <label>Bank<input class="form-control form-control-sm" id="wsSplitBank" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+                    <label>Credit<input class="form-control form-control-sm" id="wsSplitCredit" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+                  </div><div class="ws-split-foot"><span id="wsSplitStatus" role="status" aria-live="polite">Allocate the invoice total.</span><button type="button" class="btn btn-sm btn-mf-soft" id="wsFillCredit">Remaining → Credit</button></div>
                 </div>
                 <div id="wsHeadroom" hidden></div>
                 <div class="d-grid gap-2">
@@ -274,6 +287,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       let rows = [], seq = 0;
       let interstateTouched = false;
       let shopGstin = null;
+      let termsTouched = false, termsDealerId = null;
       let billId = (crypto.randomUUID ? crypto.randomUUID() : 'ws-' + Date.now() + '-' + Math.random().toString(16).slice(2));
 
       /* Business accounts only — wholesale / Hospital / Clinic / Others, any case.
@@ -344,7 +358,13 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#wsPartyLimit').textContent = Number.isFinite(limit) ? MF.fmt(limit, 2) : 'Not available';
         const rawDays = c && (c.credit_days ?? c.creditDays);
         const days = rawDays !== undefined && rawDays !== null && rawDays !== '' ? Number(rawDays) : NaN;
-        $('#wsPartyTerms').value = Number.isFinite(days) && days > 0 ? 'Net ' + days + ' Days' : '';
+        if (!termsTouched) {
+          const value = Number.isInteger(days) && days >= 0 && days <= 3650 ? String(days) : '';
+          const select = $('#wsPartyTerms');
+          if (!Array.from(select.options).some(o => o.value === value)) { const o = document.createElement('option'); o.value = value; o.textContent = 'Net ' + value + ' Days'; select.appendChild(o); }
+          select.value = value;
+          updateDuePreview();
+        }
         const code = c ? gstState(String(c.gstin || '').toUpperCase()) : '';
         $('#wsPartyState').value = code ? ((gstStateNames[code] || 'State code') + ' (' + code + ')') : '';
       }
@@ -496,6 +516,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         });
 
         const t = totals();
+        updateSplit();
         $('#wsSummary').innerHTML = `
           <div class="sum-row"><span class="text-2">Subtotal</span><span class="num">${MF.fmt(t.subtotal, 2)}</span></div>
           <div class="sum-row"><span class="text-2">Discount (line + scheme + overall)</span><span class="num text-danger">− ${MF.fmt(t.discount, 2)}</span></div>
@@ -517,7 +538,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
 
       /* Credit headroom panel — visible on credit mode for capped accounts. */
       async function paintHeadroom() {
-        const credit = document.querySelector('input[name="wsPay"]:checked').value === 'Credit';
+        const mode = document.querySelector('input[name="wsPay"]:checked').value;
+        const credit = mode === 'Credit' || (mode === 'Split' && (wsCents($('#wsSplitCredit').value) || 0) > 0);
         const c = MF.cust($('#wsCustomer').value);
         const box = $('#wsHeadroom');
         if (!credit || !c || !(Number(c.credit_limit) > 0)) { box.hidden = true; box.innerHTML = ''; return; }
@@ -536,8 +558,33 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         }
       }
 
+      function updateDuePreview() {
+        if ($('#wsPartyTerms').value === '') { $('#wsDuePreview').textContent = 'Select payment terms for any unpaid balance.'; return; }
+        const days = Number($('#wsPartyTerms').value);
+        const date = new Date(); date.setHours(12, 0, 0, 0); date.setDate(date.getDate() + days);
+        $('#wsDuePreview').textContent = 'Due date for unpaid balance: ' + date.toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' }) + ' (confirmed by server).';
+      }
+      const splitIds = ['wsSplitCash','wsSplitUpi','wsSplitBank','wsSplitCredit'];
+      function wsCents(raw) {
+        const v = String(raw).trim(); if (!/^\d+(?:\.\d{0,2})?$/.test(v)) return null;
+        const p = v.split('.'), n = Number(p[0]) * 100 + Number((p[1] || '').padEnd(2,'0'));
+        return Number.isSafeInteger(n) ? n : null;
+      }
+      function splitAmounts() { return splitIds.map(id => wsCents($('#' + id).value)); }
+      function updateSplit() {
+        const split = document.querySelector('input[name="wsPay"]:checked').value === 'Split';
+        $('#wsSplitBox').hidden = !split;
+        const values = splitAmounts(), total = Math.round(totals().grand * 100), valid = values.every(x => x !== null);
+        const sum = values.reduce((a, b) => a + (b === null ? 0 : b), 0), delta = total - sum;
+        $('#wsSplitTotal').textContent = MF.fmt(total / 100, 2);
+        $('#wsSplitStatus').textContent = !valid ? 'Enter non-negative amounts with up to two decimal places.' : delta === 0 && total > 0 ? 'Balanced' : (delta >= 0 ? 'Remaining: ' : 'Excess: ') + MF.fmt(Math.abs(delta) / 100, 2);
+        $('#wsSplitStatus').parentElement.classList.toggle('is-valid', valid && delta === 0 && total > 0);
+        return { valid: valid && delta === 0 && total > 0, values };
+      }
       function fillParty() {
         const c = MF.cust($('#wsCustomer').value);
+        const current = c ? String(c.id) : '';
+        if (termsDealerId !== current) { termsTouched = false; termsDealerId = current; }
         paintDealerCard(c);
         if (c) {
           const selectedId = String(c.id);
@@ -564,6 +611,15 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
 
       renderDealers();
       $('#wsCustomer').addEventListener('change', fillParty);
+      $('#wsPartyTerms').addEventListener('change', () => { termsTouched = true; updateDuePreview(); });
+      splitIds.forEach(id => $('#' + id).addEventListener('input', updateSplit));
+      $('#wsFillCredit').addEventListener('click', () => {
+        const parts = splitAmounts(), total = Math.round(totals().grand * 100);
+        if (parts.slice(0, 3).some(x => x === null)) return updateSplit();
+        const remain = total - parts[0] - parts[1] - parts[2];
+        if (remain < 0) return updateSplit();
+        $('#wsSplitCredit').value = (remain / 100).toFixed(2); updateSplit();
+      });
       $('#wsSameAddr').addEventListener('change', () => {
         const same = $('#wsSameAddr').checked;
         $('#wsShipAddr').readOnly = same;
@@ -581,7 +637,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       $('#wsQuickSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#wsAddFromSearch').click(); } });
       ['#wsSchemeDisc', '#wsOverallDisc'].forEach((s) => $(s).addEventListener('change', render));
       $('#wsInterstate').addEventListener('change', () => { interstateTouched = true; render(); });
-      document.addEventListener('change', (e) => { if (e.target.name === 'wsPay') paintHeadroom(); });
+      document.addEventListener('change', (e) => { if (e.target.name === 'wsPay') { paintHeadroom(); updateSplit(); } });
 
       $('#wsAddDealer').addEventListener('click', () => {
         ['wdName', 'wdGstin', 'wdDl', 'wdPhone', 'wdAddr'].forEach((id) => $('#' + id).value = '');
@@ -623,6 +679,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           overall: parseFloat($('#wsOverallDisc').value) || 0,
           interstate: $('#wsInterstate').checked,
           pay: (document.querySelector('input[name="wsPay"]:checked') || {}).value || 'Cash',
+          creditDays: $('#wsPartyTerms').value, split: splitIds.map(id => $('#' + id).value),
           phone: $('#wsPhone').value.trim(),
           shipAddr: $('#wsShipAddr').value,
         };
@@ -635,6 +692,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         interstateTouched = true;
         const r = document.querySelector('input[name="wsPay"][value="' + s.pay + '"]');
         if (r) r.checked = true;
+        if (s.creditDays != null) { const v = String(s.creditDays); const el = $('#wsPartyTerms'); if (!Array.from(el.options).some(o => o.value === v)) { const opt = document.createElement('option'); opt.value = v; opt.textContent = 'Net ' + v + ' Days'; el.appendChild(opt); } el.value = v; termsTouched = true; updateDuePreview(); }
+        if (Array.isArray(s.split)) splitIds.forEach((id, i) => { $('#' + id).value = s.split[i] || '0'; });
+        updateSplit();
         if (s.phone) $('#wsPhone').value = s.phone;
         if (s.shipAddr) { $('#wsSameAddr').checked = false; $('#wsShipAddr').readOnly = false; $('#wsShipAddr').value = s.shipAddr; }
         paintHeadroom();
@@ -646,6 +706,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#wsOverallDisc').value = 0;
         const cash = document.querySelector('input[name="wsPay"][value="Cash"]');
         if (cash) cash.checked = true;
+        splitIds.forEach(id => { $('#' + id).value = '0'; });
+        updateSplit();
         interstateTouched = false;
         if (keepParty !== false) fillParty();
         render(); paintHeadroom();
@@ -823,7 +885,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         const lines = res.lines || [];
         const gstin = store.gstin || store.gstNo || '';
         const dls = [store.dl20b, store.dl21b].filter(Boolean);
-        const payQr = wsPayQrDataUrl(res.grandTotal);
+        const payQr = null; // Invoice is generated after collection; do not prompt a duplicate payment.
         let storeUpi = '';
         try { storeUpi = String(localStorage.getItem('mf-store-upi') || '').trim(); } catch (e) { /* locked */ }
         // Slab-wise GST — the buyer's CA lives inside this table (GSTR/ITC).
@@ -999,7 +1061,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div class="wi-words">
               <h4>Amount in Words</h4>
               <b>RUPEES ${numWords(res.grandTotal)} ONLY</b>
-              ${storeUpi ? `<div class="wi-payflex">
+              ${false && storeUpi ? `<div class="wi-payflex">
                 ${payQr ? `<img src="${payQr}" alt="UPI QR" style="width:58px;height:58px;flex-shrink:0">` : ''}
                 <div class="wi-upitxt"><b>Scan to pay · UPI</b><br>${MF.esc(storeUpi)}<br>Amount: <b>₹ ${MF.fmt(res.grandTotal)}</b></div>
               </div>` : ''}
@@ -1019,6 +1081,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
               <div class="wi-sr"><span class="wi-k">Round Off</span><span>${MF.fmt(t.roundOff, 2)}</span></div>
               <div class="wi-sr wi-net"><span class="wi-k">GRAND TOTAL</span><span>₹ ${MF.fmt(res.grandTotal)}</span></div>
               <div class="wi-sr"><span class="wi-k">Payment</span><span>${MF.esc(meta.pay)}</span></div>
+              ${res.split && meta.pay === 'Split' ? Object.entries(res.split).map(([key, value]) => `<div class="wi-sr"><span class="wi-k">${MF.esc(key.charAt(0).toUpperCase() + key.slice(1))}</span><span>${MF.fmt(value, 2)}</span></div>`).join('') : ''}
               ${duePanel}
             </div>
           </div>
@@ -1068,6 +1131,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           schemeDiscPct: parseFloat($('#wsSchemeDisc').value) || 0,
           overallDiscPct: parseFloat($('#wsOverallDisc').value) || 0,
           paymentMode: pay.toLowerCase(),
+          creditDays: $('#wsPartyTerms').value === '' ? null : Number($('#wsPartyTerms').value),
+          split: pay === 'Split' ? Object.fromEntries(['cash','upi','bank','credit'].map((k, i) => [k, splitAmounts()[i] / 100])) : undefined,
           idempotencyKey: billId,
           items: valid.map((r) => ({ medId: r.medId, batch: r.batch, qty: r.qty, freeQty: r.freeQty, rate: r.rate, discPct: r.discPct })),
           ...extra,
@@ -1081,6 +1146,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (!c) { MF.toast('Select a dealer / customer.', 'warn', 'Dealer'); return; }
         const t = totals();
         const pay = document.querySelector('input[name="wsPay"]:checked').value;
+        if (pay === 'Split' && !updateSplit().valid) { MF.toast('Split amounts must exactly equal the invoice total.', 'warn', 'Split payment'); return; }
+        if ((pay === 'Credit' || (pay === 'Split' && (wsCents($('#wsSplitCredit').value) || 0) > 0)) && $('#wsPartyTerms').value === '') { MF.toast('Select payment terms for the credit balance.', 'warn', 'Payment terms'); return; }
         const { errs } = rowAudit();
         const ok = await MF.confirm({
           title: `Generate invoice for ${MF.fmt(t.grand)}?`,

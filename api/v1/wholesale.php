@@ -41,14 +41,35 @@ $creditAck      = !empty($input['creditAcknowledged']);
 if (!$customerId) {
     Json::error('Select a valid customer.', 422);
 }
-if (!in_array($paymentMode, ['cash', 'upi', 'bank', 'credit'], true)) {
-    $paymentMode = 'cash';
+if (!in_array($paymentMode, ['cash', 'upi', 'bank', 'credit', 'split'], true)) {
+    Json::error('Invalid payment method.', 422);
 }
 if (!is_array($items) || count($items) === 0) {
     Json::error('Add at least one item line.', 422);
 }
 
 $pdo = Tenant::db();
+// Never accept a sale if the selected terms or payment breakdown cannot be stored.
+try {
+    $columns = $pdo->query('SHOW COLUMNS FROM sales')->fetchAll(PDO::FETCH_ASSOC);
+    $fields = array_column($columns, 'Field');
+    foreach (['cash_amount', 'upi_amount', 'bank_amount', 'credit_days_applied', 'due_date'] as $col) {
+        if (!in_array($col, $fields, true)) {
+            Json::error('Wholesale payment migration is required before billing. Missing sales.' . $col, 503);
+        }
+    }
+} catch (Throwable $e) { Json::error('Could not verify the sales table. Contact the administrator.', 503); }
+
+function wsPaise($value): int
+{
+    if (!is_numeric($value)) { throw new RuntimeException('Enter a valid non-negative payment amount.'); }
+    $v = (float) $value;
+    if (!is_finite($v) || $v < 0 || $v > 9999999999.99 || abs($v * 100 - round($v * 100)) > 0.000001) {
+        throw new RuntimeException('Payment amounts must be non-negative and have at most two decimal places.');
+    }
+    return (int) round($v * 100);
+}
+
 
 /** Small infra tables — counters never share sequences across tiers. */
 try {
@@ -95,6 +116,7 @@ $inr = fn (float $n) => number_format($n, 2, '.', '');
 
 try {
     $pdo->beginTransaction();
+    $saleToday = new DateTimeImmutable('today', new DateTimeZone('Asia/Kolkata'));
 
     // ---------- Idempotency: refresh/retry must replay, never duplicate. ----------
     if ($idempotencyKey !== '') {
@@ -230,12 +252,34 @@ try {
     $sgst = $interstate ? 0.0 : $taxAfterDisc / 2;
     $igst = $interstate ? $taxAfterDisc : 0.0;
 
-    $amountPaid = $paymentMode === 'credit' ? 0.0 : $grand;
-    $balanceDue = max(0, $grand - $amountPaid);
+    $terms = $input['creditDays'] ?? ($customer['credit_days'] ?? null);
+    if ($terms !== null && (!is_numeric($terms) || (int) $terms != (float) $terms || (int) $terms < 0 || (int) $terms > 3650)) {
+        throw new RuntimeException('Payment terms must be a whole number of days between 0 and 3650.');
+    }
+    $days = $terms === null ? null : (int) $terms;
+    $cashPaise = $upiPaise = $bankPaise = $creditPaise = 0;
+    $grandPaise = (int) round($grand * 100);
+    if ($paymentMode === 'split') {
+        $parts = $input['split'] ?? null;
+        if (!is_array($parts)) { throw new RuntimeException('Enter the split payment breakdown.'); }
+        $cashPaise = wsPaise($parts['cash'] ?? 0);
+        $upiPaise = wsPaise($parts['upi'] ?? 0);
+        $bankPaise = wsPaise($parts['bank'] ?? 0);
+        $creditPaise = wsPaise($parts['credit'] ?? 0);
+        if ($cashPaise + $upiPaise + $bankPaise + $creditPaise !== $grandPaise) {
+            throw new RuntimeException('Split amounts must exactly equal the invoice total.');
+        }
+    } elseif ($paymentMode === 'cash') { $cashPaise = $grandPaise; }
+    elseif ($paymentMode === 'upi') { $upiPaise = $grandPaise; }
+    elseif ($paymentMode === 'bank') { $bankPaise = $grandPaise; }
+    else { $creditPaise = $grandPaise; }
+    $amountPaid = ($cashPaise + $upiPaise + $bankPaise) / 100;
+    $balanceDue = $creditPaise / 100;
 
     // ---------- Credit policy: a wholesale credit bill honours the account cap. ----------
     $dueBy = null;
-    if ($paymentMode === 'credit') {
+    if ($balanceDue > 0) {
+        if ($days === null) { throw new RuntimeException('Select payment terms for the credit balance.'); }
         $limit = (float) ($customer['credit_limit'] ?? 0);
         if ($limit > 0) {
             // Outstanding identical to the dues-ledger formula: open bill balances
@@ -247,24 +291,16 @@ try {
             $s2->execute(['id' => $customerId]);
             $pay = (float) ($s2->fetch()['pays'] ?? 0);
             $outstanding = max(0.0, (float) $b['bal'] - $pay);
-            $projected   = $outstanding + $grand;
+            $projected   = $outstanding + $balanceDue;
             if ($projected > $limit + 0.004 && !$creditAck) {
                 throw new RuntimeException(sprintf(
                     'CREDIT_CAP|%s crosses its ₹%s cap: dues ₹%s + this bill ₹%s → ₹%s (%s over). Acknowledge to proceed knowingly.',
-                    $customer['name'], $inr($limit), $inr($outstanding), $inr($grand), $inr($projected), $inr($projected - $limit)
+                    $customer['name'], $inr($limit), $inr($outstanding), $inr($balanceDue), $inr($projected), $inr($projected - $limit)
                 ));
             }
             if ($projected > $limit + 0.004) {
                 // Acknowledged breach — still on record.
                 try {
-                    $pdo->exec('CREATE TABLE IF NOT EXISTS sale_audit (
-                        id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-                        invoice_no VARCHAR(60) NOT NULL,
-                        event VARCHAR(40) NOT NULL,
-                        detail TEXT NULL,
-                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                        PRIMARY KEY (id), KEY ix_event (event)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
                     $stmtA = $pdo->prepare('INSERT INTO sale_audit (invoice_no, event, detail) VALUES (:inv, :ev, :d)');
                     $stmtA->execute([
                         'inv' => 'PENDING',
@@ -274,10 +310,8 @@ try {
                 } catch (Throwable $e) { /* audit is best-effort */ }
             }
         }
-        $days = (int) ($customer['credit_days'] ?? 0);
-        if ($days > 0) {
-            $dueBy = date('Y-m-d', strtotime("+{$days} days"));
-        }
+        // 0 days means COD / due on the invoice date.
+        $dueBy = $saleToday->modify('+' . $days . ' days')->format('Y-m-d');
     }
 
     // ---------- Invoice number from the WS counter — contiguous FY series. ----------
@@ -294,7 +328,7 @@ try {
         'customer_id'  => $customerId,
         'channel'      => 'wholesale',
         'invoice_no'   => $invoiceNo,
-        'sale_date'    => date('Y-m-d'),
+        'sale_date'    => $saleToday->format('Y-m-d'),
         'gstin'        => $customer['gstin'],
         'dl_no'        => $customer['dl_no'],
         'subtotal'     => $subtotal,
@@ -308,6 +342,14 @@ try {
         'payment_mode' => $paymentMode,
         'amount_paid'  => $amountPaid,
         'balance_due'  => $balanceDue,
+    ]);
+
+    // Bill-level payments are stored on the sale; do NOT insert into payments,
+    // which this application's ledger treats as separate account-level receipts.
+    $partsUpdate = $pdo->prepare('UPDATE sales SET cash_amount = :cash, upi_amount = :upi, bank_amount = :bank, credit_days_applied = :days, due_date = :due WHERE id = :id');
+    $partsUpdate->execute([
+        'cash' => $cashPaise / 100, 'upi' => $upiPaise / 100, 'bank' => $bankPaise / 100,
+        'days' => $days, 'due' => $dueBy, 'id' => $saleId,
     ]);
 
     // ---------- Items (one row per allocation) + atomic stock decrement. ----------
@@ -374,12 +416,14 @@ try {
 
     $pdo->commit();
 } catch (Throwable $e) {
-    $pdo->rollBack();
+    if ($pdo->inTransaction()) { $pdo->rollBack(); }
     Json::error($e->getMessage() ?: 'Could not save the invoice.', 422);
 }
 
-require dirname(__DIR__, 2) . '/core/Audit.php';
-Audit::log('WHOLESALE_SALE', "{$invoiceNo} · ₹{$grand}");
+try {
+    require_once dirname(__DIR__, 2) . '/core/Audit.php';
+    Audit::log('WHOLESALE_SALE', "{$invoiceNo} · ₹{$grand}");
+} catch (Throwable $e) { error_log('[wholesale] Committed sale ' . $invoiceNo . ', audit failed: ' . $e->getMessage()); }
 
 Json::ok([
     'id'         => $saleId,
@@ -387,5 +431,7 @@ Json::ok([
     'grandTotal' => $grand,
     'balanceDue' => $balanceDue,
     'dueBy'      => $dueBy,
+    'creditDays' => $days,
+    'split'      => ['cash' => $cashPaise / 100, 'upi' => $upiPaise / 100, 'bank' => $bankPaise / 100, 'credit' => $creditPaise / 100],
     'lines'      => $printLines,
 ]);
