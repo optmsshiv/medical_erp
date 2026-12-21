@@ -607,7 +607,7 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
         const list = (liveList('recentPurchases') || (D.purchaseInvoices || []).slice(0, 6));
         recentPurchaseBody.innerHTML = list.length ? list.map((p) => `
           <tr>
-            <td><div class="td-title num">${MF.esc(p.no)}</div><div class="td-sub num">${MF.esc(p.time || creationTime(p.created_at) || 'Time unavailable')}</div></td>
+            <td><div class="td-title num">${MF.esc(p.no)}</div><div class="td-sub num">${p.date || p.invoice_date ? MF.esc(MF.fmtDate(p.date || p.invoice_date)) + ' · ' : ''}${MF.esc(p.time || creationTime(p.created_at) || 'Time unavailable')}</div></td>
             <td>${MF.esc(p.supplier)}</td>
             <td class="text-end num">${p.items}</td>
             <td class="text-end num fw-semibold">${MF.fmt(p.amount)}</td>
