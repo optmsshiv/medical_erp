@@ -234,8 +234,14 @@ try {
     Json::error($e->getMessage() ?: 'Could not complete the sale.', 422);
 }
 
-require dirname(__DIR__, 2) . '/core/Audit.php';
-Audit::log('SALE_CREATE', "{$invoiceNo} · ₹{$grand}");
+// The sale has already committed. An audit failure must not turn a saved sale
+// into an HTTP error that invites the cashier to submit the same bill twice.
+try {
+    require_once dirname(__DIR__, 2) . '/core/Audit.php';
+    Audit::log('SALE_CREATE', "{$invoiceNo} · ₹{$grand}");
+} catch (Throwable $auditError) {
+    error_log('[sales] Sale ' . $invoiceNo . ' committed, but audit logging failed: ' . $auditError->getMessage());
+}
 
 Json::ok([
     'id'         => $saleId,

@@ -3058,6 +3058,9 @@
         items: state.cart.map((l) => ({ medId: l.medId, batchId: l.batchId, qty: l.qty, rate: l.rate, discPct: l.discPct, unit: l.unit || 'pack' })),
       });
       saleOk = true;
+      // All work before the reset is post-commit: even a printer or audit UI
+      // failure must never leave a completed bill on the counter for re-submission.
+      try {
       setPhase('Printing & stock sync\u2026');
       if (state.autoPrint) {
         MF.printHtml(state.printFmt === 'thermal'
@@ -3097,10 +3100,25 @@
         refreshRxPending();
       }
       if (res.balanceDue > 0) MF.toast(`${MF.fmt(res.balanceDue)} added to customer dues`, 'info', 'Credit sale');
-      state.cart = [];
-      state.tender = null;
-      state.cartIdx = -1;
-      await MF.rehydrate(); // refresh D.batches so stock levels are current
+      } finally {
+        state.cart = [];
+        state.tender = null;
+        state.cartIdx = -1;
+        state.split = { cash: 0, upi: 0 };
+        state.payment = 'cash';
+        const cashRadio = $('#posPayCash'); if (cashRadio) cashRadio.checked = true;
+        // Paint immediately, before any refresh request can stall or fail.
+        try { renderCart(); renderUpiPanel(); }
+        catch (resetError) {
+          const box = $('#posCartBody');
+          if (box) box.innerHTML = '<div class="empty-state py-5"><i class="bi bi-cart3"></i>Cart is empty.</div>';
+          console.error('Sale saved but cart repaint needs attention:', resetError);
+        }
+      }
+      try { await MF.rehydrate(); } catch (refreshError) {
+        console.warn('Sale saved, but stock refresh failed:', refreshError);
+        MF.toast('Sale saved, but stock refresh failed. Refresh before the next sale.', 'warn', 'Stock sync');
+      }
       $('#posCustomer').value = walkInId();
       // Full counter reset — nothing from this sale bleeds into the next customer:
       // doctor, attached Rx chip, Rx panel, red flags, loaded-script marker.
@@ -3133,7 +3151,13 @@
       }
     } catch (err) {
       state.tender = null;
-      MF.toast(err.message || 'Could not complete the sale.', 'danger', 'Sale failed');
+      if (saleOk) {
+        console.error('Sale was saved but follow-up processing failed:', err);
+        MF.toast('Sale saved, but a follow-up step failed. Check the invoice and refresh before the next sale.', 'warn', 'Sale saved');
+      } else {
+        console.error('Sale response failed:', err);
+        MF.toast('Sale could not be confirmed. Check Recent Sales before retrying to avoid a duplicate.', 'danger', 'Sale not confirmed');
+      }
     } finally {
       state.completing = false;
       window.removeEventListener('beforeunload', beforeUnload);

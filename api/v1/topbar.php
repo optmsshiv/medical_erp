@@ -37,9 +37,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     Json::error('Method not allowed.', 405);
 }
 
-// This endpoint is read-only. Do not hold the PHP session lock during its queries.
-if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
-
 $pdo = Tenant::db();
 // Fast authenticated identity path: no notification, financial-year or branch queries.
 if (isset($_GET['identity']) && $_GET['identity'] === '1') {

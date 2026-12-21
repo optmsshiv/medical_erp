@@ -758,7 +758,7 @@ try {
   </aside>
 
   <!-- BUMP this version on EVERY pos.js change — long-cache browsers must not serve stale billing logic. -->
-  <script src="assets/js/pos.js?v=2026-12-21.05"></script>
+  <script src="assets/js/pos.js?v=2026-12-21.06"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       await MF.boot();
