@@ -1955,8 +1955,8 @@ window.MF = window.MF || {};
       <div class="mf-topbar-inner">
         <button class="mf-icon-btn d-lg-none" id="mfSidebarToggle" aria-label="Menu"><i class="bi bi-list"></i></button>
         <div class="mf-page-id d-none d-sm-flex" id="mfPageId" title="Store">
-          <b id="mfPageName">Store</b>
-          <span id="mfPageStore"></span>
+          <b id="mfPageName"></b>
+          <span id="mfPageStore">GSTIN : 10AABPS4821P1Z</span>
         </div>
         <div class="mf-search-trigger" id="mfSearchTrigger" role="button" tabindex="0">
           <i class="bi bi-search"></i>
@@ -2221,12 +2221,15 @@ window.MF = window.MF || {};
       const c = MF._chrome || {}, D = window.MF_DATA || {};
       const page = pageNameGuess();
       const store = String((c.store && c.store.name) || (D.store && D.store.name) || '').trim();
-      if (pn) { pn.textContent = 'Store'; }
-      if (ps) {
-        ps.textContent = store;
-        ps.classList.toggle('d-none', store === '');
+      if (pn) {
+        const chars = Array.from(store);
+        pn.textContent = chars.length > 15 ? chars.slice(0, 15).join('') + '…' : store;
       }
-      if (wrap) { wrap.title = store || 'Store'; }
+      if (ps) {
+        ps.textContent = 'GSTIN : 10AABPS4821P1Z';
+        ps.classList.remove('d-none');
+      }
+      if (wrap) { wrap.title = store; }
     }
 
     MF.setAvatar = function (u) {
