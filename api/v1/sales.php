@@ -141,8 +141,12 @@ try {
     $amountPaid = 0.0;
 
     if ($paymentMode === 'split') {
-        if (abs($splitCash + $splitUpi - $grand) > 0.5) {
-            throw new RuntimeException('Split amounts must equal the Grand Total.');
+        if (!is_numeric($input['splitCash'] ?? null) || !is_numeric($input['splitUpi'] ?? null)
+            || !is_finite($splitCash) || !is_finite($splitUpi) || $splitCash < 0 || $splitUpi < 0
+            || abs($splitCash * 100 - round($splitCash * 100)) > 0.000001
+            || abs($splitUpi * 100 - round($splitUpi * 100)) > 0.000001
+            || (int) round($splitCash * 100) + (int) round($splitUpi * 100) !== (int) round($grand * 100)) {
+            throw new RuntimeException('Split amounts must be non-negative, use at most two decimal places, and equal the Grand Total.');
         }
         $cashAmount = $splitCash;
         $upiAmount = $splitUpi;

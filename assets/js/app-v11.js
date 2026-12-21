@@ -1956,7 +1956,7 @@ window.MF = window.MF || {};
         <button class="mf-icon-btn d-lg-none" id="mfSidebarToggle" aria-label="Menu"><i class="bi bi-list"></i></button>
         <div class="mf-page-id d-none d-sm-flex" id="mfPageId" title="Store">
           <b id="mfPageName"></b>
-          <span id="mfPageStore">GSTIN : 10AABPS4821P1Z</span>
+          <span id="mfPageStore"></span>
         </div>
         <div class="mf-search-trigger" id="mfSearchTrigger" role="button" tabindex="0">
           <i class="bi bi-search"></i>
@@ -2220,13 +2220,15 @@ window.MF = window.MF || {};
       if (!wrap && !pn) return;
       const c = MF._chrome || {}, D = window.MF_DATA || {};
       const page = pageNameGuess();
-      const store = String((c.store && c.store.name) || (D.store && D.store.name) || '').trim();
+      const identity = window.MF_STORE_IDENTITY || {};
+      const store = String((c.store && c.store.name) || identity.name || (D.store && D.store.name) || '').trim();
+      const gstin = String((c.store && c.store.gstin) || identity.gstin || (D.store && D.store.gstin) || '').trim();
       if (pn) {
         const chars = Array.from(store);
         pn.textContent = chars.length > 15 ? chars.slice(0, 15).join('') + '…' : store;
       }
       if (ps) {
-        ps.textContent = 'GSTIN : 10AABPS4821P1Z';
+        ps.textContent = gstin ? 'GSTIN : ' + gstin : 'GSTIN : —';
         ps.classList.remove('d-none');
       }
       if (wrap) { wrap.title = store; }
@@ -2626,6 +2628,12 @@ window.MF = window.MF || {};
       paintBell(); paintNotifList();
     });
     paintChrome();
+    if (MF.Api.live && !(window.MF_STORE_IDENTITY && window.MF_STORE_IDENTITY.name) && !MF._identityRequest) {
+      MF._identityRequest = MF.Api.get('topbar.php?identity=1').then((r) => {
+        const identity = r && r.data && r.data.store;
+        if (identity) { window.MF_STORE_IDENTITY = identity; paintPageId(); }
+      }).catch(() => {}).finally(() => { MF._identityRequest = null; });
+    }
     loadChrome();
     if (!window.__mfChromeTimer) {
       window.__mfChromeTimer = setInterval(() => { if (!document.hidden) { loadChrome(); } }, 90000);

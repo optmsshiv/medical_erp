@@ -9,11 +9,25 @@ $user   = Auth::user();
 $cashier = trim((string)($user['name'] ?? ''));
 if ($cashier === '' && !empty($user['email'])) $cashier = preg_replace('/@.*$/', '', (string)$user['email']);
 if ($cashier === '') $cashier = 'Cashier';
+
+// Small server-rendered identity lets this page paint the correct store before APIs finish.
+$mfStoreIdentity = ['name' => '', 'gstin' => ''];
+try {
+    $mfTenant = Tenant::current();
+    $mfStoreIdentity['name'] = trim((string) ($mfTenant['name'] ?? ''));
+    $mfIdentityRows = Tenant::db()->query("SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('store_name', 'store_gstin')");
+    foreach ($mfIdentityRows->fetchAll(PDO::FETCH_ASSOC) as $mfIdentityRow) {
+        $mfIdentityValue = trim((string) ($mfIdentityRow['setting_value'] ?? ''));
+        if ($mfIdentityRow['setting_key'] === 'store_name' && $mfIdentityValue !== '') $mfStoreIdentity['name'] = $mfIdentityValue;
+        if ($mfIdentityRow['setting_key'] === 'store_gstin') $mfStoreIdentity['gstin'] = $mfIdentityValue;
+    }
+} catch (Throwable $mfIdentityError) { /* The asynchronous chrome feed can still fill the identity. */ }
 ?>
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script>window.MF_STORE_IDENTITY = <?php echo json_encode($mfStoreIdentity, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?>;</script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Retail POS · OPTMS-RX</title>
   <link rel="icon" href="assets/images/logo.svg">
@@ -23,6 +37,32 @@ if ($cashier === '') $cashier = 'Cashier';
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="assets/css/style.css" rel="stylesheet">
   <style>
+    .pos-split-modal .modal-dialog { max-width:520px; }
+    .pos-split-modal .modal-content { border:0; border-radius:20px; overflow:hidden; box-shadow:0 24px 70px rgba(16,42,39,.22); }
+    .pos-split-head { padding:22px 24px 17px; border-bottom:1px solid #edf1ef; background:#fbfdfc; }
+    .pos-split-head h5 { color:#123d35; font-weight:800; font-size:1.22rem; }
+    .pos-split-eyebrow { font-size:.65rem; letter-spacing:.12em; color:#61867b; font-weight:800; margin-bottom:6px; }
+    .pos-split-sub { font-size:.83rem; color:#6b7d77; margin-top:5px; }
+    .pos-split-body { padding:20px 24px; }
+    .pos-split-total { background:linear-gradient(110deg,#155f50,#238970); color:#fff; border-radius:14px; padding:16px 18px; display:flex; justify-content:space-between; align-items:center; }
+    .pos-split-total span { display:block; font-size:.78rem; color:#d5eee7; }
+    .pos-split-total strong { display:block; font-size:1.8rem; line-height:1.25; font-weight:800; }
+    .pos-split-total i { font-size:1.7rem; opacity:.7; }
+    .pos-split-inputs { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:20px; }
+    .pos-split-inputs label { font-weight:700; font-size:.82rem; color:#344b43; }
+    .pos-split-control { display:flex; align-items:center; border:1px solid #d7e4df; border-radius:10px; overflow:hidden; background:#fff; }
+    .pos-split-control:focus-within { border-color:#238970; box-shadow:0 0 0 3px rgba(35,137,112,.12); }
+    .pos-split-control span { padding-left:12px; color:#71847c; font-weight:700; }
+    .pos-split-control .form-control { border:0; box-shadow:none; min-width:0; font-weight:700; }
+    .pos-split-actions { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0; }
+    .pos-split-summary { border:1px solid #e3ebe8; background:#f8faf9; border-radius:12px; padding:10px 14px; }
+    .pos-split-summary div { display:flex; justify-content:space-between; gap:10px; font-size:.84rem; color:#5a6c65; padding:3px 0; }
+    .pos-split-summary b { color:#1f3d33; }
+    .pos-split-feedback { font-size:.78rem; margin-top:10px; color:#8b651c; }
+    .pos-split-feedback.is-valid { color:#177157; }
+    .pos-split-footer { border-top:1px solid #edf1ef; padding:14px 24px 20px; }
+    @media(max-width:420px) { .pos-split-inputs { grid-template-columns:1fr; } .pos-split-body { padding:16px; } }
+
     .pos-held {
       position:relative; border:1px solid #b7ddd4; background:#fff; color:var(--mf-primary-dark);
       border-radius:999px; font-weight:700; font-size:.8rem; padding:6px 12px;
@@ -483,26 +523,22 @@ if ($cashier === '') $cashier = 'Cashier';
     </div>
   </div>
 
-  <!-- Split payment modal -->
-  <div class="modal fade" id="posSplitModal" tabindex="-1">
-    <div class="modal-dialog modal-dialog-centered modal-mf-sm">
+  <!-- Split payment modal: backdrop and Escape do not discard work -->
+  <div class="modal fade pos-split-modal" id="posSplitModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false" aria-labelledby="posSplitTitle" aria-describedby="posSplitHelp" aria-modal="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content">
-        <div class="modal-header"><h5 class="modal-title"><i class="bi bi-diagram-3 me-2 text-success"></i>Split Payment</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
-        <div class="modal-body">
-          <div class="mb-3">
-            <label class="form-label">Cash amount (₹)</label>
-            <input type="number" class="form-control" id="splitCash" value="0" min="0">
+        <div class="modal-header pos-split-head"><div><div class="pos-split-eyebrow">PAYMENT METHOD</div><h5 class="modal-title" id="posSplitTitle"><i class="bi bi-diagram-3 me-2"></i>Split payment</h5><div class="pos-split-sub">Divide this bill between cash and UPI</div></div></div>
+        <div class="modal-body pos-split-body">
+          <div class="pos-split-total"><div><span>Amount to split</span><strong id="splitTotal">₹0.00</strong></div><i class="bi bi-receipt-cutoff" aria-hidden="true"></i></div>
+          <div class="pos-split-inputs">
+            <div><label class="form-label" for="splitCash"><i class="bi bi-cash-stack me-2"></i>Cash amount</label><div class="pos-split-control"><span>₹</span><input type="number" class="form-control" id="splitCash" inputmode="decimal" value="0" min="0" step="0.01" placeholder="0.00"></div></div>
+            <div><label class="form-label" for="splitUpi"><i class="bi bi-qr-code-scan me-2"></i>UPI amount</label><div class="pos-split-control"><span>₹</span><input type="number" class="form-control" id="splitUpi" inputmode="decimal" value="0" min="0" step="0.01" placeholder="0.00"></div></div>
           </div>
-          <div>
-            <label class="form-label">UPI amount (₹)</label>
-            <input type="number" class="form-control" id="splitUpi" value="0" min="0">
-          </div>
-          <p class="text-2 small mt-3 mb-0">Both amounts together must equal the Grand Total.</p>
+          <div class="pos-split-actions"><button type="button" class="btn btn-sm btn-mf-soft" id="splitFillUpi">Fill remaining to UPI</button><button type="button" class="btn btn-sm btn-mf-soft" id="splitFillCash">Fill remaining to cash</button></div>
+          <div class="pos-split-summary"><div><span>Allocated</span><b id="splitAllocated">₹0.00</b></div><div><span id="splitDifferenceLabel">Remaining</span><b id="splitDifference">₹0.00</b></div></div>
+          <div class="pos-split-feedback" id="posSplitHelp" role="status" aria-live="polite">Enter cash and UPI amounts.</div>
         </div>
-        <div class="modal-footer">
-          <button class="btn btn-light-mf" data-bs-dismiss="modal">Cancel</button>
-          <button class="btn btn-mf" id="posSplitApply">Apply Split</button>
-        </div>
+        <div class="modal-footer pos-split-footer"><button type="button" class="btn btn-light-mf" id="posSplitCancel">Cancel</button><button type="button" class="btn btn-mf" id="posSplitApply" disabled><i class="bi bi-check2-circle me-1"></i>Apply split</button></div>
       </div>
     </div>
   </div>
@@ -722,7 +758,7 @@ if ($cashier === '') $cashier = 'Cashier';
   </aside>
 
   <!-- BUMP this version on EVERY pos.js change — long-cache browsers must not serve stale billing logic. -->
-  <script src="assets/js/pos.js?v=2026-10-26.04"></script>
+  <script src="assets/js/pos.js?v=2026-12-21.05"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       await MF.boot();

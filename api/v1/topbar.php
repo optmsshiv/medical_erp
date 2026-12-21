@@ -37,7 +37,26 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     Json::error('Method not allowed.', 405);
 }
 
+// This endpoint is read-only. Do not hold the PHP session lock during its queries.
+if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
+
 $pdo = Tenant::db();
+// Fast authenticated identity path: no notification, financial-year or branch queries.
+if (isset($_GET['identity']) && $_GET['identity'] === '1') {
+    $tenant = Tenant::current();
+    $identity = ['name' => trim((string) ($tenant['name'] ?? '')), 'gstin' => ''];
+    try {
+        $st = $pdo->query("SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('store_name', 'store_gstin')");
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $value = trim((string) ($row['setting_value'] ?? ''));
+            if ($row['setting_key'] === 'store_name' && $value !== '') $identity['name'] = $value;
+            if ($row['setting_key'] === 'store_gstin') $identity['gstin'] = $value;
+        }
+    } catch (Throwable $e) { /* Keep the tenant-name fallback. */ }
+    Json::ok(['data' => ['store' => $identity]]);
+    exit;
+}
+
 $want = array_filter(array_map('trim', preg_split('/[,\s]+/', (string) ($_GET['groups'] ?? ''))));
 $wantAll = $want === [];
 $wantIt = function ($k) use ($want, $wantAll) { return $wantAll || in_array($k, $want, true); };

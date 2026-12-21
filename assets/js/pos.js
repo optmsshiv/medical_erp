@@ -1442,6 +1442,48 @@
   }
   MF.refillPosDoctors = fillDoctors;   // hook for the quick-add modal on the POS page
 
+  // Split amounts are validated in paise, avoiding floating-point tolerances.
+  let splitPreviousPayment = 'cash', splitCancelPayment = 'cash', splitMayHide = false;
+  function splitPaise(raw) {
+    const text = String(raw == null ? '' : raw).trim();
+    if (!/^\d+(?:\.\d{0,2})?$/.test(text)) return null;
+    const parts = text.split('.');
+    const n = Number(parts[0]) * 100 + Number((parts[1] || '').padEnd(2, '0'));
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  function splitBalance(cash, upi, total) {
+    const a = splitPaise(cash), b = splitPaise(upi), target = Math.round(Number(total) * 100);
+    return { a, b, target, valid: a !== null && b !== null && target > 0 && a + b === target };
+  }
+  function updateSplitSummary() {
+    const total = calcTotals().grand;
+    const b = splitBalance($('#splitCash').value, $('#splitUpi').value, total);
+    const allocated = (b.a || 0) + (b.b || 0), diff = b.target - allocated;
+    $('#splitTotal').textContent = MF.fmt(total, 2);
+    $('#splitAllocated').textContent = MF.fmt(allocated / 100, 2);
+    $('#splitDifferenceLabel').textContent = diff < 0 ? 'Excess' : 'Remaining';
+    $('#splitDifference').textContent = MF.fmt(Math.abs(diff) / 100, 2);
+    const note = $('#posSplitHelp');
+    note.textContent = b.target <= 0 ? 'Add items to the bill before applying a split.' :
+      b.a === null || b.b === null ? 'Enter non-negative amounts with at most two decimal places.' :
+      b.valid ? 'Balanced. Cash and UPI equal the bill total.' :
+      diff < 0 ? 'Allocated amount exceeds the bill total.' : 'Allocate the remaining amount to cash or UPI.';
+    note.classList.toggle('is-valid', b.valid);
+    $('#posSplitApply').disabled = !b.valid;
+    renderSplitQr();
+    return b;
+  }
+  function openSplitPayment(cancelPayment = 'split') {
+    const el = $('#posSplitModal');
+    if (!el || el.classList.contains('show')) return;
+    splitCancelPayment = cancelPayment;
+    $('#splitCash').value = Number(state.split.cash || 0).toFixed(2);
+    $('#splitUpi').value = Number(state.split.upi || 0).toFixed(2);
+    splitMayHide = false;
+    updateSplitSummary();
+    bootstrap.Modal.getOrCreateInstance(el, { backdrop: 'static', keyboard: false }).show();
+  }
+
   /* ---------------- Payments ---------------- */
   function bindPayments() {
     /* Customer type change re-prices the whole cart — retail ↔ wholesale rates.
@@ -1470,27 +1512,57 @@
     /* Role for the discount cap — resolved once, fail-open for admins. */
     posRole().then((r) => { state.rolePrivileged = r.privileged !== false; });
 
-    document.querySelectorAll('input[name="posPay"]').forEach((r) =>
+    document.querySelectorAll('input[name="posPay"]').forEach((r) => {
+      // Clicking an already-selected radio does not fire change; allow editing again.
+      if (r.value === 'split') r.addEventListener('click', () => {
+        if (state.payment === 'split' && r.checked) openSplitPayment();
+      });
       r.addEventListener('change', () => {
+        const before = state.payment;
         state.payment = r.value;
         if (r.value === 'credit') {
           const cust = $('#posCustomer').value;
           if (!MF.cust(cust) || MF.cust(cust).name === 'Walk-in Customer') { MF.toast('Credit sales are not allowed for Walk-in Customer', 'err', 'Payment'); $('#posPayCash').checked = true; state.payment = 'cash'; }
           else MF.toast('Due will be posted to the customer ledger', 'info', 'Credit sale');
         }
-        if (r.value === 'split') new bootstrap.Modal($('#posSplitModal')).show();
+        if (r.value === 'split') {
+          if (before !== 'split') splitPreviousPayment = before || 'cash';
+          openSplitPayment(before === 'split' ? 'split' : splitPreviousPayment);
+        }
         renderUpiPanel();
-      }));
+      });
+    });
     ensureSplitQr();
-    $('#posSplitModal')?.addEventListener('shown.bs.modal', renderSplitQr);
+    const splitEl = $('#posSplitModal');
+    splitEl.addEventListener('hide.bs.modal', e => { if (!splitMayHide) e.preventDefault(); });
+    splitEl.addEventListener('hidden.bs.modal', () => { splitMayHide = false; });
+    splitEl.addEventListener('shown.bs.modal', () => { renderSplitQr(); $('#splitCash').focus(); });
+    ['splitCash', 'splitUpi'].forEach(id => $('#' + id).addEventListener('input', updateSplitSummary));
+    const fillRemaining = (from, to) => {
+      const amount = splitPaise($('#' + from).value), total = Math.round(calcTotals().grand * 100);
+      if (amount === null || amount > total) { updateSplitSummary(); return; }
+      $('#' + to).value = ((total - amount) / 100).toFixed(2);
+      updateSplitSummary();
+    };
+    $('#splitFillUpi').addEventListener('click', () => fillRemaining('splitCash', 'splitUpi'));
+    $('#splitFillCash').addEventListener('click', () => fillRemaining('splitUpi', 'splitCash'));
+    $('#posSplitCancel').addEventListener('click', () => {
+      const prior = document.querySelector('input[name="posPay"][value="' + splitCancelPayment + '"]') || $('#posPayCash');
+      prior.checked = true;
+      state.payment = prior.value;
+      splitMayHide = true;
+      bootstrap.Modal.getInstance(splitEl).hide();
+      renderUpiPanel();
+    });
     $('#posSplitApply').addEventListener('click', () => {
-      const t = calcTotals();
-      const cash = parseFloat($('#splitCash').value) || 0;
-      const upi = parseFloat($('#splitUpi').value) || 0;
-      if (Math.abs(cash + upi - t.grand) > 0.5) { MF.toast(`Split amounts must equal Grand Total ${MF.fmt(t.grand)}`, 'warn', 'Split payment'); return; }
-      state.split = { cash, upi };
-      bootstrap.Modal.getInstance($('#posSplitModal')).hide();
-      MF.toast(`Split saved — Cash ${MF.fmt(cash)} + UPI ${MF.fmt(upi)}`, 'success', 'Split payment');
+      const b = updateSplitSummary();
+      if (!b.valid) return;
+      state.split = { cash: b.a / 100, upi: b.b / 100 };
+      state.payment = 'split';
+      $('#posPaySplit').checked = true;
+      splitMayHide = true;
+      bootstrap.Modal.getInstance(splitEl).hide();
+      MF.toast(`Split saved — Cash ${MF.fmt(state.split.cash, 2)} + UPI ${MF.fmt(state.split.upi, 2)}`, 'success', 'Split payment');
       renderUpiPanel();
     });
   }
@@ -2918,6 +2990,11 @@
       }
     }
     const t = calcTotals();
+    if (state.payment === 'split' && !splitBalance(Number(state.split.cash || 0).toFixed(2), Number(state.split.upi || 0).toFixed(2), t.grand).valid) {
+      MF.toast('The bill total changed. Please review the split before completing the sale.', 'warn', 'Split payment');
+      openSplitPayment();
+      return;
+    }
     // Cost floor first (cheaper to fix than a credit issue later at approval time).
     const loss = belowCostLines(t);
     if (loss.length) {

@@ -2,11 +2,25 @@
 session_start();
 require __DIR__ . '/middleware/tenant.php';
 require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logged in
+
+// Small server-rendered identity lets this page paint the correct store before APIs finish.
+$mfStoreIdentity = ['name' => '', 'gstin' => ''];
+try {
+    $mfTenant = Tenant::current();
+    $mfStoreIdentity['name'] = trim((string) ($mfTenant['name'] ?? ''));
+    $mfIdentityRows = Tenant::db()->query("SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('store_name', 'store_gstin')");
+    foreach ($mfIdentityRows->fetchAll(PDO::FETCH_ASSOC) as $mfIdentityRow) {
+        $mfIdentityValue = trim((string) ($mfIdentityRow['setting_value'] ?? ''));
+        if ($mfIdentityRow['setting_key'] === 'store_name' && $mfIdentityValue !== '') $mfStoreIdentity['name'] = $mfIdentityValue;
+        if ($mfIdentityRow['setting_key'] === 'store_gstin') $mfStoreIdentity['gstin'] = $mfIdentityValue;
+    }
+} catch (Throwable $mfIdentityError) { /* The asynchronous chrome feed can still fill the identity. */ }
 ?>
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script>window.MF_STORE_IDENTITY = <?php echo json_encode($mfStoreIdentity, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?>;</script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dashboard · Optms Rx</title>
   <link rel="icon" href="assets/images/logo.svg">
