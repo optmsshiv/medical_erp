@@ -81,6 +81,12 @@ function customerRows(): array
 
 function billRows(): array
 {
+    // Prefer the sale's creation timestamp; older views may not expose it.
+    try {
+        return queryRows('SELECT v.*, s.created_at AS created_at FROM v_customer_due_bills v JOIN sales s ON s.id = v.id');
+    } catch (Throwable $e) {
+        // Keep the original view/fallback path for older installations.
+    }
     $sql = 'SELECT id, customer_id, customer_name, customer_type, phone, invoice_no, sale_date,
                    channel, payment_mode, grand_total, amount_paid, balance_due, refund_amount
             FROM v_customer_due_bills';
@@ -100,7 +106,11 @@ function billRows(): array
                FROM sales_returns
                GROUP BY sale_id
              ) r ON r.sale_id = s.id';
-        return queryRows($fallback);
+        try {
+            return queryRows(str_replace('s.invoice_no AS invoice_no,', 's.created_at AS created_at, s.invoice_no AS invoice_no,', $fallback));
+        } catch (Throwable $e) {
+            return queryRows($fallback);
+        }
     }
 }
 
@@ -198,6 +208,7 @@ function shapeBill(array $row): array
         'customer_name' => (string) ($row['customer_name'] ?? ''),
         'invoice_no' => (string) ($row['invoice_no'] ?? ''),
         'sale_date' => $date,
+        'created_at' => (string) ($row['created_at'] ?? ''),
         'age_days' => ageDays($date),
         'channel' => $channel,
         'payment_mode' => (string) ($row['payment_mode'] ?? ''),

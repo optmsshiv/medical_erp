@@ -210,14 +210,14 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
             <section class="card-mf h-100 dues-preview">
               <div class="card-head"><h2 class="card-title"><i class="bi bi-people"></i>Outstanding Customer Dues</h2><div class="card-tools"><a class="btn btn-sm btn-mf-soft" href="customer-dues.php">View all <i class="bi bi-arrow-right" aria-hidden="true"></i></a></div></div>
               <div class="table-responsive"><table class="table"><thead><tr><th>Customer</th><th>Invoice</th><th>Due date</th><th>Amount</th><th>Status</th></tr></thead><tbody id="customerDueRows"><tr><td colspan="5" class="text-center text-muted py-3">Loading dues…</td></tr></tbody></table></div>
-              <p class="due-note">Customer account payments are allocated to invoices oldest first for this preview. Due dates are not provided by the dues API.</p>
+              <p class="due-note">Customer account payments are allocated to invoices oldest first for this preview. The Due date column shows the bill creation date, not a payment deadline; invoice date is used when creation date is unavailable.</p>
             </section>
           </div>
           <div class="col-12 col-xl-6">
             <section class="card-mf h-100 dues-preview">
               <div class="card-head"><h2 class="card-title"><i class="bi bi-truck"></i>Outstanding Supplier Dues</h2><div class="card-tools"><a class="btn btn-sm btn-mf-soft" href="supplier-dues.php">View all <i class="bi bi-arrow-right" aria-hidden="true"></i></a></div></div>
               <div class="table-responsive"><table class="table"><thead><tr><th>Supplier</th><th>Bill</th><th>Due date</th><th>Amount</th><th>Status</th></tr></thead><tbody id="supplierDueRows"><tr><td colspan="5" class="text-center text-muted py-3">Loading dues…</td></tr></tbody></table></div>
-              <p class="due-note">Due dates are not provided by the dues API.</p>
+              <p class="due-note">The Due date column shows the bill creation date, not a payment deadline; invoice date is used when creation date is unavailable.</p>
             </section>
           </div>
         </div>
@@ -335,6 +335,18 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
         updateClock();
       }
 
+      // Keep database wall-clock time intact; never infer a time from a date.
+      const creationTime = value => {
+        const match = String(value || '').match(/(?:^|[ T])(\d{1,2}):(\d{2}):(\d{2})(?:\.\d+)?(?:$|[ Z+-])/);
+        if (!match) return '';
+        const hour = Number(match[1]);
+        if (hour > 23 || Number(match[2]) > 59 || Number(match[3]) > 59) return '';
+        return String(hour % 12 || 12).padStart(2, '0') + ':' + match[2] + ':' + match[3] + (hour < 12 ? ' AM' : ' PM');
+      };
+      const creationDate = bill => {
+        const date = String(bill.created_at || '').match(/^\d{4}-\d{2}-\d{2}/);
+        return date ? date[0] : (bill.sale_date || bill.invoice_date || '');
+      };
       // Customer bills are raw balances; account-level receipts are not assigned
       // to invoices by that API. Allocate oldest-first for this preview only.
       const loadDuePreview = async (kind) => {
@@ -359,7 +371,7 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
           bills = bills.filter(b => Number(b.balance_due) > 0.009).slice(0, 5);
           body.innerHTML = bills.length ? bills.map(b => `<tr>
             <td>${MF.esc((customer ? b.customer_name : b.supplier_name) || '—')}</td>
-            <td>${MF.esc(b.invoice_no || '—')}</td><td>—</td>
+            <td><div class="td-title num">${MF.esc(b.invoice_no || '—')}</div><div class="td-sub">${MF.esc(creationTime(b.created_at) || 'Time unavailable')}</div></td><td>${creationDate(b) ? MF.esc(MF.fmtDate(creationDate(b))) : '—'}</td>
             <td class="num">${MF.fmt(Number(b.balance_due))}</td><td><span class="due-status">Due</span></td>
           </tr>`).join('') : '<tr><td colspan="5" class="text-center text-muted py-3">No outstanding dues.</td></tr>';
         } catch (err) {
@@ -585,7 +597,7 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
         const list = (liveList('recentPurchases') || (D.purchaseInvoices || []).slice(0, 6));
         recentPurchaseBody.innerHTML = list.length ? list.map((p) => `
           <tr>
-            <td><div class="td-title num">${MF.esc(p.no)}</div><div class="td-sub num">${MF.esc(p.supplierInv || '')}</div></td>
+            <td><div class="td-title num">${MF.esc(p.no)}</div><div class="td-sub num">${MF.esc(p.time || creationTime(p.created_at) || 'Time unavailable')}</div></td>
             <td>${MF.esc(p.supplier)}</td>
             <td class="text-end num">${p.items}</td>
             <td class="text-end num fw-semibold">${MF.fmt(p.amount)}</td>

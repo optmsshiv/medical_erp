@@ -454,6 +454,7 @@ try {
         'id'          => (int) $r['id'],
         'no'          => (string) ds_first($r, ['grn_no', 'purchase_no', 'invoice_no', 'bill_no'], 'PUR-' . $r['id']),
         'supplierInv' => (string) ds_first($r, ['supplier_invoice_no', 'supplier_inv_no', 'supplier_bill_no', 'invoice_no', 'bill_no'], ''),
+        'time'        => !empty($r['created_at']) ? (new DateTimeImmutable((string) $r['created_at'], $dbTz))->setTimezone($appTz)->format('h:i:s A') : '',
         'supplier'    => $r['supplier_name'] ?? '',
         'items'       => $itemCounts[(int) $r['id']] ?? (int) ds_first($r, ['item_count', 'items_count', 'total_items'], 0),
         'amount'      => (float) $r['grand_total'],

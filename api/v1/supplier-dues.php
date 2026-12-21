@@ -88,6 +88,7 @@ function billRows(): array
     $cols = 'id, supplier_id, supplier_name, phone, gstin, invoice_no, invoice_date,
              payment_mode, grand_total, amount_paid, balance_due, return_credit';
     $attempts = [
+        "SELECT v.*, p.created_at AS created_at FROM v_supplier_due_bills v JOIN purchases p ON p.id = v.id",
         "SELECT {$cols}, created_at FROM v_supplier_due_bills",
         "SELECT p.id AS id, p.supplier_id AS supplier_id, s.name AS supplier_name,
                 COALESCE(s.phone, '') AS phone, COALESCE(s.gstin, '') AS gstin,
@@ -219,6 +220,7 @@ function shapeBill(array $row): array
         'supplier_name' => (string) ($row['supplier_name'] ?? ''),
         'invoice_no' => (string) ($row['invoice_no'] ?? ''),
         'invoice_date' => $date,
+        'created_at' => (string) ($row['created_at'] ?? ''),
         'time' => Ledger::time($row['created_at'] ?? ''),
         'age_days' => ageDays($date),
         'payment_mode' => (string) ($row['payment_mode'] ?? ''),
