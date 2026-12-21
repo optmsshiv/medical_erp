@@ -33,6 +33,29 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .ws-holdrow .ws-hm { flex:1; min-width:0; }
     .ws-holdrow .ws-ht { font-weight:600; font-size:.8rem; }
     .ws-holdrow .ws-hs { font-size:.68rem; color:#8A93A3; }
+
+    .ws-party-card { overflow:visible; border:1px solid #dfe6ea; box-shadow:0 2px 8px rgba(22,45,62,.05); }
+    .ws-party-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:15px 18px; border-bottom:1px solid #e7edf0; }
+    .ws-party-head .card-title { display:flex; align-items:center; gap:9px; margin:0; font-size:.96rem; font-weight:750; color:#172331; }
+    .ws-party-title-icon { width:34px; height:34px; border-radius:50%; display:inline-flex; justify-content:center; align-items:center; color:#178e7d; background:#ddf8f1; }
+    .ws-party-badges { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+    .ws-party-badge { display:inline-flex; align-items:center; gap:5px; border-radius:999px; padding:4px 9px; font-size:.7rem; font-weight:600; }
+    .ws-balance { background:#fff2d1; color:#98702b; }.ws-credit { background:#dbf7e8; color:#297858; }
+    .ws-party-body { padding:17px 18px 18px; }.ws-party-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:15px; }
+    .ws-party-field { min-width:0; }.ws-party-card .form-label { font-size:.79rem; color:#24313f; font-weight:650; margin-bottom:5px; }
+    .ws-party-card .form-control { min-height:40px; font-size:.81rem; border:1px solid #d7dee5; border-radius:8px; color:#283442; }
+    .ws-party-card .form-control[readonly] { background:#f6f8fa; color:#475569; }
+    .ws-party-card .form-control:focus { border-color:#56b2a0; box-shadow:0 0 0 3px rgba(28,150,128,.12); }
+    .ws-input-icon { position:relative; }.ws-input-icon > i { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:#7a8b99; pointer-events:none; }
+    .ws-input-icon input { padding-left:36px; }.ws-input-icon.ws-icon-end > i { left:auto; right:12px; }.ws-input-icon.ws-icon-end input { padding-left:12px; padding-right:36px; }
+    .ws-dealer-control { display:flex; }.ws-dealer-picker { flex:1; min-width:0; position:relative; }.ws-field-icon { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:#82909d; z-index:1; pointer-events:none; }
+    .ws-dealer-picker input.form-control { padding-left:34px; border-radius:8px 0 0 8px; }.ws-add-dealer { background:#168f7c; color:#fff; border:1px solid #168f7c; border-radius:0 8px 8px 0; font-size:.78rem; font-weight:700; white-space:nowrap; padding:0 12px; }.ws-add-dealer:hover,.ws-add-dealer:focus { background:#087463; color:white; }
+    .ws-dealer-results { position:absolute; z-index:1000; top:calc(100% + 4px); left:0; right:0; max-height:260px; overflow:auto; background:white; border:1px solid #dce5e8; border-radius:9px; box-shadow:0 12px 28px rgba(26,53,63,.16); padding:4px; }.ws-dealer-results[hidden] { display:none; }
+    .ws-dealer-result { border:0; display:block; width:100%; text-align:left; padding:8px 10px; background:#fff; border-radius:6px; color:#243b42; font-size:.8rem; }.ws-dealer-result:hover,.ws-dealer-result:focus { outline:0; background:#edf8f5; }.ws-dealer-result small { display:block; color:#798991; font-size:.7rem; }
+    .ws-dealer-empty { color:#718096; font-size:.75rem; padding:10px; }.ws-field-note { color:#8996a0; font-size:.65rem; margin-top:4px; line-height:1.3; }
+    .ws-address-grid { display:grid; grid-template-columns:1fr 1fr; gap:15px; margin-top:15px; }.ws-address-grid textarea { resize:vertical; min-height:70px; }.ws-shipping-label { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }.ws-same-switch { margin:0; min-height:0; font-size:.72rem; color:#536472; }.ws-same-switch .form-check-input { cursor:pointer; }
+    @media(max-width:1000px) { .ws-party-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    @media(max-width:560px) { .ws-party-grid,.ws-address-grid { grid-template-columns:1fr; }.ws-party-head,.ws-party-body { padding-left:14px; padding-right:14px; } }
   </style>
 </head>
 <body data-page="wholesale-billing">
@@ -55,46 +78,31 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         <div class="row g-3">
           <div class="col-xxl-8">
             <!-- Dealer details -->
-            <div class="card-mf mb-3">
-              <div class="card-head"><h2 class="card-title"><i class="bi bi-buildings"></i>Dealer / Customer</h2></div>
-              <div class="p-3">
-                <div class="row g-2">
-                  <div class="col-md-4">
-                    <label class="form-label">Customer / Dealer <span class="req">*</span></label>
-                    <div class="d-flex gap-2">
-                      <select class="form-select" id="wsCustomer"></select>
-                      <button class="btn btn-light-mf" type="button" id="wsAddDealer" title="Add new dealer"><i class="bi bi-plus-lg"></i></button>
-                    </div>
-                    <div class="ws-hint" id="wsTypeHint"></div>
-                    <div class="ws-lastbox" id="wsLastBox" hidden></div>
+            <section class="card-mf mb-3 ws-party-card" aria-labelledby="wsPartyTitle">
+              <div class="ws-party-head">
+                <h2 class="card-title" id="wsPartyTitle"><span class="ws-party-title-icon"><i class="bi bi-buildings"></i></span>Dealer / Customer</h2>
+                <div class="ws-party-badges"><span class="ws-party-badge ws-balance"><i class="bi bi-wallet2"></i> Balance: <b id="wsPartyBalance">—</b></span><span class="ws-party-badge ws-credit"><i class="bi bi-shield-check"></i> Credit limit: <b id="wsPartyLimit">—</b></span></div>
+              </div>
+              <div class="ws-party-body">
+                <div class="ws-party-grid">
+                  <div class="ws-party-field ws-dealer-field">
+                    <label class="form-label" for="wsDealerSearch">Customer / Dealer <span class="req">*</span></label>
+                    <div class="ws-dealer-control"><div class="ws-dealer-picker"><i class="bi bi-search ws-field-icon" aria-hidden="true"></i><input id="wsDealerSearch" class="form-control" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="wsDealerResults" aria-expanded="false" placeholder="Search name, phone, or GSTIN…"><div class="ws-dealer-results" id="wsDealerResults" role="listbox" hidden></div></div><button class="btn ws-add-dealer" type="button" id="wsAddDealer" title="Add new dealer"><i class="bi bi-plus-lg"></i> <span>New</span></button></div>
+                    <select id="wsCustomer" class="visually-hidden" tabindex="-1" aria-hidden="true"></select>
+                    <div class="ws-hint" id="wsTypeHint"></div><div class="ws-lastbox" id="wsLastBox" hidden></div>
                   </div>
-                  <div class="col-md-4">
-                    <label class="form-label">GSTIN</label>
-                    <input class="form-control" id="wsGstin" readonly placeholder="Auto-filled">
-                  </div>
-                  <div class="col-md-4">
-                    <label class="form-label">Drug License No.</label>
-                    <input class="form-control" id="wsDl" readonly placeholder="Auto-filled">
-                  </div>
-                  <div class="col-md-5">
-                    <label class="form-label">Billing Address</label>
-                    <textarea class="form-control" id="wsBillAddr" rows="2" readonly placeholder="Auto-filled"></textarea>
-                  </div>
-                  <div class="col-md-5">
-                    <label class="form-label">Shipping Address</label>
-                    <textarea class="form-control" id="wsShipAddr" rows="2"></textarea>
-                    <div class="form-check mt-1">
-                      <input class="form-check-input" type="checkbox" id="wsSameAddr" checked>
-                      <label class="form-check-label small text-2" for="wsSameAddr">Same as billing address</label>
-                    </div>
-                  </div>
-                  <div class="col-md-2">
-                    <label class="form-label">Phone</label>
-                    <input type="tel" class="form-control" id="wsPhone" placeholder="Contact no." title="Auto-filled from the dealer card — edit to print a different number on this invoice only (master is not changed)">
-                  </div>
+                  <div class="ws-party-field"><label class="form-label" for="wsPartyState">Place of Supply (State)</label><div class="ws-input-icon"><i class="bi bi-geo-alt" aria-hidden="true"></i><input id="wsPartyState" class="form-control" readonly placeholder="Select dealer" aria-describedby="wsStateInfo"></div><div class="ws-field-note" id="wsStateInfo">Derived from dealer GSTIN; verify the actual place of supply.</div></div>
+                  <div class="ws-party-field"><label class="form-label" for="wsPartyTerms">Payment Terms</label><div class="ws-input-icon"><i class="bi bi-calendar2-week" aria-hidden="true"></i><input id="wsPartyTerms" class="form-control" readonly placeholder="Not available"></div><div class="ws-field-note">From dealer account when available.</div></div>
+                  <div class="ws-party-field"><label class="form-label" for="wsGstin">GSTIN</label><div class="ws-input-icon ws-icon-end"><input class="form-control" id="wsGstin" readonly placeholder="Auto-filled"><i class="bi bi-lock" aria-hidden="true"></i></div></div>
+                  <div class="ws-party-field"><label class="form-label" for="wsDl">Drug License No.</label><input class="form-control" id="wsDl" readonly placeholder="Auto-filled"></div>
+                  <div class="ws-party-field"><label class="form-label" for="wsPhone">Phone / WhatsApp</label><input type="tel" class="form-control" id="wsPhone" placeholder="Contact no." title="Auto-filled from the dealer card; changes apply only to the printed invoice"></div>
+                </div>
+                <div class="ws-address-grid">
+                  <div><label class="form-label" for="wsBillAddr">Billing Address</label><textarea class="form-control" id="wsBillAddr" rows="2" readonly placeholder="Auto-filled"></textarea></div>
+                  <div><div class="ws-shipping-label"><label class="form-label" for="wsShipAddr">Shipping Address</label><div class="form-check form-switch ws-same-switch"><input class="form-check-input" type="checkbox" role="switch" id="wsSameAddr" checked><label class="form-check-label" for="wsSameAddr">Same as billing</label></div></div><textarea class="form-control" id="wsShipAddr" rows="2" readonly placeholder="Enter shipping address"></textarea><div class="ws-field-note">Shipping address changes apply to the printed invoice only.</div></div>
                 </div>
               </div>
-            </div>
+            </section>
 
             <!-- Items -->
             <div class="card-mf">
@@ -283,6 +291,64 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#wsCustomer').innerHTML = '<option value="">— Select dealer —</option>' + opts;
       }
 
+      // Search is a view over the original select; existing billing and draft flows
+      // continue to read wsCustomer, not untrusted display text.
+      const dealerSearch = $('#wsDealerSearch'), dealerResults = $('#wsDealerResults');
+      function closeDealerSearch() { dealerResults.hidden = true; dealerSearch.setAttribute('aria-expanded', 'false'); }
+      function selectDealer(id) {
+        $('#wsCustomer').value = String(id);
+        $('#wsCustomer').dispatchEvent(new Event('change', { bubbles: true }));
+        dealerSearch.focus();
+        closeDealerSearch();
+      }
+      function showDealerResults() {
+        const q = dealerSearch.value.trim().toLocaleLowerCase();
+        const chosen = MF.cust($('#wsCustomer').value);
+        const term = chosen && chosen.name === dealerSearch.value ? '' : q;
+        const list = D.customers.filter(isBiz).filter(c => [c.name,c.phone,c.gstin].some(x => String(x || '').toLocaleLowerCase().includes(term))).slice(0, 40);
+        dealerResults.replaceChildren();
+        if (!list.length) {
+          const empty = document.createElement('div'); empty.className = 'ws-dealer-empty'; empty.textContent = 'No matching dealers.'; dealerResults.appendChild(empty);
+        } else list.forEach(c => {
+          const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ws-dealer-result'; btn.setAttribute('role', 'option'); btn.setAttribute('aria-selected', String(String(c.id) === $('#wsCustomer').value));
+          const name = document.createElement('span'); name.textContent = c.name || 'Unnamed dealer'; btn.appendChild(name);
+          const detail = [c.phone, c.gstin].filter(Boolean).join(' · '); if (detail) { const sub = document.createElement('small'); sub.textContent = detail; btn.appendChild(sub); }
+          btn.addEventListener('click', () => selectDealer(c.id)); dealerResults.appendChild(btn);
+        });
+        dealerResults.hidden = false; dealerSearch.setAttribute('aria-expanded', 'true');
+      }
+      dealerSearch.addEventListener('focus', showDealerResults);
+      dealerSearch.addEventListener('input', () => {
+        const chosen = MF.cust($('#wsCustomer').value);
+        if (chosen && dealerSearch.value !== chosen.name) { const typed = dealerSearch.value; $('#wsCustomer').value = ''; fillParty(); dealerSearch.value = typed; }
+        showDealerResults();
+      });
+      dealerSearch.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { closeDealerSearch(); return; }
+        if (e.key === 'ArrowDown') { e.preventDefault(); if (dealerResults.hidden) showDealerResults(); dealerResults.querySelector('button')?.focus(); }
+        if (e.key === 'Enter') { e.preventDefault(); dealerResults.querySelector('button')?.click(); }
+      });
+      dealerResults.addEventListener('keydown', e => {
+        const buttons = Array.from(dealerResults.querySelectorAll('button')); const i = buttons.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const next = i + (e.key === 'ArrowDown' ? 1 : -1); if (next < 0) dealerSearch.focus(); else buttons[Math.min(next, buttons.length - 1)]?.focus(); }
+        if (e.key === 'Escape') { dealerSearch.focus(); closeDealerSearch(); }
+      });
+      document.addEventListener('click', e => { if (!e.target.closest('.ws-dealer-control')) closeDealerSearch(); });
+      const gstStateNames = { '01':'Jammu and Kashmir','02':'Himachal Pradesh','03':'Punjab','04':'Chandigarh','05':'Uttarakhand','06':'Haryana','07':'Delhi','08':'Rajasthan','09':'Uttar Pradesh','10':'Bihar','11':'Sikkim','12':'Arunachal Pradesh','13':'Nagaland','14':'Manipur','15':'Mizoram','16':'Tripura','17':'Meghalaya','18':'Assam','19':'West Bengal','20':'Jharkhand','21':'Odisha','22':'Chhattisgarh','23':'Madhya Pradesh','24':'Gujarat','26':'Dadra and Nagar Haveli and Daman and Diu','27':'Maharashtra','29':'Karnataka','30':'Goa','31':'Lakshadweep','32':'Kerala','33':'Tamil Nadu','34':'Puducherry','35':'Andaman and Nicobar Islands','36':'Telangana','37':'Andhra Pradesh','38':'Ladakh','97':'Other Territory' };
+      function paintDealerCard(c) {
+        dealerSearch.value = c ? (c.name || '') : '';
+        const due = c && c.due !== undefined && c.due !== null ? Number(c.due) : NaN;
+        $('#wsPartyBalance').textContent = Number.isFinite(due) ? MF.fmt(due, 2) : '—';
+        const rawLimit = c && (c.credit_limit ?? c.creditLimit);
+        const limit = rawLimit !== undefined && rawLimit !== null && rawLimit !== '' ? Number(rawLimit) : NaN;
+        $('#wsPartyLimit').textContent = Number.isFinite(limit) ? MF.fmt(limit, 2) : 'Not available';
+        const rawDays = c && (c.credit_days ?? c.creditDays);
+        const days = rawDays !== undefined && rawDays !== null && rawDays !== '' ? Number(rawDays) : NaN;
+        $('#wsPartyTerms').value = Number.isFinite(days) && days > 0 ? 'Net ' + days + ' Days' : '';
+        const code = c ? gstState(String(c.gstin || '').toUpperCase()) : '';
+        $('#wsPartyState').value = code ? ((gstStateNames[code] || 'State code') + ' (' + code + ')') : '';
+      }
+
       function fillDatalist() {
         $('#wsMedList').innerHTML = D.medicines.map((m) => `<option value="${m.name} — ${m.manufacturer}">`).join('');
       }
@@ -300,9 +366,11 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
 
       async function autoDetectInterstate() {
         if (interstateTouched) return;
-        const c = MF.cust($('#wsCustomer').value);
+        const selectedId = $('#wsCustomer').value;
+        const c = MF.cust(selectedId);
         const supState = c ? gstState(String(c.gstin || '').toUpperCase()) : '';
         const shopState = gstState(await fetchShopGstin());
+        if (interstateTouched || $('#wsCustomer').value !== selectedId) return;
         $('#wsInterstate').checked = !!(supState && shopState && supState !== shopState);
         render();
       }
@@ -470,6 +538,19 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
 
       function fillParty() {
         const c = MF.cust($('#wsCustomer').value);
+        paintDealerCard(c);
+        if (c) {
+          const selectedId = String(c.id);
+          MF.Api.get('wholesale-dealer-card.php?id=' + encodeURIComponent(selectedId)).then(res => {
+            if ($('#wsCustomer').value !== selectedId) return;
+            const info = res && res.data;
+            if (!info || String(info.id) !== selectedId) return;
+            c.credit_limit = info.credit_limit;
+            c.credit_days = info.credit_days;
+            paintDealerCard(c);
+            paintHeadroom();
+          }).catch(err => { console.warn('Dealer account details unavailable:', err); });
+        }
         $('#wsGstin').value = c ? (c.gstin === '—' ? '' : (c.gstin || '')) : '';
         $('#wsDl').value = c ? (c.dlNo || c.dl_no || '') : '';
         $('#wsBillAddr').value = c ? c.address : '';
@@ -483,7 +564,11 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
 
       renderDealers();
       $('#wsCustomer').addEventListener('change', fillParty);
-      $('#wsSameAddr').addEventListener('change', fillParty);
+      $('#wsSameAddr').addEventListener('change', () => {
+        const same = $('#wsSameAddr').checked;
+        $('#wsShipAddr').readOnly = same;
+        if (same) $('#wsShipAddr').value = $('#wsBillAddr').value;
+      });
       $('#wsAddRow').addEventListener('click', () => addRow(null));
       $('#wsAddFromSearch').addEventListener('click', () => {
         const q = $('#wsQuickSearch').value.toLowerCase();
@@ -551,7 +636,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         const r = document.querySelector('input[name="wsPay"][value="' + s.pay + '"]');
         if (r) r.checked = true;
         if (s.phone) $('#wsPhone').value = s.phone;
-        if (s.shipAddr) { $('#wsSameAddr').checked = false; $('#wsShipAddr').value = s.shipAddr; }
+        if (s.shipAddr) { $('#wsSameAddr').checked = false; $('#wsShipAddr').readOnly = false; $('#wsShipAddr').value = s.shipAddr; }
         paintHeadroom();
       }
       function clearBill(keepParty) {
