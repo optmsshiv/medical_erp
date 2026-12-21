@@ -47,6 +47,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .ws-party-card .form-control[readonly] { background:#f6f8fa; color:#475569; }
     .ws-party-card .form-control:focus { border-color:#56b2a0; box-shadow:0 0 0 3px rgba(28,150,128,.12); }
     .ws-input-icon { position:relative; }.ws-input-icon > i { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:#7a8b99; pointer-events:none; }
+    .ws-party-card .ws-input-icon select.form-control { padding-left:38px; padding-right:30px; }
     .ws-input-icon input { padding-left:36px; }.ws-input-icon.ws-icon-end > i { left:auto; right:12px; }.ws-input-icon.ws-icon-end input { padding-left:12px; padding-right:36px; }
     .ws-dealer-control { display:flex; }.ws-dealer-picker { flex:1; min-width:0; position:relative; }.ws-field-icon { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:#82909d; z-index:1; pointer-events:none; }
     .ws-dealer-picker input.form-control { padding-left:34px; border-radius:8px 0 0 8px; }.ws-add-dealer { background:#168f7c; color:#fff; border:1px solid #168f7c; border-radius:0 8px 8px 0; font-size:.78rem; font-weight:700; white-space:nowrap; padding:0 12px; }.ws-add-dealer:hover,.ws-add-dealer:focus { background:#087463; color:white; }
@@ -1192,6 +1193,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             schemeDiscPct: parseFloat($('#wsSchemeDisc').value) || 0,
             overallDiscPct: parseFloat($('#wsOverallDisc').value) || 0,
           };
+          // The invoice is confirmed. Reset all four split inputs immediately,
+          // without waiting for printing or stock refresh to finish.
+          splitIds.forEach(id => { $('#' + id).value = '0'; });
+          updateSplit();
           try {
             const cfgR = await MF.Api.get('settings.php');
             const cfg = (cfgR && cfgR.data) || cfgR || {};
