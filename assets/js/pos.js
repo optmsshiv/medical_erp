@@ -1186,9 +1186,10 @@
               </td>
               <td class="text-end num">${MF.fmt(l.rate, 2)}</td>
               <td class="text-center">
-                <input class="form-control form-control-sm text-center" style="width:60px;display:inline-block" value="${l.discPct}" data-a="disc" data-i="${i}" inputmode="decimal">
+                <input class="form-control form-control-sm text-center" style="width:60px;display:inline-block" value="${l.discPct}" data-a="disc" data-i="${i}" inputmode="decimal" aria-label="Item discount percentage for ${MF.esc(med.name)}">
+                <div class="pos-line-discount num" data-line-discount>− ${MF.fmt(c.disc, 2)}</div>
               </td>
-              <td class="text-end num fw-semibold">${MF.fmt(c.net, 2)}</td>
+              <td class="text-end num fw-semibold" data-line-net>${MF.fmt(c.net, 2)}</td>
               <td><button class="btn btn-icon btn-light-mf text-danger" data-a="rm" data-i="${i}" title="Remove"><i class="bi bi-trash3"></i></button></td>
             </tr>`;
           }).join('')}
@@ -1196,6 +1197,32 @@
         </table>
         </div>`;
       box.querySelectorAll('[data-a]').forEach((el) => {
+        if (el.dataset.a === 'disc') {
+          // Update in place while typing: replacing the cart DOM here would steal
+          // focus and prevent entering multi-digit or decimal percentages.
+          el.addEventListener('input', () => {
+            const line = state.cart[+el.dataset.i];
+            if (!line) return;
+            const raw = parseFloat(el.value);
+            let value = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 0;
+            const cap = state.rolePrivileged ? 100 : DISC_CAP_STAFF;
+            if (value > cap) {
+              value = cap;
+              el.value = String(cap);
+              MF.toast(`Cashier discount ceiling is ${DISC_CAP_STAFF}% per line — an admin login can go higher.`, 'warn', 'Discount cap');
+            } else if (Number.isFinite(raw) && raw !== value) {
+              el.value = String(value);
+            }
+            line.discPct = value;
+            const row = el.closest('tr');
+            const amounts = calcLine(line);
+            const discount = row && row.querySelector('[data-line-discount]');
+            const net = row && row.querySelector('[data-line-net]');
+            if (discount) discount.textContent = '− ' + MF.fmt(amounts.disc, 2);
+            if (net) net.textContent = MF.fmt(amounts.net, 2);
+            renderSummary();
+          });
+        }
         el.addEventListener(el.tagName === 'INPUT' ? 'change' : 'click', () => {
           const i = +el.dataset.i, l = state.cart[i], a = el.dataset.a;
           const med = MF.med(l.medId);
