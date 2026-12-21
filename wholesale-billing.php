@@ -59,6 +59,23 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     @media(max-width:560px) { .ws-party-grid,.ws-address-grid { grid-template-columns:1fr; }.ws-party-head,.ws-party-body { padding-left:14px; padding-right:14px; } }
     .ws-split-box { padding:12px; border:1px solid #d6e9e3; border-radius:11px; background:#f7fcfa; }
     .ws-split-box[hidden] { display:none; }.ws-split-title,.ws-split-foot { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center; font-size:.8rem; }.ws-split-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }.ws-split-grid label { font-size:.73rem; font-weight:650; }.ws-split-grid input { margin-top:3px; }.ws-split-foot { margin-top:9px; color:#876327; }.ws-split-foot.is-valid { color:#18775b; }
+
+    /* Wholesale payment tiles and actions */
+    .ws-pay-heading { display:flex; justify-content:space-between; align-items:center; color:#607078; font-size:.72rem; font-weight:700; margin-bottom:9px; }
+    .ws-pay-heading span { border:1px solid #d5e5e1; border-radius:99px; background:#f3faf8; color:#4c8174; padding:2px 7px; font-size:.65rem; }
+    .ws-pay-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
+    .ws-pay-option { position:relative; min-width:0; }.ws-pay-option input { position:absolute; width:1px; height:1px; opacity:0; clip-path:inset(50%); }
+    .ws-pay-option label { position:relative; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:5px; min-height:102px; padding:15px 4px 9px; border:1px solid #dee6ea; border-radius:11px; background:#fff; box-shadow:0 2px 5px rgba(28,48,59,.04); color:#253547; font-size:.77rem; font-weight:700; cursor:pointer; transition:border-color .15s,box-shadow .15s,background .15s; }
+    .ws-pay-option label:hover { border-color:#95cdbf; box-shadow:0 4px 12px rgba(30,112,95,.09); }.ws-pay-option input:focus-visible + label { outline:3px solid #8bbff1; outline-offset:2px; }
+    .ws-pay-option input:checked + label { border:2px solid #269783; background:#edf9f4; color:#17725e; box-shadow:0 5px 14px rgba(24,145,114,.12); }
+    .ws-pay-icon { width:38px; height:38px; display:flex; align-items:center; justify-content:center; border-radius:50%; font-size:1.12rem; }
+    .ws-pay-cash .ws-pay-icon { color:#159b72; background:#d8f7e7; }.ws-pay-upi .ws-pay-icon { color:#8b4ade; background:#f1e9ff; }.ws-pay-bank .ws-pay-icon { color:#356bd6; background:#e2efff; }.ws-pay-credit .ws-pay-icon { color:#c98523; background:#fff1cd; }.ws-pay-split .ws-pay-icon { color:#188d7d; background:#d4f6ee; }
+    .ws-pay-shortcut,.ws-action-key { position:absolute; top:6px; right:6px; border:1px solid #dce4ea; border-radius:5px; background:#f2f5f8; color:#647588; padding:1px 5px; font-size:.59rem; font-weight:750; line-height:1.35; }
+    .ws-pay-option input:checked + label .ws-pay-shortcut { border-color:#b5e3d5; background:#ddf5ec; color:#237e6a; }.ws-pay-active { display:none; color:#24846e; font-size:.59rem; line-height:1; font-weight:750; }.ws-pay-option input:checked + label .ws-pay-active { display:block; }
+    .ws-action-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }.ws-action { position:relative; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:4px; min-height:75px; border:1px solid #d4dfe7; border-radius:10px; background:#f4f7fa; color:#475b70; font-size:.71rem; font-weight:750; padding:16px 3px 7px; text-align:center; }.ws-action i { font-size:1.1rem; }.ws-action:hover { filter:brightness(.97); }.ws-action:focus-visible { outline:3px solid #8bbff1; outline-offset:2px; }.ws-action:disabled { opacity:.6; cursor:wait; }
+    .ws-action-park { background:#fff5da; border-color:#f0d79e; color:#986b28; }.ws-action-reset { background:#fff0f0; border-color:#efc0c0; color:#bd3b40; }.ws-action-save { grid-column:1/-1; min-height:48px; flex-direction:row; gap:8px; padding:9px 45px 9px 12px; background:#167e6d; color:#fff; border-color:#167e6d; font-size:.82rem; }.ws-action-save .ws-action-key { color:#e7fff7; background:rgba(255,255,255,.16); border-color:rgba(255,255,255,.32); top:50%; transform:translateY(-50%); }.ws-held-count { display:inline-block; border-radius:999px; background:#dfeaf2; padding:1px 5px; font-size:.63rem; }
+    .ws-last-invoice { width:100%; display:flex; align-items:center; gap:10px; text-align:left; border:1px solid #d3e9e2; border-radius:12px; background:#f5fcf9; color:#315f55; padding:10px 12px; margin:0 0 12px; }.ws-last-invoice:disabled { cursor:not-allowed; opacity:.75; }.ws-last-invoice:not(:disabled):hover { border-color:#79bdaa; box-shadow:0 4px 12px rgba(29,116,94,.1); }.ws-last-invoice:focus-visible { outline:3px solid #8bbff1; outline-offset:2px; }.ws-last-icon { display:flex; flex:0 0 34px; height:34px; justify-content:center; align-items:center; border-radius:10px; background:#dcf6ec; color:#198873; }.ws-last-copy { flex:1; min-width:0; display:flex; flex-direction:column; line-height:1.25; }.ws-last-label { color:#789a90; letter-spacing:.08em; font-size:.57rem; font-weight:800; }.ws-last-copy b { font-size:.75rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.ws-last-copy > span:last-child { color:#758b83; font-size:.64rem; }.ws-last-print { color:#1b8270; font-weight:750; font-size:.7rem; white-space:nowrap; }.ws-last-print kbd { display:inline-block; background:#e1f5ee; color:#387b6d; padding:2px 4px; border-radius:4px; font-size:.57rem; }
+    @media(max-width:450px) { .ws-pay-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }.ws-last-print kbd { display:none; } }
   </style>
 </head>
 <body data-page="wholesale-billing">
@@ -144,6 +161,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
 
           <!-- RIGHT: totals -->
           <div class="col-xxl-4">
+            <button type="button" class="ws-last-invoice" id="wsLastInvoice" disabled title="The latest invoice generated in this page session can be printed again">
+              <span class="ws-last-icon"><i class="bi bi-receipt-cutoff"></i></span><span class="ws-last-copy"><span class="ws-last-label">LAST INVOICE</span><b id="wsLastInvoiceNo">No invoice in this session</b><span id="wsLastInvoiceDate">Generate an invoice to enable reprint</span></span><span class="ws-last-print"><i class="bi bi-printer"></i> Reprint <kbd>Alt+I</kbd></span>
+            </button>
             <div class="card-mf mb-3">
               <div class="card-head"><h2 class="card-title"><i class="bi bi-calculator"></i>Bill Summary</h2></div>
               <div class="p-3">
@@ -170,12 +190,13 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div class="card-mf">
               <div class="card-head"><h2 class="card-title"><i class="bi bi-credit-card"></i>Payment</h2></div>
               <div class="p-3">
-                <div class="row g-2 row-cols-2 row-cols-md-5 mb-3">
-                  <div class="col pay-opt"><input type="radio" name="wsPay" id="wsPayCash" value="Cash" checked><label for="wsPayCash"><i class="bi bi-cash"></i>Cash</label></div>
-                  <div class="col pay-opt"><input type="radio" name="wsPay" id="wsPayBank" value="Bank"><label for="wsPayBank"><i class="bi bi-bank"></i>Bank</label></div>
-                  <div class="col pay-opt"><input type="radio" name="wsPay" id="wsPayUpi" value="UPI"><label for="wsPayUpi"><i class="bi bi-qr-code-scan"></i>UPI</label></div>
-                  <div class="col pay-opt"><input type="radio" name="wsPay" id="wsPayCredit" value="Credit"><label for="wsPayCredit"><i class="bi bi-journal-text"></i>Credit</label></div>
-                  <div class="col pay-opt"><input type="radio" name="wsPay" id="wsPaySplit" value="Split"><label for="wsPaySplit"><i class="bi bi-diagram-3"></i>Split</label></div>
+                <div class="ws-pay-heading">Choose payment method <span>F3 – F7</span></div>
+                <div class="ws-pay-grid mb-3" role="radiogroup" aria-label="Payment method">
+                  <div class="ws-pay-option ws-pay-cash"><input type="radio" name="wsPay" id="wsPayCash" value="Cash" checked><label for="wsPayCash"><span class="ws-pay-shortcut">F3</span><span class="ws-pay-icon"><i class="bi bi-cash-stack"></i></span><span>Cash</span><span class="ws-pay-active"><i class="bi bi-check2"></i> Active</span></label></div>
+                  <div class="ws-pay-option ws-pay-upi"><input type="radio" name="wsPay" id="wsPayUpi" value="UPI"><label for="wsPayUpi"><span class="ws-pay-shortcut">F4</span><span class="ws-pay-icon"><i class="bi bi-qr-code-scan"></i></span><span>UPI</span><span class="ws-pay-active"><i class="bi bi-check2"></i> Active</span></label></div>
+                  <div class="ws-pay-option ws-pay-bank"><input type="radio" name="wsPay" id="wsPayBank" value="Bank"><label for="wsPayBank"><span class="ws-pay-shortcut">F5</span><span class="ws-pay-icon"><i class="bi bi-bank"></i></span><span>Bank</span><span class="ws-pay-active"><i class="bi bi-check2"></i> Active</span></label></div>
+                  <div class="ws-pay-option ws-pay-credit"><input type="radio" name="wsPay" id="wsPayCredit" value="Credit"><label for="wsPayCredit"><span class="ws-pay-shortcut">F6</span><span class="ws-pay-icon"><i class="bi bi-journal-text"></i></span><span>Credit</span><span class="ws-pay-active"><i class="bi bi-check2"></i> Active</span></label></div>
+                  <div class="ws-pay-option ws-pay-split"><input type="radio" name="wsPay" id="wsPaySplit" value="Split"><label for="wsPaySplit"><span class="ws-pay-shortcut">F7</span><span class="ws-pay-icon"><i class="bi bi-diagram-3"></i></span><span>Split</span><span class="ws-pay-active"><i class="bi bi-check2"></i> Active</span></label></div>
                 </div>
                 <div id="wsSplitBox" class="ws-split-box mb-3" hidden>
                   <div class="ws-split-title"><b>Split payment</b><span>Total: <strong id="wsSplitTotal">₹0.00</strong></span></div>
@@ -188,13 +209,11 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                   </div><div class="ws-split-foot"><span id="wsSplitStatus" role="status" aria-live="polite">Allocate the invoice total.</span><button type="button" class="btn btn-sm btn-mf-soft" id="wsFillCredit">Remaining → Credit</button></div>
                 </div>
                 <div id="wsHeadroom" hidden></div>
-                <div class="d-grid gap-2">
-                  <button class="btn btn-mf" id="wsSave"><i class="bi bi-check2-circle me-1"></i>Save &amp; Generate Invoice</button>
-                  <div class="d-flex gap-2">
-                    <button class="btn btn-light-mf flex-fill" id="wsPark" type="button" title="Set this bill aside and serve another dealer — resume it any time from Parked"><i class="bi bi-pause-circle me-1"></i>Park Bill</button>
-                    <button class="btn btn-light-mf flex-fill" id="wsHoldsBtn" type="button"><i class="bi bi-collection me-1"></i>Parked <span class="badge badge-soft-secondary ms-1" id="wsHoldsCount">0</span></button>
-                  </div>
-                  <button class="btn btn-light-mf" id="wsReset"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset Bill</button>
+                <div class="ws-action-grid">
+                  <button class="ws-action ws-action-park" id="wsPark" type="button" title="Set this bill aside and resume it later"><span class="ws-action-key">F8</span><i class="bi bi-pause-circle"></i><span>Park Bill</span></button>
+                  <button class="ws-action ws-action-held" id="wsHoldsBtn" type="button"><span class="ws-action-key">F9</span><i class="bi bi-collection"></i><span>Parked <span class="ws-held-count" id="wsHoldsCount">0</span></span></button>
+                  <button class="ws-action ws-action-reset" id="wsReset" type="button"><span class="ws-action-key">Alt+R</span><i class="bi bi-arrow-counterclockwise"></i><span>Reset Bill</span></button>
+                  <button class="ws-action ws-action-save" id="wsSave" type="button"><span class="ws-action-key">F10</span><i class="bi bi-check2-circle"></i><span>Save &amp; Generate Invoice</span></button>
                 </div>
               </div>
             </div>
@@ -860,6 +879,20 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (n) parts.push(three(n));
         return parts.join(' ');
       }
+      // Reprint only the confirmed invoice snapshot from this page session.
+      let wsLastInvoiceHtml = '';
+      function rememberLastInvoice(meta, totalsSnapshot, response) {
+        try {
+          const html = invoiceHtml(meta, totalsSnapshot, response);
+          wsLastInvoiceHtml = html;
+          const btn = $('#wsLastInvoice');
+          $('#wsLastInvoiceNo').textContent = response.invoiceNo || 'Invoice';
+          $('#wsLastInvoiceDate').textContent = new Date().toLocaleString('en-IN', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:true });
+          btn.disabled = false;
+        } catch (e) { console.warn('Last invoice reprint snapshot unavailable:', e); }
+      }
+      $('#wsLastInvoice').addEventListener('click', () => { if (wsLastInvoiceHtml) MF.printHtml(wsLastInvoiceHtml); });
+
       function wsPayQrDataUrl(grand) {
         let upi = '';
         try { upi = String(localStorage.getItem('mf-store-upi') || '').trim(); } catch (e) { /* locked */ }
@@ -1193,6 +1226,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             schemeDiscPct: parseFloat($('#wsSchemeDisc').value) || 0,
             overallDiscPct: parseFloat($('#wsOverallDisc').value) || 0,
           };
+          rememberLastInvoice(meta, t, res);
           // The invoice is confirmed. Reset all four split inputs immediately,
           // without waiting for printing or stock refresh to finish.
           splitIds.forEach(id => { $('#' + id).value = '0'; });
@@ -1212,6 +1246,21 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         } finally {
           $('#wsSave').disabled = false;
         }
+      });
+
+      // Shortcuts are inactive while a modal is open; payment shortcuts still
+      // work in editable bill fields without disrupting ordinary typing.
+      document.addEventListener('keydown', (e) => {
+        if (!$('#wsSave') || e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || document.querySelector('.modal.show')) return;
+        const paymentKeys = { F3:'wsPayCash', F4:'wsPayUpi', F5:'wsPayBank', F6:'wsPayCredit', F7:'wsPaySplit' };
+        if (!e.altKey && !e.shiftKey && paymentKeys[e.key]) {
+          e.preventDefault(); const radio = $('#' + paymentKeys[e.key]); radio.checked = true;
+          radio.dispatchEvent(new Event('change', { bubbles:true })); return;
+        }
+        const actions = { F8:'wsPark', F9:'wsHoldsBtn', F10:'wsSave' };
+        if (!e.altKey && !e.shiftKey && actions[e.key]) { e.preventDefault(); $('#' + actions[e.key]).click(); return; }
+        if (e.altKey && !e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); $('#wsReset').click(); return; }
+        if (e.altKey && !e.shiftKey && e.key.toLowerCase() === 'i') { e.preventDefault(); $('#wsLastInvoice').click(); }
       });
 
       fillDatalist();
