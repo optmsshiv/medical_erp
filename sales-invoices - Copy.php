@@ -116,6 +116,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .si-drawer-loading { padding:35px 8px; text-align:center; color:#71808e; font-size:.8rem; }
     @media(max-width:480px) { .si-drawer-footer { justify-content:flex-start; }.si-drawer-footer .btn { font-size:.73rem; }.si-drawer-body { padding:12px; } }
     @media(prefers-reduced-motion:reduce) { .si-drawer .modal-dialog { transition:none; } }
+    .si-drawer-summary-align { max-width:245px; margin-left:auto; }.si-drawer-total-row .is-paid { color:#138363; }.si-audit-line { display:flex; gap:9px; align-items:flex-start; font-size:.72rem; color:#536474; padding:4px 0; }.si-audit-dot { flex:0 0 7px; width:7px; height:7px; border-radius:50%; background:#a5b5c1; margin-top:5px; }.si-audit-time { font-weight:700; color:#405469; white-space:nowrap; }.si-wa-disabled { opacity:.45; cursor:not-allowed; }
   </style>
 </head>
 <body data-page="sales-invoices">
@@ -180,9 +181,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
   <!-- Invoice side drawer: modal semantics preserve focus and keyboard access -->
   <div class="modal fade si-drawer" id="siViewModal" tabindex="-1" aria-labelledby="siViewTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-scrollable"><div class="modal-content">
-      <div class="modal-header si-drawer-toolbar"><button class="si-close" data-bs-dismiss="modal" type="button" aria-label="Close invoice"><i class="bi bi-x-lg"></i></button><span class="si-toolbar-label">Invoice details</span><button class="si-toolbar-print" id="siPrintTop" type="button" aria-label="Print invoice" title="Print invoice"><i class="bi bi-printer"></i></button></div>
+      <div class="modal-header si-drawer-toolbar"><button class="si-close" data-bs-dismiss="modal" type="button" aria-label="Close invoice"><i class="bi bi-x-lg"></i></button><span class="si-toolbar-label">Invoice details</span><button class="si-toolbar-print" id="siPrintTop" type="button" aria-label="Print invoice" title="Print invoice"><i class="bi bi-printer"></i></button><button class="si-toolbar-print" id="siPdfTop" type="button" aria-label="Download PDF" title="Download PDF"><i class="bi bi-download"></i></button><button class="si-toolbar-print si-wa-disabled" type="button" disabled aria-label="WhatsApp sending unavailable" title="WhatsApp integration pending"><i class="bi bi-whatsapp"></i></button></div>
       <div class="modal-body si-drawer-body" id="siViewBody" aria-live="polite"><h2 class="visually-hidden" id="siViewTitle">Invoice details</h2></div>
-      <div class="modal-footer si-drawer-footer"><button class="btn btn-mf" id="siPrint" type="button"><i class="bi bi-printer me-1"></i>Print invoice</button><a class="btn btn-light-mf" href="sales-return.php"><i class="bi bi-arrow-return-left me-1"></i>Sales return</a><button class="btn btn-light-mf ms-auto" data-bs-dismiss="modal" type="button">Close</button></div>
+      <div class="modal-footer si-drawer-footer"><button class="btn btn-mf" id="siPrint" type="button"><i class="bi bi-printer me-1"></i>Print invoice</button><button class="btn btn-success" type="button" disabled title="Session tracking integration is pending"><i class="bi bi-whatsapp me-1"></i>Share WhatsApp</button><button class="btn btn-light-mf" type="button" id="siPdf"><i class="bi bi-download me-1"></i>Download PDF</button><a class="btn btn-light-mf" href="sales-return.php">Sales return</a></div>
     </div></div>
   </div>
 
@@ -272,6 +273,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           sale_time: saleClock(raw.created_at || raw.sale_at || ''),
           doctor_id: raw.doctor_id != null && raw.doctor_id !== '' ? Number(raw.doctor_id) : null,
           channel,
+          customer_id: raw.customer_id || null,
           customer_name: raw.customer_name || raw.customer || 'Walk-in',
           customer_phone: raw.customer_phone || raw.phone || raw.mobile || '',
           doctor_name: raw.doctor_name || raw.doctor || '',
@@ -609,6 +611,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         return invoice;
       }
 
+      const SI_STATES = { '01':'Jammu and Kashmir','02':'Himachal Pradesh','03':'Punjab','04':'Chandigarh','05':'Uttarakhand','06':'Haryana','07':'Delhi','08':'Rajasthan','09':'Uttar Pradesh','10':'Bihar','11':'Sikkim','12':'Arunachal Pradesh','13':'Nagaland','14':'Manipur','15':'Mizoram','16':'Tripura','17':'Meghalaya','18':'Assam','19':'West Bengal','20':'Jharkhand','21':'Odisha','22':'Chhattisgarh','23':'Madhya Pradesh','24':'Gujarat','26':'Dadra and Nagar Haveli and Daman and Diu','27':'Maharashtra','29':'Karnataka','30':'Goa','31':'Lakshadweep','32':'Kerala','33':'Tamil Nadu','34':'Puducherry','35':'Andaman and Nicobar Islands','36':'Telangana','37':'Andhra Pradesh','38':'Ladakh' };
+      function supplyState(gstin) { const s = String(gstin || '').toUpperCase(); const code = /^[0-9]{2}[A-Z0-9]{13}$/.test(s) ? s.slice(0,2) : ''; return code ? (SI_STATES[code] || 'State') + ' (' + code + ')' : ''; }
+      function auditStamp(value) { const t = String(value || ''); const d = /^\d{4}-\d{2}-\d{2}/.test(t) ? MF.fmtDate(t.slice(0,10)) : ''; const c = saleClock(t); return [d,c].filter(Boolean).join(' · ') || 'Time unavailable'; }
+
       let drawerRequest = 0;
       $('#siViewModal').addEventListener('hide.bs.modal', () => { drawerRequest++; state.current = null; });
       async function openView(row) {
@@ -628,6 +634,13 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         }
         if (request !== drawerRequest) return;
         state.current = current;
+        let extras = { address:'', auditAvailable:false, events:[] };
+        if (MF.Api.live && current.id) {
+          try { const r = await MF.Api.get('invoice-extras.php?id=' + encodeURIComponent(current.id)); extras = Object.assign(extras, r && r.data || {}); }
+          catch (e) { console.warn('Invoice extra details unavailable:', e); }
+        }
+        if (request !== drawerRequest) return;
+        current.customer_address = extras.address || '';
         const phone = formatPhone(current.customer_phone);
         const due = Number(current.balance_due) || 0;
         const items = current.items || [];
@@ -635,12 +648,13 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         body.innerHTML = `
           <div class="si-drawer-heading"><div><h2 id="siViewTitle">Invoice ${MF.esc(current.invoice_no || '—')}</h2><div class="si-drawer-stamp">Issued: ${current.sale_date ? MF.esc(MF.fmtDate(current.sale_date)) : '—'}${current.sale_time ? ' · ' + MF.esc(current.sale_time) : ''}</div></div><div class="si-drawer-badges">${channelBadge(current.channel)}${statusBadge(current.status)}${paymentBadge(current.payment_mode)}</div></div>
           <div class="si-drawer-total ${due > .009 ? 'is-unpaid' : ''}"><div><b>Grand total: ${MF.fmt(current.grand_total, 2)}</b><small>Payment method: ${MF.esc(payLabel(current.payment_mode))} · Recorded paid: ${MF.fmt(current.amount_paid, 2)}</small></div>${statusBadge(current.status)}</div>
-          <section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Customer details</h3><div class="si-drawer-name">${MF.esc(current.customer_name || 'Walk-in')}${phone ? ' · ' + MF.esc(phone) : ''}</div>${current.gstin ? `<div class="si-drawer-sub">GSTIN: ${MF.esc(current.gstin)}</div>` : ''}${current.dl_no ? `<div class="si-drawer-sub">DL No: ${MF.esc(current.dl_no)}</div>` : ''}</div></section>
+          <section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Customer details</h3><div class="si-drawer-name">${MF.esc(current.customer_name || 'Walk-in')}${phone ? ' · ' + MF.esc(phone) : ''}</div>${extras.address ? `<div class="si-drawer-sub">${MF.esc(extras.address)} <span title="Current customer record">(current address)</span></div>` : ''}${current.gstin ? `<div class="si-drawer-sub">GSTIN: ${MF.esc(current.gstin)}</div>` : ''}${supplyState(current.gstin) ? `<div class="si-drawer-sub">GSTIN state: ${MF.esc(supplyState(current.gstin))} (not confirmed place of supply)</div>` : ''}${current.dl_no ? `<div class="si-drawer-sub">DL No: ${MF.esc(current.dl_no)}</div>` : ''}</div></section>
           <section class="si-drawer-section"><div class="si-drawer-items-head"><h3 class="si-drawer-kicker mb-0">Items · ${MF.num(current.item_count)} item(s) · ${MF.num(current.qty)} qty</h3></div>
             <div class="table-responsive"><table class="table table-mf"><thead><tr><th>Medicine / Batch</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">GST</th><th class="text-end">Amount</th></tr></thead><tbody>${items.length ? items.map(l => `<tr><td><div class="fw-semibold">${MF.esc(l.medicine_name || '—')}</div><div class="si-drawer-sub">${l.batch_no ? 'Batch: ' + MF.esc(l.batch_no) : 'Batch unavailable'}${l.expiry_date ? ' · Exp: ' + MF.esc(MF.fmtDate(l.expiry_date)) : ''}</div></td><td class="text-end num">${MF.num(l.qty)}${l.free_qty ? `<div class="si-drawer-sub">+${MF.num(l.free_qty)} free</div>` : ''}${l.unit_sold === 'loose' ? '<div class="si-drawer-sub">Loose</div>' : ''}</td><td class="text-end num">${MF.fmt(l.rate, 2)}${Number(l.disc_pct) ? `<div class="si-drawer-sub">Disc ${MF.esc(String(l.disc_pct))}%</div>` : ''}</td><td class="text-end num">${MF.esc(String(l.gst_pct || 0))}%</td><td class="text-end num fw-semibold">${MF.fmt(l.amount, 2)}</td></tr>`).join('') : '<tr><td colspan="5" class="text-center text-muted py-3">No item details available.</td></tr>'}</tbody></table></div>
-            <div class="si-drawer-totals">${numRows.map(([label,value]) => `<div class="si-drawer-total-row"><span>${MF.esc(label)}</span><strong>${MF.fmt(value, 2)}</strong></div>`).join('')}<div class="si-drawer-total-row is-grand"><span>Total payable</span><strong>${MF.fmt(current.grand_total, 2)}</strong></div><div class="si-drawer-total-row"><span>Recorded paid: ${MF.fmt(current.amount_paid, 2)}</span><strong class="${due > .009 ? 'is-due' : ''}">Balance: ${MF.fmt(due, 2)}</strong></div></div>
+            <div class="si-drawer-totals"><div class="si-drawer-summary-align">${numRows.map(([label,value]) => `<div class="si-drawer-total-row"><span>${MF.esc(label)}</span><strong>${MF.fmt(value, 2)}</strong></div>`).join('')}<div class="si-drawer-total-row is-grand"><span>Total payable</span><strong>${MF.fmt(current.grand_total, 2)}</strong></div><div class="si-drawer-total-row"><span class="is-paid">Recorded paid: ${MF.fmt(current.amount_paid, 2)}</span><strong class="${due > .009 ? 'is-due' : ''}">Balance: ${MF.fmt(due, 2)}</strong></div></div></div>
           </section>
           <section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Prescribing doctor</h3><div class="si-drawer-name">${current.doctor_name ? MF.esc(current.doctor_name) : 'No doctor attached'}</div>${current.doctor_specialty ? `<div class="si-drawer-sub">${MF.esc(current.doctor_specialty)}</div>` : ''}${current.doctor_reg_no ? `<div class="si-drawer-sub">Reg. No. ${MF.esc(current.doctor_reg_no)}</div>` : ''}</div></section>
+          <section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Invoice activity</h3><div class="si-audit-line"><span class="si-audit-dot"></span><span class="si-audit-time">${current.sale_date ? MF.esc(MF.fmtDate(current.sale_date)) : '—'}${current.sale_time ? ' · ' + MF.esc(current.sale_time) : ''}</span><span>Invoice recorded</span></div>${extras.events.length ? extras.events.map(e => `<div class="si-audit-line"><span class="si-audit-dot"></span><span class="si-audit-time">${MF.esc(auditStamp(e.created_at))}</span><span><b>${MF.esc(String(e.event || '').replace(/_/g,' '))}</b>${e.detail ? ' · ' + MF.esc(e.detail) : ''}</span></div>`).join('') : `<div class="si-drawer-sub">${extras.auditAvailable ? 'No additional recorded audit events.' : 'Additional audit history unavailable.'}</div>`}</div></section>
           ${Number(current.refund_amount) > .009 ? `<section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Returns</h3><div class="si-drawer-name">${MF.fmt(current.refund_amount, 2)} returned</div><div class="si-drawer-sub">See the sales returns ledger for details.</div></div></section>` : ''}`;
       }
 
@@ -652,6 +666,46 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         } catch (e) {
           MF.toast(e.message, 'err', 'Could not print invoice');
         }
+      }
+
+      // Self-contained basic PDF: avoids sending customer data to a third-party service.
+      function downloadInvoicePdf(r) {
+        const text = x => String(x == null ? '' : x).replace(/₹/g,'INR ').replace(/[–—−]/g,'-').replace(/[^\x20-\x7e]/g,'?');
+        const money = n => 'INR ' + (Number(n) || 0).toFixed(2);
+        const lines = [ 'SALES INVOICE', 'Invoice: ' + (r.invoice_no || '-'), 'Date: ' + (r.sale_date || '-') + (r.sale_time ? '  ' + r.sale_time : ''), 'Type: ' + r.channel + '    Payment: ' + payLabel(r.payment_mode), 'Customer: ' + (r.customer_name || 'Walk-in'), 'Phone: ' + (r.customer_phone || '-'), 'Current address: ' + (r.customer_address || 'Unavailable'), 'GSTIN: ' + (r.gstin || '-') + '    DL: ' + (r.dl_no || '-'), '', 'ITEMS', ];
+        (r.items || []).forEach((item, i) => {
+          lines.push((i+1) + '. ' + (item.medicine_name || '-') + ' | Batch: ' + (item.batch_no || '-') + ' | Exp: ' + (item.expiry_date || '-'));
+          lines.push('    Qty: ' + (item.qty || 0) + (item.free_qty ? ' (+' + item.free_qty + ' free)' : '') + '  Rate: ' + money(item.rate) + '  Disc: ' + (item.disc_pct || 0) + '%  GST: ' + (item.gst_pct || 0) + '%  Amount: ' + money(item.amount));
+        });
+        if (!(r.items || []).length) lines.push('No item details available.');
+        lines.push('', 'Subtotal: ' + money(r.subtotal), 'Discount: ' + money(r.discount));
+        gstRows(r).forEach(([name, value]) => lines.push(name + ': ' + money(value)));
+        lines.push('Round off: ' + money(r.round_off), 'GRAND TOTAL: ' + money(r.grand_total), 'Recorded paid: ' + money(r.amount_paid), 'Balance due: ' + money(r.balance_due));
+        const wrapped = [];
+        lines.forEach(line => { const value = text(line); if (!value) { wrapped.push(''); return; } for (let i=0; i<value.length; i+=94) wrapped.push(value.slice(i,i+94)); });
+        const pages = []; for (let i=0; i<wrapped.length; i+=48) pages.push(wrapped.slice(i,i+48));
+        const objects = []; const add = value => { objects.push(value); return objects.length; };
+        const catalog = add(''), root = add(''), font = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+        const pageIds = [];
+        pages.forEach((page, i) => {
+          const escape = v => v.replace(/([\\()])/g, '\\$1');
+          const stream = 'BT /F1 9 Tf 42 806 Td 15 TL ' + page.map(v => '(' + escape(v) + ') Tj T*').join(' ') + ' (Page ' + (i+1) + ' of ' + pages.length + ') Tj ET';
+          const content = add('<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream');
+          pageIds.push(add('<< /Type /Page /Parent ' + root + ' 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ' + font + ' 0 R >> >> /Contents ' + content + ' 0 R >>'));
+        });
+        objects[catalog-1] = '<< /Type /Catalog /Pages ' + root + ' 0 R >>';
+        objects[root-1] = '<< /Type /Pages /Kids [' + pageIds.map(id => id + ' 0 R').join(' ') + '] /Count ' + pageIds.length + ' >>';
+        let doc = '%PDF-1.4\n', offsets = [0];
+        objects.forEach((obj,i) => { offsets.push(doc.length); doc += (i+1) + ' 0 obj\n' + obj + '\nendobj\n'; });
+        const xref = doc.length; doc += 'xref\n0 ' + (objects.length+1) + '\n0000000000 65535 f \n';
+        offsets.slice(1).forEach(n => { doc += String(n).padStart(10,'0') + ' 00000 n \n'; });
+        doc += 'trailer\n<< /Size ' + (objects.length+1) + ' /Root ' + catalog + ' 0 R >>\nstartxref\n' + xref + '\n%%EOF';
+        const url = URL.createObjectURL(new Blob([doc], {type:'application/pdf'})); const a = document.createElement('a'); a.href = url; a.download = 'invoice-' + String(r.invoice_no || 'sale').replace(/[^a-z0-9_-]+/gi,'-') + '.pdf'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+      }
+      async function startPdf() {
+        if (!state.current) return;
+        try { const r = await withItems(state.current); downloadInvoicePdf(r); }
+        catch (e) { MF.toast(e.message || 'Unable to create PDF', 'err', 'PDF'); }
       }
 
       function exportCsv() {
@@ -757,6 +811,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#siExport').addEventListener('click', exportCsv);
         $('#siPrint').addEventListener('click', () => { if (state.current) printInvoice(state.current); });
         $('#siPrintTop').addEventListener('click', () => { if (state.current) printInvoice(state.current); });
+        $('#siPdf').addEventListener('click', startPdf);
+        $('#siPdfTop').addEventListener('click', startPdf);
         render();
         if (!state.opened && (deepInvoice || deepId)) {
           state.opened = true;
