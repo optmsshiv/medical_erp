@@ -25,6 +25,13 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .cu-edit:hover { background:var(--mf-primary-soft); color:var(--mf-primary-dark); border-color:var(--mf-primary); }
     .cu-addr { display:block; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#516278; }
     .cu-h-lg .cu-sub { max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #cuAddModal .modal-dialog.cu-wide { max-width: 1120px; }
+    #cuAddModal .modal-body { padding: 20px 24px; }
+    #cuAddModal .cu-section { font-size:.74rem; font-weight:800; color:#273549; text-transform:uppercase; margin:18px 0 9px; }
+    #cuAddModal .form-label { font-size:.77rem; font-weight:650; margin-bottom:4px; }
+    #cuAddModal .cu-hint { color:#748190; font-size:.72rem; }
+    #cuAddModal [hidden] { display:none !important; }
+    #cuAddModal .cu-wide-note { color:#66778a; font-size:.78rem; margin-top:3px; }
     .cu-type { display:inline-flex; align-items:center; margin-top:4px; border:1px solid transparent; border-radius:4px; padding:1px 6px; font-size:.72rem; font-weight:700; letter-spacing:.01em; }
     .cu-type.retail { background:#E6F1EE; color:#0F4D42; border-color:#b7ddd4; }
     .cu-type.wholesale { background:#E0F2FE; color:#0369A1; border-color:#bae6fd; }
@@ -213,30 +220,34 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       <div class="modal-content">
         <div class="modal-header"><h5 class="modal-title" id="cuFormTitle">Add Customer</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
         <div class="modal-body">
-          <div class="mb-2"><label class="form-label">Customer Name <span class="req">*</span></label><input class="form-control" id="cuName" placeholder="Contact person"></div>
-          <div class="mb-2 cu-biz-field"><label class="form-label" for="cuBiz">Business name</label><input class="form-control" id="cuBiz" placeholder="Hospital, clinic or shop"></div>
+          <div class="row g-2 mb-2"><div class="col-12 col-md-4"><label class="form-label" for="cuType">Customer type</label><select class="form-select" id="cuType"><option value="retail">Retail Customer</option><option value="wholesale">Wholesale Dealer</option><option value="Hospital">Hospital</option><option value="Clinic">Clinic</option><option value="Others">Others</option></select></div></div>
+          <div class="cu-wholesale" hidden><div class="cu-wide-note">Register a licensed pharmacy outlet, distributor, or wholesale dealer.</div><div class="cu-section">Business &amp; firm details</div></div>
           <div class="row g-2 mb-2">
-            <div class="col-6"><label class="form-label">Phone</label><input class="form-control" id="cuPhone" placeholder="98xxx xxxxx"></div>
-            <div class="col-6"><label class="form-label" for="cuType">Customer type</label>
-              <select class="form-select" id="cuType">
-                <option value="retail">Retail Customer</option>
-                <option value="wholesale">Wholesale Dealer</option>
-                <option value="Hospital">Hospital</option>
-                <option value="Clinic">Clinic</option>
-                <option value="Others">Others</option>
-              </select>
-            </div>
+            <div class="col-12 col-md-6 cu-biz-field"><label class="form-label" for="cuBiz">Business / firm name <span class="cu-wholesale req" hidden>*</span></label><input class="form-control" id="cuBiz" maxlength="150" placeholder="Firm or shop name"></div>
+            <div class="col-12 col-md-6 cu-wholesale" hidden><label class="form-label" for="cuTrade">Trade name / alias</label><input class="form-control" id="cuTrade" maxlength="150"></div>
+            <div class="col-12 col-md-4"><label class="form-label" for="cuName"><span id="cuNameLabel">Customer name</span> <span class="req">*</span></label><input class="form-control" id="cuName" maxlength="150" placeholder="Contact person"></div>
+            <div class="col-12 col-md-4"><label class="form-label" for="cuPhone">Mobile number <span class="cu-wholesale req" hidden>*</span></label><input class="form-control" id="cuPhone" maxlength="20" inputmode="tel" placeholder="Mobile number"></div>
+            <div class="col-12 col-md-4 cu-wholesale" hidden><label class="form-label" for="cuAlt">Alternate mobile / tel</label><input class="form-control" id="cuAlt" maxlength="20" inputmode="tel"></div>
+            <div class="col-12 col-md-6 cu-wholesale" hidden><label class="form-label" for="cuEmail">Email address</label><input class="form-control" id="cuEmail" maxlength="150" type="email"></div>
           </div>
+          <div class="cu-wholesale" hidden><div class="cu-section">Statutory &amp; drug licenses</div><div class="cu-hint">GSTIN format is checked; this does not verify registration.</div></div>
           <div class="row g-2 mb-2 cu-biz-field">
-            <div class="col-6"><label class="form-label">GSTIN</label><input class="form-control" id="cuGstin" placeholder="Optional for retail"></div>
-            <div class="col-6"><label class="form-label">Drug License No.</label><input class="form-control" id="cuDl" placeholder="Optional"></div>
+            <div class="col-12 col-md-4"><label class="form-label" for="cuGstin">GSTIN <span class="cu-wholesale req" hidden>*</span></label><input class="form-control" id="cuGstin" maxlength="20" placeholder="GSTIN"></div>
+            <div class="col-12 col-md-4"><label class="form-label" for="cuDl"><span id="cuDlLabel">Drug license no.</span> <span class="cu-wholesale req" hidden>*</span></label><input class="form-control" id="cuDl" maxlength="50"></div>
+            <div class="col-12 col-md-4 cu-wholesale" hidden><label class="form-label" for="cuDl20Exp">DL 20B expiry date <span class="req">*</span></label><input class="form-control" id="cuDl20Exp" type="date"></div>
+            <div class="col-12 col-md-4 cu-wholesale" hidden><label class="form-label" for="cuDl21">Drug license no. (Form 21B) <span class="req">*</span></label><input class="form-control" id="cuDl21" maxlength="50"></div>
+            <div class="col-12 col-md-4 cu-wholesale" hidden><label class="form-label" for="cuDl21Exp">DL 21B expiry date <span class="req">*</span></label><input class="form-control" id="cuDl21Exp" type="date"></div>
+            <div class="col-12 col-md-4 cu-wholesale" hidden><label class="form-label" for="cuFssai">FSSAI license no. (optional)</label><input class="form-control" id="cuFssai" maxlength="14" inputmode="numeric"></div>
+            <div class="col-12 col-md-4 cu-wholesale" hidden><label class="form-label" for="cuPan">PAN (optional)</label><input class="form-control" id="cuPan" maxlength="10"></div>
           </div>
-          <div class="row g-2 mb-2 cu-biz-field">
-            <div class="col-6"><label class="form-label" for="cuCreditLimit">Credit limit (₹)</label><input class="form-control" id="cuCreditLimit" type="number" min="0" step="0.01" placeholder="0 = no cap"></div>
-            <div class="col-6"><label class="form-label" for="cuCreditDays">Credit days</label><input class="form-control" id="cuCreditDays" type="number" min="0" step="1" placeholder="e.g. 30"></div>
-            <div class="col-12" style="font-size:.7rem;color:#8A94A0;margin-top:-2px">POS warns when a credit bill would push the outstanding past the limit. Terms show on the customer record.</div>
+          <div class="cu-wholesale" hidden><div class="cu-section">Address &amp; place of supply</div></div>
+          <div class="row g-2 mb-2"><div class="col-12 col-md-6"><label class="form-label" for="cuAddr"><span id="cuAddressLabel">Address</span> <span class="cu-wholesale req" hidden>*</span></label><textarea class="form-control" id="cuAddr" rows="2" maxlength="255" placeholder="Street address, shop no., market"></textarea></div>
+            <div class="col-12 col-md-6 cu-wholesale" hidden><label class="form-label" for="cuCity">City / district <span class="req">*</span></label><input class="form-control" id="cuCity" maxlength="100"></div>
+            <div class="col-12 col-md-4 cu-wholesale" hidden><label class="form-label" for="cuState">State / place of supply <span class="req">*</span></label><select class="form-select" id="cuState"><option value="">Select state</option><option value="01">Jammu and Kashmir (Code 01)</option><option value="02">Himachal Pradesh (Code 02)</option><option value="03">Punjab (Code 03)</option><option value="04">Chandigarh (Code 04)</option><option value="05">Uttarakhand (Code 05)</option><option value="06">Haryana (Code 06)</option><option value="07">Delhi (Code 07)</option><option value="08">Rajasthan (Code 08)</option><option value="09">Uttar Pradesh (Code 09)</option><option value="10">Bihar (Code 10)</option><option value="11">Sikkim (Code 11)</option><option value="12">Arunachal Pradesh (Code 12)</option><option value="13">Nagaland (Code 13)</option><option value="14">Manipur (Code 14)</option><option value="15">Mizoram (Code 15)</option><option value="16">Tripura (Code 16)</option><option value="17">Meghalaya (Code 17)</option><option value="18">Assam (Code 18)</option><option value="19">West Bengal (Code 19)</option><option value="20">Jharkhand (Code 20)</option><option value="21">Odisha (Code 21)</option><option value="22">Chhattisgarh (Code 22)</option><option value="23">Madhya Pradesh (Code 23)</option><option value="24">Gujarat (Code 24)</option><option value="26">Dadra and Nagar Haveli and Daman and Diu (Code 26)</option><option value="27">Maharashtra (Code 27)</option><option value="29">Karnataka (Code 29)</option><option value="30">Goa (Code 30)</option><option value="31">Lakshadweep (Code 31)</option><option value="32">Kerala (Code 32)</option><option value="33">Tamil Nadu (Code 33)</option><option value="34">Puducherry (Code 34)</option><option value="35">Andaman and Nicobar Islands (Code 35)</option><option value="36">Telangana (Code 36)</option><option value="37">Andhra Pradesh (Code 37)</option><option value="38">Ladakh (Code 38)</option></select></div>
+            <div class="col-12 col-md-2 cu-wholesale" hidden><label class="form-label" for="cuPin">PIN code <span class="req">*</span></label><input class="form-control" id="cuPin" maxlength="6" inputmode="numeric"></div>
+            <div class="col-12 col-md-6 cu-wholesale" hidden><label class="form-label" for="cuShip">Shipping address</label><label class="float-end cu-hint"><input type="checkbox" id="cuShipSame" checked> Same as billing address</label><textarea class="form-control" id="cuShip" maxlength="255" rows="2"></textarea><div class="cu-hint">When checked, billing address, city, state and PIN apply.</div></div>
           </div>
-          <div><label class="form-label">Address</label><textarea class="form-control" id="cuAddr" rows="2"></textarea></div>
+          <div class="cu-biz-field"><div class="cu-section">Credit policy</div><div class="row g-2"><div class="col-6"><label class="form-label" for="cuCreditLimit">Credit limit (₹)</label><input class="form-control" id="cuCreditLimit" type="number" min="0" step="0.01" placeholder="0 = no cap"></div><div class="col-6"><label class="form-label" for="cuCreditDays">Credit days</label><input class="form-control" id="cuCreditDays" type="number" min="0" step="1"></div><div class="col-12 cu-hint">POS warns when a credit bill exceeds the limit.</div></div></div>
         </div>
         <div class="modal-footer">
           <button class="btn btn-light-mf" data-bs-dismiss="modal">Cancel</button>
@@ -617,13 +628,23 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       /* Retail customers are walk-ins — business name, GSTIN and drug license only matter
          for wholesale / Hospital / Clinic / Others. Hide + skip them for Retail. */
       function syncTypeFields() {
-        const retail = String($('#cuType').value || 'retail').toLowerCase() === 'retail';
-        document.querySelectorAll('.cu-biz-field').forEach((el) => { el.hidden = retail; });
+        const kind = String($('#cuType').value || 'retail').toLowerCase();
+        const retail = kind === 'retail', wholesale = kind === 'wholesale';
+        document.querySelectorAll('#cuAddModal .cu-biz-field').forEach(el => { el.hidden = retail; });
+        document.querySelectorAll('#cuAddModal .cu-wholesale').forEach(el => { el.hidden = !wholesale; });
+        $('#cuAddModal .modal-dialog').classList.toggle('cu-wide', wholesale);
+        $('#cuNameLabel').textContent = wholesale ? 'Contact person name' : 'Customer name';
+        $('#cuDlLabel').textContent = wholesale ? 'Drug license no. (Form 20B)' : 'Drug license no.';
+        $('#cuAddressLabel').textContent = wholesale ? 'Billing address' : 'Address';
+        $('#cuFormTitle').textContent = (editId ? 'Edit ' : 'Add ') + (wholesale ? 'Wholesale Customer (B2B)' : 'Customer');
+        $('#cuShip').disabled = $('#cuShipSame').checked;
       }
       $('#cuType').addEventListener('change', syncTypeFields);
+      $('#cuShipSame').addEventListener('change', syncTypeFields);
       syncTypeFields();
 
       function openForm(row) {
+        if (row && typeKey(row.type) === 'wholesale' && MF.Api.live && row.wholesale_schema_ready !== true) { MF.toast('Wholesale details could not be loaded. Check the migration and reload before editing.', 'danger'); return; }
         editId = row ? row.id : null;
         $('#cuFormTitle').textContent = row ? 'Edit Customer' : 'Add Customer';
         $('#cuAddSave').innerHTML = row
@@ -638,6 +659,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#cuCreditLimit').value = typeValue(row ? row.type : 'retail') === 'retail' || !row || !row.credit_limit ? '' : row.credit_limit;
         $('#cuCreditDays').value = row && row.credit_days ? row.credit_days : '';
         $('#cuAddr').value = row ? (row.address || '') : '';
+        const extMap = {cuTrade:'trade_name',cuAlt:'alternate_phone',cuEmail:'email',cuDl20Exp:'dl_20b_expiry',cuDl21:'dl_21b_no',cuDl21Exp:'dl_21b_expiry',cuFssai:'fssai_no',cuPan:'pan',cuCity:'city',cuState:'supply_state',cuPin:'pin_code',cuShip:'shipping_address'};
+        Object.keys(extMap).forEach(id => { $('#' + id).value = row ? (row[extMap[id]] || '') : ''; });
+        $('#cuShipSame').checked = !row || Number(row.shipping_same) === 1;
+
         syncTypeFields();
         const profileEl = $('#cuProfileModal');
         const profileOpen = profileEl.classList.contains('show');
@@ -773,6 +798,17 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           credit_limit: $('#cuCreditLimit').value === '' ? 0 : Math.max(0, Number($('#cuCreditLimit').value) || 0),
           credit_days: $('#cuCreditDays').value === '' ? 0 : Math.max(0, parseInt($('#cuCreditDays').value, 10) || 0),
         };
+        if (body.type === 'wholesale') {
+          Object.assign(body, {wholesale_profile:1, trade_name:$('#cuTrade').value.trim(), alternate_phone:$('#cuAlt').value.trim(), email:$('#cuEmail').value.trim(), dl_20b_expiry:$('#cuDl20Exp').value, dl_21b_no:$('#cuDl21').value.trim(), dl_21b_expiry:$('#cuDl21Exp').value, fssai_no:$('#cuFssai').value.trim(), pan:$('#cuPan').value.trim().toUpperCase(), city:$('#cuCity').value.trim(), supply_state:$('#cuState').value, pin_code:$('#cuPin').value.trim(), shipping_same:$('#cuShipSame').checked ? 1 : 0, shipping_address:$('#cuShipSame').checked ? '' : $('#cuShip').value.trim()});
+          body.gstin = body.gstin.toUpperCase();
+          const required = [['cuBiz','Firm / business name'], ['cuPhone','Mobile number'], ['cuGstin','GSTIN'], ['cuDl','DL 20B number'], ['cuDl20Exp','DL 20B expiry'], ['cuDl21','DL 21B number'], ['cuDl21Exp','DL 21B expiry'], ['cuAddr','Billing address'], ['cuCity','City / district'], ['cuState','State'], ['cuPin','PIN code']];
+          for (const [id,label] of required) if (!$('#'+id).value.trim()) { MF.toast(label + ' is required.', 'err', 'Validation'); $('#'+id).focus(); return; }
+          if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(body.gstin)) { MF.toast('Enter a valid GSTIN format.', 'err', 'Validation'); return; }
+          if (!/^\d{6}$/.test(body.pin_code)) { MF.toast('PIN code must have 6 digits.', 'err', 'Validation'); return; }
+          if (body.email && !$('#cuEmail').checkValidity()) { MF.toast('Enter a valid email address.', 'err', 'Validation'); return; }
+          if (body.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(body.pan)) { MF.toast('Enter a valid PAN format.', 'err', 'Validation'); return; }
+          if (body.fssai_no && !/^\d{14}$/.test(body.fssai_no)) { MF.toast('FSSAI number must have 14 digits.', 'err', 'Validation'); return; }
+        }
         const saveBtn = $('#cuAddSave');
         setBusy(saveBtn, true);
         try {
@@ -793,6 +829,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             credit_limit: body.credit_limit || null,
             credit_days: body.credit_days || null
           };
+          if (body.wholesale_profile) Object.assign(extra, body);
           remember(id, extra);
           const backToProfile = reopenProfile;
           reopenProfile = false;
@@ -852,7 +889,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           rows.forEach((row) => {
             const hit = (D.customers || []).find((c) => String(c.id) === String(row.id));
             if (!hit) return;
-            ['name', 'phone', 'address', 'type', 'gstin', 'business_name', 'dl_no', 'credit_limit', 'credit_days', 'lastPurchase', 'lastPurchaseAt'].forEach((key) => {
+            hit.wholesale_schema_ready = row.wholesale_schema_ready === true;
+            ['name', 'phone', 'address', 'type', 'gstin', 'business_name', 'dl_no', 'credit_limit', 'credit_days', 'lastPurchase', 'lastPurchaseAt', 'trade_name','alternate_phone','email','dl_20b_expiry','dl_21b_no','dl_21b_expiry','fssai_no','pan','city','supply_state','pin_code','shipping_address','shipping_same'].forEach((key) => {
               if (Object.prototype.hasOwnProperty.call(row, key) && row[key] != null && row[key] !== '') hit[key] = row[key];
             });
             if (row.businessName && !hit.business_name) hit.business_name = row.businessName;
