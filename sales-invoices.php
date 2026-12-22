@@ -98,6 +98,24 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .si-actions { display:flex; justify-content:flex-end; align-items:center; gap:2px; }.si-actions > button { border:0; background:transparent; color:#657887; width:29px; height:30px; border-radius:7px; }.si-actions > button:hover { background:#e9f4f2; color:#137766; }.si-actions .si-kebab { border:0; background:transparent; width:29px; }
     @media (max-width:1199.98px) { .si-wide .si-h-lg { display:table-cell; } }
     @media (max-width:767.98px) { .si-wide .si-h-md { display:table-cell; } }
+
+    /* Invoice badges and drawer */
+    .si-wide .badge { font-size:.68rem; font-weight:700; }
+    .si-pay-pill i { margin-right:4px; font-size:.72rem; }
+    .si-ledger .table-mf td.si-due { color:#c73538 !important; font-weight:750; }
+    .modal.fade.si-drawer .modal-dialog { position:fixed; right:0; top:0; bottom:0; width:min(620px,100%); max-width:none; height:100%; max-height:none; margin:0; transform:translateX(100%); transition:transform .22s ease-out; }
+    .modal.fade.si-drawer.show .modal-dialog { transform:translateX(0); }
+    .si-drawer .modal-content { height:100%; border:0; border-radius:0; box-shadow:-14px 0 48px rgba(22,37,53,.18); }
+    .si-drawer-toolbar { flex-wrap:nowrap; gap:10px; padding:12px 16px; border-bottom:1px solid #e9eef1; }
+    .si-close,.si-toolbar-print { display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px; border:1px solid #dce4ea; border-radius:8px; background:#fff; color:#5d7180; }
+    .si-close:hover,.si-toolbar-print:hover { background:#eef9f6; color:#177866; }.si-toolbar-label { flex:1; color:#526575; font-size:.78rem; font-weight:700; }
+    .si-drawer-body { padding:16px; background:#fff; }.si-drawer-footer { padding:12px 16px; border-top:1px solid #e5ebef; gap:8px; }
+    .si-drawer-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:14px; }.si-drawer-heading h2 { margin:0; font-size:1.05rem; font-weight:800; color:#172334; }.si-drawer-heading .si-drawer-stamp { color:#788795; font-size:.73rem; margin-top:4px; }.si-drawer-badges { display:flex; gap:5px; flex-wrap:wrap; align-items:center; }.si-drawer-badges .badge { font-size:.68rem; }
+    .si-drawer-total { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:13px 14px; border:1px solid #ccebdd; border-radius:9px; background:#effbf5; color:#245e4c; margin-bottom:12px; }.si-drawer-total.is-unpaid { border-color:#f1dfbb; background:#fff9eb; color:#815b1d; }.si-drawer-total b { font-size:.88rem; }.si-drawer-total small { display:block; margin-top:4px; color:#71857a; font-size:.7rem; }
+    .si-drawer-section { border:1px solid #e1e7ec; border-radius:9px; background:#fbfcfd; margin-bottom:12px; overflow:hidden; }.si-drawer-section-inner { padding:13px 14px; }.si-drawer-kicker { text-transform:uppercase; color:#7a8895; font-size:.65rem; font-weight:800; letter-spacing:.025em; margin:0 0 6px; }.si-drawer-name { font-size:.8rem; font-weight:700; color:#253341; }.si-drawer-sub { color:#788795; font-size:.71rem; margin-top:3px; overflow-wrap:anywhere; }.si-drawer-items-head { padding:10px 14px; border-bottom:1px solid #e3e9ed; background:#f6f8fa; }.si-drawer .table-mf { margin:0; min-width:520px; }.si-drawer .table-mf th { font-size:.64rem; color:#71808e; padding:8px 10px; }.si-drawer .table-mf td { font-size:.73rem; padding:9px 10px; vertical-align:top; }.si-drawer-totals { border-top:1px solid #e3e9ed; padding:10px 14px 12px; }.si-drawer-total-row { display:flex; justify-content:space-between; gap:10px; font-size:.73rem; color:#72808d; padding:2px 0; }.si-drawer-total-row strong { color:#2b3947; }.si-drawer-total-row.is-grand { border-top:1px solid #e1e8ed; margin-top:6px; padding-top:8px; font-size:.85rem; font-weight:800; color:#263644; }.si-drawer-total-row .is-due { color:#c73538; }
+    .si-drawer-loading { padding:35px 8px; text-align:center; color:#71808e; font-size:.8rem; }
+    @media(max-width:480px) { .si-drawer-footer { justify-content:flex-start; }.si-drawer-footer .btn { font-size:.73rem; }.si-drawer-body { padding:12px; } }
+    @media(prefers-reduced-motion:reduce) { .si-drawer .modal-dialog { transition:none; } }
   </style>
 </head>
 <body data-page="sales-invoices">
@@ -159,21 +177,13 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     </div>
   </div>
 
-  <div class="modal fade" id="siViewModal" tabindex="-1">
-    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="siViewTitle">Invoice</h5>
-          <button class="btn-close" data-bs-dismiss="modal" type="button"></button>
-        </div>
-        <div class="modal-body" id="siViewBody"></div>
-        <div class="modal-footer">
-          <a class="btn btn-light-mf me-auto" href="sales-return.php"><i class="bi bi-arrow-counterclockwise me-1"></i>Sales return</a>
-          <button class="btn btn-light-mf" data-bs-dismiss="modal" type="button">Close</button>
-          <button class="btn btn-mf" id="siPrint" type="button"><i class="bi bi-printer me-1"></i>Print</button>
-        </div>
-      </div>
-    </div>
+  <!-- Invoice side drawer: modal semantics preserve focus and keyboard access -->
+  <div class="modal fade si-drawer" id="siViewModal" tabindex="-1" aria-labelledby="siViewTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable"><div class="modal-content">
+      <div class="modal-header si-drawer-toolbar"><button class="si-close" data-bs-dismiss="modal" type="button" aria-label="Close invoice"><i class="bi bi-x-lg"></i></button><span class="si-toolbar-label">Invoice details</span><button class="si-toolbar-print" id="siPrintTop" type="button" aria-label="Print invoice" title="Print invoice"><i class="bi bi-printer"></i></button></div>
+      <div class="modal-body si-drawer-body" id="siViewBody" aria-live="polite"><h2 class="visually-hidden" id="siViewTitle">Invoice details</h2></div>
+      <div class="modal-footer si-drawer-footer"><button class="btn btn-mf" id="siPrint" type="button"><i class="bi bi-printer me-1"></i>Print invoice</button><a class="btn btn-light-mf" href="sales-return.php"><i class="bi bi-arrow-return-left me-1"></i>Sales return</a><button class="btn btn-light-mf ms-auto" data-bs-dismiss="modal" type="button">Close</button></div>
+    </div></div>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
@@ -316,6 +326,12 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
 
       function payLabel(mode) { return PAY[mode] || (mode ? mode.charAt(0).toUpperCase() + mode.slice(1) : '—'); }
 
+      function paymentBadge(mode) {
+        const icons = { cash:'cash-stack', upi:'qr-code-scan', card:'credit-card', bank:'bank', credit:'journal-text', split:'diagram-3' };
+        const key = Object.prototype.hasOwnProperty.call(icons, mode) ? mode : 'other';
+        return `<span class="si-pay-pill is-${key}"><i class="bi bi-${icons[key] || 'wallet2'}" aria-hidden="true"></i>${MF.esc(payLabel(mode))}</span>`;
+      }
+
       function statusBadge(s) {
         const tone = { Paid: 'success', Due: 'danger', Partial: 'warning', Returned: 'danger', 'Part returned': 'warning' }[s] || 'secondary';
         return MF.badge(s || '—', tone);
@@ -398,7 +414,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             </td>
             <td class="si-doccell">${r.doctor_name ? `<div class="si-doc" title="${MF.esc(r.doctor_name)}">${MF.esc(r.doctor_name)}</div>${r.doctor_specialty ? `<span class="si-muted">${MF.esc(r.doctor_specialty)}</span>` : ''}${r.doctor_reg_no ? `<span class="si-muted si-reg"><b>Reg. No. ${MF.esc(r.doctor_reg_no)}</b></span>` : ''}` : `<button type="button" class="si-doc-add" data-a="doctor" data-id="${MF.esc(r.id)}" data-inv="${MF.esc(r.invoice_no)}"><i class="bi bi-person-plus"></i>Attach</button>`}</td>
             <td class="text-end si-h-md"><div class="num fw-semibold">${MF.num(r.item_count)}</div><div class="text-2 small-xs">${MF.num(r.qty)} qty</div></td>
-            <td class="si-h-lg"><span class="si-pay-pill is-${['cash','upi','bank','card','credit','split'].includes(r.payment_mode) ? r.payment_mode : 'other'}">${MF.esc(payLabel(r.payment_mode))}</span></td>
+            <td class="si-h-lg">${paymentBadge(r.payment_mode)}</td>
             <td class="text-end num fw-semibold">${MF.fmt(r.grand_total)}</td>
             <td class="text-end num si-num">${MF.fmt(r.amount_paid)}</td>
             <td class="text-end ${dueCls}">${MF.fmt(r.balance_due)}</td>
@@ -593,49 +609,39 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         return invoice;
       }
 
+      let drawerRequest = 0;
+      $('#siViewModal').addEventListener('hide.bs.modal', () => { drawerRequest++; state.current = null; });
       async function openView(row) {
-        let current = row;
-        try { current = await withItems(row); } catch (e) { MF.toast(e.message, 'err', 'Could not load invoice'); }
-        state.current = current;
-        $('#siViewTitle').textContent = current.invoice_no || 'Invoice';
-        const phone = formatPhone(current.customer_phone);
-        const split = current.payment_mode === 'split' && current.channel !== 'wholesale' ? `<div class="si-muted">Cash ${MF.fmt(current.cash_amount)} · UPI ${MF.fmt(current.upi_amount)}</div>` : '';
-        const settlePct = Number(current.grand_total) > 0 ? Math.min(100, Math.round(Number(current.amount_paid || 0) / Number(current.grand_total) * 100)) : null;
-        const when = current.sale_time || '';
-        $('#siViewBody').innerHTML = `
-          <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
-            <div>
-              <div class="si-name">${MF.esc(current.invoice_no || '—')}</div>
-              <div class="text-2 small">${current.sale_date ? MF.fmtDate(current.sale_date) : '—'}${when ? ' · ' + when : ''}</div>
-            </div>
-            <div class="d-flex gap-1 align-items-start">${channelBadge(current.channel)}${statusBadge(current.status)}</div>
-          </div>
-          <div class="row g-2 mb-3">
-            <div class="col-md-4"><div class="p-2 px-3 rounded-3 border h-100" style="background:#FBFCFE">
-              <div class="text-2 small-xs">Billed to</div>
-              <div class="fw-semibold">${MF.esc(current.customer_name || 'Walk-in')}</div>
-              ${phone ? `<div class="si-muted">${MF.esc(phone)}</div>` : ''}
-              <div class="d-flex gap-1 flex-wrap mt-1">${current.gstin ? `<span class="si-batch"><i class="bi bi-building"></i>GSTIN ${MF.esc(current.gstin)}</span>` : ''}${current.dl_no ? `<span class="si-batch"><i class="bi bi-file-medical"></i>DL ${MF.esc(current.dl_no)}</span>` : ''}</div>
-            </div></div>
-            <div class="col-md-4"><div class="p-2 px-3 rounded-3 border h-100" style="background:#FBFCFE">
-              <div class="text-2 small-xs">Prescriber</div>
-              <div class="fw-semibold">${current.doctor_name ? MF.esc(current.doctor_name) : '—'}</div>
-              ${current.doctor_specialty ? `<div class="si-muted">${MF.esc(current.doctor_specialty)}</div>` : ''}
-              ${current.doctor_reg_no ? `<div class="mt-1"><span class="si-batch"><i class="bi bi-person-badge"></i>Reg. No. ${MF.esc(current.doctor_reg_no)}</span></div>` : ''}
-            </div></div>
-            <div class="col-md-4"><div class="p-2 px-3 rounded-3 border h-100" style="background:#FBFCFE">
-              <div class="text-2 small-xs">Payment</div>
-              <div class="fw-semibold">${MF.esc(payLabel(current.payment_mode))}</div>
-              ${split}
-              <div class="d-flex justify-content-between small mt-1"><span class="text-2">Paid</span><b class="num text-success">${MF.fmt(current.amount_paid)}</b></div>
-              <div class="d-flex justify-content-between small"><span class="text-2">Due</span><b class="num ${Number(current.balance_due) > 0.009 ? 'text-danger' : ''}">${MF.fmt(current.balance_due)}</b></div>
-              ${settlePct != null ? `<div class="si-bar" style="max-width:none"><i style="width:${settlePct}%"></i></div>` : ''}
-            </div></div>
-          </div>
-          ${Number(current.refund_amount) > 0.009 ? `<div class="mb-2 px-3 py-2 rounded-3" style="background:#FEF3E2;border:1px dashed #F5DDB3;color:#B45309;font-size:.8rem;font-weight:650"><i class="bi bi-arrow-counterclockwise me-1"></i>${MF.fmt(current.refund_amount)} returned${current.return_count ? ` (${current.return_count} return${current.return_count > 1 ? 's' : ''})` : ''} on this bill — see the returns ledger.</div>` : ''}
-          ${itemsTable(current.items || [])}
-          ${totalsHtml(current)}`;
+        const request = ++drawerRequest;
+        state.current = row;
+        const body = $('#siViewBody');
+        body.innerHTML = '<h2 class="visually-hidden" id="siViewTitle">Invoice details</h2><div class="si-drawer-loading"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading invoice…</div>';
         bootstrap.Modal.getOrCreateInstance($('#siViewModal')).show();
+        let current;
+        try { current = await withItems(row); }
+        catch (e) {
+          if (request !== drawerRequest) return;
+          state.current = null;
+          body.innerHTML = '<h2 class="visually-hidden" id="siViewTitle">Invoice details</h2><div class="si-drawer-loading">Could not load invoice details. Close and try again.</div>';
+          MF.toast(e.message || 'Could not load invoice', 'err', 'Invoice');
+          return;
+        }
+        if (request !== drawerRequest) return;
+        state.current = current;
+        const phone = formatPhone(current.customer_phone);
+        const due = Number(current.balance_due) || 0;
+        const items = current.items || [];
+        const numRows = [['Subtotal', current.subtotal], ['Discount', current.discount]].concat(gstRows(current), [['Round off', current.round_off]]);
+        body.innerHTML = `
+          <div class="si-drawer-heading"><div><h2 id="siViewTitle">Invoice ${MF.esc(current.invoice_no || '—')}</h2><div class="si-drawer-stamp">Issued: ${current.sale_date ? MF.esc(MF.fmtDate(current.sale_date)) : '—'}${current.sale_time ? ' · ' + MF.esc(current.sale_time) : ''}</div></div><div class="si-drawer-badges">${channelBadge(current.channel)}${statusBadge(current.status)}${paymentBadge(current.payment_mode)}</div></div>
+          <div class="si-drawer-total ${due > .009 ? 'is-unpaid' : ''}"><div><b>Grand total: ${MF.fmt(current.grand_total, 2)}</b><small>Payment method: ${MF.esc(payLabel(current.payment_mode))} · Recorded paid: ${MF.fmt(current.amount_paid, 2)}</small></div>${statusBadge(current.status)}</div>
+          <section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Customer details</h3><div class="si-drawer-name">${MF.esc(current.customer_name || 'Walk-in')}${phone ? ' · ' + MF.esc(phone) : ''}</div>${current.gstin ? `<div class="si-drawer-sub">GSTIN: ${MF.esc(current.gstin)}</div>` : ''}${current.dl_no ? `<div class="si-drawer-sub">DL No: ${MF.esc(current.dl_no)}</div>` : ''}</div></section>
+          <section class="si-drawer-section"><div class="si-drawer-items-head"><h3 class="si-drawer-kicker mb-0">Items · ${MF.num(current.item_count)} item(s) · ${MF.num(current.qty)} qty</h3></div>
+            <div class="table-responsive"><table class="table table-mf"><thead><tr><th>Medicine / Batch</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">GST</th><th class="text-end">Amount</th></tr></thead><tbody>${items.length ? items.map(l => `<tr><td><div class="fw-semibold">${MF.esc(l.medicine_name || '—')}</div><div class="si-drawer-sub">${l.batch_no ? 'Batch: ' + MF.esc(l.batch_no) : 'Batch unavailable'}${l.expiry_date ? ' · Exp: ' + MF.esc(MF.fmtDate(l.expiry_date)) : ''}</div></td><td class="text-end num">${MF.num(l.qty)}${l.free_qty ? `<div class="si-drawer-sub">+${MF.num(l.free_qty)} free</div>` : ''}${l.unit_sold === 'loose' ? '<div class="si-drawer-sub">Loose</div>' : ''}</td><td class="text-end num">${MF.fmt(l.rate, 2)}${Number(l.disc_pct) ? `<div class="si-drawer-sub">Disc ${MF.esc(String(l.disc_pct))}%</div>` : ''}</td><td class="text-end num">${MF.esc(String(l.gst_pct || 0))}%</td><td class="text-end num fw-semibold">${MF.fmt(l.amount, 2)}</td></tr>`).join('') : '<tr><td colspan="5" class="text-center text-muted py-3">No item details available.</td></tr>'}</tbody></table></div>
+            <div class="si-drawer-totals">${numRows.map(([label,value]) => `<div class="si-drawer-total-row"><span>${MF.esc(label)}</span><strong>${MF.fmt(value, 2)}</strong></div>`).join('')}<div class="si-drawer-total-row is-grand"><span>Total payable</span><strong>${MF.fmt(current.grand_total, 2)}</strong></div><div class="si-drawer-total-row"><span>Recorded paid: ${MF.fmt(current.amount_paid, 2)}</span><strong class="${due > .009 ? 'is-due' : ''}">Balance: ${MF.fmt(due, 2)}</strong></div></div>
+          </section>
+          <section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Prescribing doctor</h3><div class="si-drawer-name">${current.doctor_name ? MF.esc(current.doctor_name) : 'No doctor attached'}</div>${current.doctor_specialty ? `<div class="si-drawer-sub">${MF.esc(current.doctor_specialty)}</div>` : ''}${current.doctor_reg_no ? `<div class="si-drawer-sub">Reg. No. ${MF.esc(current.doctor_reg_no)}</div>` : ''}</div></section>
+          ${Number(current.refund_amount) > .009 ? `<section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Returns</h3><div class="si-drawer-name">${MF.fmt(current.refund_amount, 2)} returned</div><div class="si-drawer-sub">See the sales returns ledger for details.</div></div></section>` : ''}`;
       }
 
       async function printInvoice(row) {
@@ -750,6 +756,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#siTo').addEventListener('change', (e) => { state.to = e.target.value; state.page = 1; render(); });
         $('#siExport').addEventListener('click', exportCsv);
         $('#siPrint').addEventListener('click', () => { if (state.current) printInvoice(state.current); });
+        $('#siPrintTop').addEventListener('click', () => { if (state.current) printInvoice(state.current); });
         render();
         if (!state.opened && (deepInvoice || deepId)) {
           state.opened = true;
