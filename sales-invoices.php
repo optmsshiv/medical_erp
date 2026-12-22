@@ -71,6 +71,33 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     @media (max-width:767.98px) { .si-h-md { display:none; } }
     #siDocDialog { position:fixed; inset:0; margin:auto; width:min(430px,94vw); max-height:86dvh; border:0; border-radius:16px; padding:16px; box-shadow:0 30px 90px rgba(16,32,64,.35); background:#fff; z-index:1085; font-family:system-ui,-apple-system,'Segoe UI',sans-serif; }
     #siDocDialog::backdrop { background:rgba(15,23,42,.38); backdrop-filter:blur(6px) saturate(1.03); }
+
+    /* Sales ledger refresh */
+    #siStats { align-items:stretch; }
+    #siStats > div { display:flex; }
+    .si-stat,.si-stat.accent { position:relative; width:100%; min-height:102px; padding:15px 15px 12px; border:1px solid #e2e7ed; border-radius:12px; background:#fff; box-shadow:0 2px 5px rgba(16,34,52,.035); }
+    .si-stat span { letter-spacing:0; text-transform:none; font-size:.72rem; color:#566472; }
+    .si-stat strong { margin-top:6px; font-size:1.18rem; color:#172338; }
+    .si-stat small { display:block; margin-top:4px; color:#84909d; font-size:.65rem; }
+    .si-stat .si-stat-icon { position:absolute; top:13px; right:13px; width:29px; height:29px; display:flex; align-items:center; justify-content:center; border-radius:8px; color:#3076ad; background:#e3f1ff; font-size:.9rem; }
+    .si-stat.is-billed .si-stat-icon { color:#168d85; background:#def7f3; }.si-stat.is-collected .si-stat-icon { color:#178b69; background:#daf8e9; }.si-stat.is-due .si-stat-icon { color:#bb8a21; background:#fff1c8; }.si-stat.is-returned .si-stat-icon { color:#c45b58; background:#ffe7e5; }
+    .si-stat.is-collected strong { color:#158a77; }.si-stat.is-due strong { color:#b47b17; }.si-stat.is-returned strong { color:#c45151; }
+    .si-ledger { border-radius:12px; overflow:visible; }
+    .si-ledger-search { border-radius:12px 12px 0 0; background:#fff; padding:12px 14px; }
+    .si-ledger-search input#siSearch { border:1px solid #dbe2e8; border-radius:7px; padding:7px 10px 7px 32px; margin-left:-28px; font-size:.78rem; }
+    .si-ledger-search > i { z-index:1; font-size:13px; }
+    .si-date { padding:6px 8px !important; font-size:.73rem !important; }
+    .si-filters { background:#fff; padding:8px 14px; gap:6px; }.si-filters .si-label { color:#687684; letter-spacing:0; text-transform:none; font-size:.71rem; font-weight:600; }
+    .si-chip { border-color:#dce3ea; border-radius:6px; font-size:.68rem; padding:4px 9px; color:#344253; }.si-chip.active { background:#168f80; border-color:#168f80; color:#fff; }
+    .si-chip .si-chip-count { margin-left:3px; padding:1px 5px; border-radius:5px; background:#edf2f6; color:#6b7887; }.si-chip.active .si-chip-count { color:#fff; background:rgba(255,255,255,.22); }
+    .si-table-wrap { max-height:none; overflow-x:auto; overflow-y:visible; }.si-wide { min-width:1200px; table-layout:auto; }
+    .si-ledger .table-mf thead th { font-size:.63rem; padding:10px 10px; letter-spacing:.02em; background:#f6f8fa; color:#667381; }
+    .si-ledger .table-mf tbody td { padding:10px 10px; font-size:.75rem; }.si-time { color:#82909f; font-weight:500; line-height:1.4; }
+    .si-pay-pill { display:inline-block; padding:3px 7px; border-radius:5px; background:#ecf2f7; color:#53667b; font-size:.67rem; font-weight:700; }
+    .si-pay-pill.is-cash { background:#dcf6e9; color:#247d5a; }.si-pay-pill.is-upi { background:#f0e7fc; color:#8250a7; }.si-pay-pill.is-credit { background:#fff1c9; color:#946e1a; }.si-pay-pill.is-bank,.si-pay-pill.is-card { background:#e3efff; color:#3c69a4; }.si-pay-pill.is-split { background:#dff5f0; color:#187d70; }
+    .si-actions { display:flex; justify-content:flex-end; align-items:center; gap:2px; }.si-actions > button { border:0; background:transparent; color:#657887; width:29px; height:30px; border-radius:7px; }.si-actions > button:hover { background:#e9f4f2; color:#137766; }.si-actions .si-kebab { border:0; background:transparent; width:29px; }
+    @media (max-width:1199.98px) { .si-wide .si-h-lg { display:table-cell; } }
+    @media (max-width:767.98px) { .si-wide .si-h-md { display:table-cell; } }
   </style>
 </head>
 <body data-page="sales-invoices">
@@ -102,12 +129,12 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <input class="si-date" id="siTo" type="date" aria-label="To date">
           </div>
           <div class="si-filters" id="siFilters"></div>
-          <div class="table-scroll" style="max-height:none;overflow:visible">
+          <div class="table-scroll si-table-wrap">
             <table class="table table-mf si-wide">
               <thead>
                 <tr>
                   <th style="width:12%">Invoice</th>
-                  <th style="width:9%">Date</th>
+                  <th style="width:9%">Type</th>
                   <th style="width:13%">Customer</th>
                   <th style="width:16%">Doctor / Reg. No.</th>
                   <th class="text-end si-h-md" style="width:6%">Items</th>
@@ -182,6 +209,14 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         return p2(d.getDate()) + ' ' + SI_MON[d.getMonth()] + ' ' + d.getFullYear() + ' · ' + p2(h) + ':' + p2(d.getMinutes()) + ' ' + ap;
       }
 
+      function saleClock(raw) {
+        const match = String(raw || '').match(/[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+        if (!match) return '';
+        const h = Number(match[1]), m = Number(match[2]), sec = match[3];
+        if (h > 23 || m > 59 || (sec != null && Number(sec) > 59)) return '';
+        return String(h % 12 || 12).padStart(2, '0') + ':' + match[2] + (sec == null ? '' : ':' + sec) + (h >= 12 ? ' PM' : ' AM');
+      }
+
       function formatPhone(raw) {
         const text = String(raw || '').trim();
         if (!text) return '';
@@ -224,7 +259,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           invoice_no: raw.invoice_no || raw.no || '',
           sale_date: String(raw.sale_date || raw.date || '').slice(0, 10),
           sale_at: String(raw.created_at || raw.sale_at || ''),
-          sale_time: (() => { const t = String(raw.created_at || raw.sale_at || '').slice(11, 16); return t && t !== '00:00' ? t : ''; })(),
+          sale_time: saleClock(raw.created_at || raw.sale_at || ''),
           doctor_id: raw.doctor_id != null && raw.doctor_id !== '' ? Number(raw.doctor_id) : null,
           channel,
           customer_name: raw.customer_name || raw.customer || 'Walk-in',
@@ -318,7 +353,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       }
 
       function renderFilters() {
-        const chip = (group, value, label) => `<button type="button" class="si-chip ${state[group] === value ? 'active' : ''}" data-g="${group}" data-v="${value}">${label}</button>`;
+        const chip = (group, value, label) => {
+          const count = group === 'channel' ? state.rows.filter(r => value === 'all' || r.channel === value).length : null;
+          return `<button type="button" class="si-chip ${state[group] === value ? 'active' : ''}" data-g="${group}" data-v="${value}" aria-pressed="${state[group] === value}">${label}${count === null ? '' : `<span class="si-chip-count">${count}</span>`}</button>`;
+        };
         $('#siFilters').innerHTML = `
           <span class="si-label">Channel</span>
           ${chip('channel', 'all', 'All')}${chip('channel', 'retail', 'Retail')}${chip('channel', 'wholesale', 'Wholesale')}
@@ -338,44 +376,44 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         const slice = list.slice((state.page - 1) * state.per, state.page * state.per);
         const sum = (key) => list.reduce((s, r) => s + (Number(r[key]) || 0), 0);
         $('#siCount').textContent = `${list.length} invoice${list.length === 1 ? '' : 's'} · posted bills, not the sales report`;
-        $('#siStats').innerHTML = `
-          <div class="col-6 col-md"><div class="si-stat accent"><span>Invoices</span><strong>${MF.num(list.length)}</strong></div></div>
-          <div class="col-6 col-md"><div class="si-stat"><span>Billed</span><strong>${MF.fmt(sum('grand_total'))}</strong></div></div>
-          <div class="col-6 col-md"><div class="si-stat"><span>Collected</span><strong>${MF.fmt(sum('amount_paid'))}</strong></div></div>
-          <div class="col-6 col-md"><div class="si-stat"><span>Due</span><strong>${MF.fmt(sum('balance_due'))}</strong></div></div>
-          <div class="col-6 col-md"><div class="si-stat"><span>Returned</span><strong>${MF.fmt(sum('refund_amount'))}</strong></div></div>`;
+        const stat = (label, value, caption, icon, tone) => `<div class="col-6 col-md"><div class="si-stat ${tone}"><span>${label}</span><strong>${value}</strong><small>${caption}</small><i class="bi bi-${icon} si-stat-icon" aria-hidden="true"></i></div></div>`;
+        $('#siStats').innerHTML = stat('Invoices', MF.num(list.length), 'Total invoiced', 'file-earmark-text', '')
+          + stat('Billed', MF.fmt(sum('grand_total')), 'Gross bill value', 'receipt', 'is-billed')
+          + stat('Collected', MF.fmt(sum('amount_paid')), 'Recorded on invoices', 'cash-coin', 'is-collected')
+          + stat('Due', MF.fmt(sum('balance_due')), 'Recorded invoice balance', 'clock', 'is-due')
+          + stat('Returned', MF.fmt(sum('refund_amount')), 'Sales returns', 'arrow-return-left', 'is-returned');
         $('#siBody').innerHTML = slice.map((r) => {
           const phone = formatPhone(r.customer_phone);
           const dueCls = Number(r.balance_due) > 0.009 ? 'si-due' : 'num';
-          const split = r.payment_mode === 'split' ? `<span class="si-muted">Cash ${MF.fmt(r.cash_amount)} · UPI ${MF.fmt(r.upi_amount)}</span>` : '';
           const rowCls = Number(r.balance_due) > 0.009 ? 'si-row-due' : '';
-          const payPct = Number(r.grand_total) > 0 ? Math.min(100, Math.round(Math.min(Number(r.grand_total), Number(r.amount_paid) || 0) / Number(r.grand_total) * 100)) : null;
           return `<tr${rowCls ? ` class="${rowCls}"` : ''}>
             <td>
               <div class="si-name num">${MF.esc(r.invoice_no || '—')}</div>
-              <div class="mt-1">${channelBadge(r.channel)}</div>
+              <span class="si-time">${r.sale_date ? MF.esc(MF.fmtDate(r.sale_date)) : '—'}${r.sale_time ? ' · ' + MF.esc(r.sale_time) : ''}</span>
             </td>
-            <td class="num"><div>${r.sale_date ? MF.fmtDate(r.sale_date) : '—'}</div>${r.sale_time ? `<span class="si-time">${r.sale_time}</span>` : ''}</td>
+            <td>${channelBadge(r.channel)}</td>
             <td>
               <div class="fw-semibold si-ellipsis" title="${MF.esc(r.customer_name || 'Walk-in')}">${MF.esc(r.customer_name || 'Walk-in')}</div>
               ${phone ? `<span class="si-muted">${MF.esc(phone)}</span>` : ''}
             </td>
             <td class="si-doccell">${r.doctor_name ? `<div class="si-doc" title="${MF.esc(r.doctor_name)}">${MF.esc(r.doctor_name)}</div>${r.doctor_specialty ? `<span class="si-muted">${MF.esc(r.doctor_specialty)}</span>` : ''}${r.doctor_reg_no ? `<span class="si-muted si-reg"><b>Reg. No. ${MF.esc(r.doctor_reg_no)}</b></span>` : ''}` : `<button type="button" class="si-doc-add" data-a="doctor" data-id="${MF.esc(r.id)}" data-inv="${MF.esc(r.invoice_no)}"><i class="bi bi-person-plus"></i>Attach</button>`}</td>
             <td class="text-end si-h-md"><div class="num fw-semibold">${MF.num(r.item_count)}</div><div class="text-2 small-xs">${MF.num(r.qty)} qty</div></td>
-            <td class="si-h-lg"><div class="fw-semibold">${MF.esc(payLabel(r.payment_mode))}</div>${split}</td>
+            <td class="si-h-lg"><span class="si-pay-pill is-${['cash','upi','bank','card','credit','split'].includes(r.payment_mode) ? r.payment_mode : 'other'}">${MF.esc(payLabel(r.payment_mode))}</span></td>
             <td class="text-end num fw-semibold">${MF.fmt(r.grand_total)}</td>
-            <td class="text-end num si-num">${MF.fmt(r.amount_paid)}${payPct != null ? `<div class="si-bar"><i style="width:${payPct}%"></i></div>` : ''}</td>
+            <td class="text-end num si-num">${MF.fmt(r.amount_paid)}</td>
             <td class="text-end ${dueCls}">${MF.fmt(r.balance_due)}</td>
             <td>${statusBadge(r.status)}</td>
             <td class="text-end">
-              <div class="dropdown">
-                <button type="button" class="btn btn-icon btn-light-mf si-kebab" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-label="Actions"><i class="bi bi-three-dots-vertical"></i></button>
+              <div class="si-actions">
+                <button type="button" data-a="view" data-id="${MF.esc(r.id)}" aria-label="View invoice ${MF.esc(r.invoice_no)}" title="View"><i class="bi bi-eye"></i></button>
+                <button type="button" data-a="print" data-id="${MF.esc(r.id)}" aria-label="Print invoice ${MF.esc(r.invoice_no)}" title="Print"><i class="bi bi-printer"></i></button>
+                <div class="dropdown"><button type="button" class="btn btn-icon btn-light-mf si-kebab" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-label="Actions"><i class="bi bi-three-dots-vertical"></i></button>
                 <ul class="dropdown-menu dropdown-menu-end si-act-menu">
                   <li><button type="button" class="dropdown-item" data-a="view" data-id="${MF.esc(r.id)}"><i class="bi bi-eye"></i><span>View</span></button></li>
                   <li><button type="button" class="dropdown-item" data-a="print" data-id="${MF.esc(r.id)}"><i class="bi bi-printer"></i><span>Print</span></button></li>
                   <li><button type="button" class="dropdown-item" data-a="doctor" data-id="${MF.esc(r.id)}" data-inv="${MF.esc(r.invoice_no)}"><i class="bi bi-person-badge"></i><span>${r.doctor_name ? 'Change doctor' : 'Attach doctor'}</span></button></li>
                   <li><a class="dropdown-item" href="sales-return.php"><i class="bi bi-arrow-counterclockwise"></i><span>Sales return</span></a></li>
-                </ul>
+                </ul></div>
               </div>
             </td>
           </tr>`;
@@ -441,7 +479,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       function invoiceHtml(r) {
         const store = D.store || {};
         const phone = formatPhone(r.customer_phone);
-        const split = r.payment_mode === 'split' ? ` — Cash ${MF.fmt(r.cash_amount, 2)} + UPI ${MF.fmt(r.upi_amount, 2)}` : '';
+        const split = r.payment_mode === 'split' && r.channel !== 'wholesale' ? ` — Cash ${MF.fmt(r.cash_amount, 2)} + UPI ${MF.fmt(r.upi_amount, 2)}` : '';
         const when = r.sale_time || '';
         const rows = (r.items || []).map((l, i) => `
           <tr>
@@ -549,7 +587,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if ((row.items && row.items.length) || !MF.Api.live || !row.id) return row;
         const res = await MF.Api.get('sales-invoices.php?id=' + encodeURIComponent(row.id));
         const data = res.data || {};
-        const invoice = Object.assign({}, row, data.invoice || {}, { items: data.items || [] });
+        const invoice = shape(Object.assign({}, row, data.invoice || {}, { items: data.items || [] }));
         const idx = state.rows.findIndex((r) => String(r.id) === String(row.id));
         if (idx >= 0) state.rows[idx] = invoice;
         return invoice;
@@ -561,7 +599,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         state.current = current;
         $('#siViewTitle').textContent = current.invoice_no || 'Invoice';
         const phone = formatPhone(current.customer_phone);
-        const split = current.payment_mode === 'split' ? `<div class="si-muted">Cash ${MF.fmt(current.cash_amount)} · UPI ${MF.fmt(current.upi_amount)}</div>` : '';
+        const split = current.payment_mode === 'split' && current.channel !== 'wholesale' ? `<div class="si-muted">Cash ${MF.fmt(current.cash_amount)} · UPI ${MF.fmt(current.upi_amount)}</div>` : '';
         const settlePct = Number(current.grand_total) > 0 ? Math.min(100, Math.round(Number(current.amount_paid || 0) / Number(current.grand_total) * 100)) : null;
         const when = current.sale_time || '';
         $('#siViewBody').innerHTML = `
