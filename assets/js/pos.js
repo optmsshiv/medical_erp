@@ -389,6 +389,11 @@
      customers[0] — that silently billed OTC sales to a stranger's ledger.
      Unknown here means "no customer", which sales.php records as Walk-in. */
   const walkInId = () => D.customers.find((c) => c.name === 'Walk-in Customer')?.id ?? '';
+  function isWalkInCustomer(id) {
+    const c = MF.cust(id);
+    const name = String(c && c.name || '').trim();
+    return !id || !c || !name || /^walk[\s-]*in(?:\s+customer)?$/i.test(name) || String(id) === String(walkInId());
+  }
 
   /* dd Mon yyyy, e.g. "08 Oct 2026" */
   function fmtExpiryDate(dateVal) {
@@ -1176,7 +1181,7 @@
             const c = calcLine(l);
             return `<tr data-ki="${i}" tabindex="-1" title="Click to select line for keyboard editing">
               <td style="min-width:170px">
-                <div class="td-title">${MF.esc(med.name)}${rxSchedule(med) ? `<span class="pos-sch ${rxSchedule(med).toLowerCase()}">Schedule ${MF.esc(rxSchedule(med))}</span>` : ''}</div>
+                <div class="td-title">${MF.esc(med.name)}${rxSchedule(med) ? `<span class="pos-sch ${rxSchedule(med).toLowerCase()}" title="Schedule ${MF.esc(rxSchedule(med))}">${MF.esc(rxSchedule(med))}</span>` : ''}</div>
                 <div class="td-sub num">B: ${b.batchNo} · Exp ${MF.fmtMonthYear(b.expiry)} · GST ${med.gst}%${l.unit === 'loose' ? ` · Loose` : ''}${l.kind === 'wholesale' ? '<span class="pos-ws">WS</span>' : ''}</div>
                 <div class="td-sub num">${lineMeasure(l, med)}</div>
               </td>
@@ -1401,7 +1406,7 @@
     const docWrap = pickerState['#posDoctor'] && pickerState['#posDoctor'].wrap;
     if (!custWrap || !docWrap) return;
     const hasRx = state.cart.some(needsRx);
-    const isWalkin = String($('#posCustomer').value) === String(walkInId());
+    const isWalkin = isWalkInCustomer($('#posCustomer').value);
     const docMissing = !$('#posDoctor').value;
     if (!hasRx) { rxFlag.cust = false; rxFlag.doc = false; }
     if (!isWalkin) rxFlag.cust = false;
@@ -2999,7 +3004,8 @@
     }
     if (!state.cart.length) { MF.toast('Cart is empty', 'warn', 'Cannot complete sale'); return; }
     // Schedule H/H1/X/NDPS in the cart → doctor and patient details are mandatory.
-    const sch = autoRxSchedule();
+    const hasH1 = state.cart.some(l => rxSchedule(MF.med(l.medId)) === 'H1');
+    const sch = hasH1 ? 'H1' : autoRxSchedule();
     if (sch) {
       const doc = $('#posDoctor');
       if (!doc || !String(doc.value || '').trim()) {
@@ -3011,11 +3017,12 @@
         return;
       }
       const cust = $('#posCustomer');
-      if (cust && String(cust.value) === String(walkInId())) {
+      if (!cust || isWalkInCustomer(cust.value)) {
         rxFlag.cust = true;
         rxNudgeSync();
         MF.toast('Patient details are mandatory for Schedule ' + sch + ' — select or add the customer in the red field above.', 'warn', 'Rx required');
-        (pickerState['#posCustomer'] ? pickerState['#posCustomer'].input : cust).focus();
+        const target = pickerState['#posCustomer'] ? pickerState['#posCustomer'].input : cust;
+        if (target) target.focus();
         return;
       }
     }

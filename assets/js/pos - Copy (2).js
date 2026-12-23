@@ -250,6 +250,8 @@
       .pos-sch { display:inline-flex; align-items:center; margin-left:6px; padding:1px 7px; border-radius:6px;
                  font-size:.6rem; font-weight:800; letter-spacing:.05em; line-height:1.7; vertical-align:2px;
                  color:#fff; white-space:nowrap; }
+      .pos-result.has-rx-h1 { position:relative; padding-top:25px; }
+      .pos-rx-corner { position:absolute; top:4px; left:8px; color:#ba1c2a; background:#fff0f1; border:1px solid #f1b9bf; border-radius:4px; font-weight:850; font-size:.7rem; line-height:1.15; padding:1px 5px; pointer-events:none; }
       .pos-sch.h    { background:#0369A1; }
       .pos-sch.h1   { background:#6D28D9; }
       .pos-sch.x    { background:#B42318; }
@@ -664,7 +666,8 @@
     const noPack = live.strips <= 0;
     const out = live.tablets <= 0;
     return `
-      <div class="pos-result${out ? ' is-out' : ''}" role="button" tabindex="0" data-med="${m.id}" ${noPack ? 'disabled' : ''}>
+      <div class="pos-result${out ? ' is-out' : ''}${rxSchedule(m) === 'H1' ? ' has-rx-h1' : ''}" role="button" tabindex="0" data-med="${m.id}" ${noPack ? 'disabled' : ''}>
+        ${rxSchedule(m) === 'H1' ? '<span class="pos-rx-corner" aria-label="Prescription required for Schedule H1">Rx</span>' : ''}
         <div class="kpi-icon ${out ? 'pos-ico-out' : 'tone-primary'}" style="width:38px;height:38px;flex-basis:38px;font-size:1rem"><i class="bi bi-capsule"></i></div>
         <div class="flex-grow-1 text-start">
           ${nameLine(m)}
@@ -1173,7 +1176,7 @@
             const c = calcLine(l);
             return `<tr data-ki="${i}" tabindex="-1" title="Click to select line for keyboard editing">
               <td style="min-width:170px">
-                <div class="td-title">${MF.esc(med.name)}</div>
+                <div class="td-title">${MF.esc(med.name)}${rxSchedule(med) ? `<span class="pos-sch ${rxSchedule(med).toLowerCase()}">Schedule ${MF.esc(rxSchedule(med))}</span>` : ''}</div>
                 <div class="td-sub num">B: ${b.batchNo} · Exp ${MF.fmtMonthYear(b.expiry)} · GST ${med.gst}%${l.unit === 'loose' ? ` · Loose` : ''}${l.kind === 'wholesale' ? '<span class="pos-ws">WS</span>' : ''}</div>
                 <div class="td-sub num">${lineMeasure(l, med)}</div>
               </td>
@@ -3075,6 +3078,7 @@
     try {
       const res = await MF.Api.post('sales.php', {
         customerId: $('#posCustomer').value,
+        prescriptionId: $('#posRx') && $('#posRx').value ? Number($('#posRx').value) : null,
         paymentMode: state.payment,
         globalDiscPct: Math.min(100, Math.max(0, t.billDiscPct || 0)),
         splitCash: state.split.cash,
@@ -3518,7 +3522,14 @@
   const pickerState = {};
   function pickerItems(selId) {
     const sel = $(selId); if (!sel) return [];
-    return [...sel.options].filter((o) => o.value !== '').map((o) => {
+    const canonicalWalkIn = selId === '#posCustomer' ? String(walkInId() || '') : '';
+    const seenIds = new Set();
+    return [...sel.options].filter((o) => {
+      if (o.value === '' || seenIds.has(String(o.value))) return false;
+      seenIds.add(String(o.value));
+      const isWalkIn = /^walk[\s-]*in customer$/i.test(String(o.text).replace(/\s*\(default\)\s*$/i, '').trim());
+      return !(selId === '#posCustomer' && isWalkIn && canonicalWalkIn && String(o.value) !== canonicalWalkIn);
+    }).map((o) => {
       let sub = '';
       if (selId === '#posCustomer') {
         const c = MF.cust(o.value);
@@ -3549,7 +3560,8 @@
     const all = pickerItems(st.selId);
     const match = (it) => !q || it.name.toLowerCase().includes(q) || (it.sub && it.sub.toLowerCase().includes(q));
     const recIds = []; try { JSON.parse(localStorage.getItem(pickerRecentsKey(st.selId)) || '[]').forEach((x) => recIds.push(String(x))); } catch (e) { /* none */ }
-    const recents = recIds.map((id) => all.find((it) => it.id === id)).filter(Boolean).filter(match).slice(0, 4);
+    const uniqueRecentIds = [...new Set(recIds)];
+    const recents = uniqueRecentIds.map((id) => all.find((it) => it.id === id)).filter(Boolean).filter(match).slice(0, 4);
     // Progressive disclosure: an empty search renders recents + top slice only — the full
     // book is always one typed letter away, never 1000 buttons deep. Data stays complete.
     const CAP_IDLE = 25, CAP_TYPED = 50;
@@ -3678,7 +3690,13 @@
     try {
       const res = await MF.Api.get('sale-audit.php?event=PENDING_RX');
       state.rxPending = (res.data && res.data.pending) || [];
-    } catch (e) { state.rxPending = []; }
+    } catch (e) {
+      const pill = $('#posRxPend');
+      if (pill) { pill.classList.add('show'); pill.classList.remove('is-idle'); pill.title = 'Could not load the Rx capture queue'; }
+      const count = $('#posRxPendTxt'); if (count) count.textContent = '!';
+      const list = $('#rpList'); if (list) list.textContent = 'Could not load pending prescriptions. Check the connection and reopen the queue.';
+      return;
+    }
     const pill = $('#posRxPend');
     if (pill) {
       const n = state.rxPending.length;
@@ -3704,7 +3722,7 @@
   function paintRxPendingList() {
     const box = $('#rpList'); if (!box) return;
     if (!state.rxPending.length) {
-      box.innerHTML = `<div class="empty-state py-4"><i class="bi bi-shield-check"></i>Queue clear — every prescription-controlled sale is captured.</div>`;
+      box.innerHTML = `<div class="empty-state py-4"><i class="bi bi-shield-check"></i>No pending Rx capture entries.</div>`;
       return;
     }
     box.innerHTML = state.rxPending.map((r, i) => {
@@ -3722,75 +3740,81 @@
     box.querySelectorAll('[data-rp]').forEach((b) => b.addEventListener('click', () => rpOpenForm(+b.dataset.rp)));
   }
   let rpActive = null;
+  let rpSaving = false;
+  let rpPreviewUrl = null;
+  function rpClearPhoto() {
+    if (rpPreviewUrl) URL.revokeObjectURL(rpPreviewUrl);
+    rpPreviewUrl = null;
+    $('#rpPhoto').value = '';
+    $('#rpPhotoPreview').removeAttribute('src');
+    $('#rpPhotoPreview').hidden = true;
+  }
   function rpOpenForm(i) {
+    if (rpSaving) return;
     rpActive = state.rxPending[i] || null;
     if (!rpActive) return;
     $('#rpFormTitle').textContent = 'Capture — ' + rpActive.invoice_no;
-    // Fresh form per capture: live doctor source (same engine as the QR modal's).
+    ['rpPatient','rpAge','rpPhone'].forEach(id => { $('#' + id).value = ''; });
     $('#rpDoctor').value = '';
     MF.refillRxDoctor('#rpDoctor');
-    $('#rpDate').value = MF.today();
+    $('#rpDate').value = '';
+    $('#rpDate').max = MF.today();
+    const history = String(rpActive.detail || '').match(/schedules:\s*([^·]+)/i);
+    const classes = history ? history[1].split(',').map(v => v.trim().toUpperCase().replace(/^SCHEDULE\s+/, '')) : [];
+    const manualH = classes.length > 0 && classes.every(v => v === 'H');
+    $('#rpManual').hidden = !manualH; $('#rpManualFields').hidden = !manualH; $('#rpManualReason').value = '';
+    rpClearPhoto();
     $('#rpFormWrap').hidden = false;
     setTimeout(() => $('#rpPatient').focus(), 150);
   }
   async function rpSave() {
-    if (!rpActive) return;
-    const patient = $('#rpPatient').value.trim();
-    if (!patient) { MF.toast('Patient name is needed on the register entry.', 'warn', 'Rx capture'); return; }
-    const doctorId = $('#rpDoctor').value;
-    if (!doctorId) { MF.toast('Pick the prescribing doctor.', 'warn', 'Rx capture'); return; }
-    const btn = $('#rpSave');
-    btn.disabled = true;
+    if (!rpActive || rpSaving) return;
+    const fail = (message, selector) => { MF.toast(message, 'warn', 'Rx capture'); $(selector).focus(); };
+    const patient = $('#rpPatient').value.trim(), doctor = $('#rpDoctor').value, date = $('#rpDate').value;
+    const age = $('#rpAge').value, phone = $('#rpPhone').value.trim();
+    const photo = $('#rpPhoto').files[0];
+    if (!patient) return fail('Enter the patient name on the prescription.', '#rpPatient');
+    if (!doctor) return fail('Select the prescribing doctor.', '#rpDoctor');
+    if (!date || !$('#rpDate').checkValidity()) return fail('Enter a valid prescription date, not in the future.', '#rpDate');
+    if (age !== '' && !$('#rpAge').checkValidity()) return fail('Age must be between 0 and 120.', '#rpAge');
+    if (phone && !/^[+0-9 ()-]{7,32}$/.test(phone)) return fail('Enter a valid phone number.', '#rpPhone');
+    if (!photo) return fail('Upload the prescription photo before marking captured.', '#rpPhoto');
+    if (!['image/jpeg','image/png','image/webp'].includes(photo.type) || photo.size > 6 * 1024 * 1024 || !photo.size) return fail('Choose a JPEG, PNG or WebP image up to 6 MB.', '#rpPhoto');
+    const data = new FormData();
+    Object.entries({csrf:$('#rpCsrf').value, invoice:rpActive.invoice_no, patient, doctor_id:doctor, rx_date:date, age, phone}).forEach(([key, value]) => data.append(key, value));
+    data.append('photo', photo);
+    const invoice = rpActive.invoice_no;
+    const btn = $('#rpSave'), cancel = $('#rpCancel');
+    rpSaving = true;
+    btn.disabled = true; cancel.disabled = true; $('#rpManual').disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving…';
     try {
-      // The register demands ≥1 medicine line — rebuild them from the sale's
-      // own queued detail ("items: A x2; B x1"); the generic fallback keeps
-      // capture unblockable even if an old-shaped row is met.
-      let items = [];
-      const m = String(rpActive.detail || '').match(/items:\s*(.+?)\s*·\s*sold by/i);
-      if (m) {
-        items = m[1].split(';').map((seg) => {
-          const mm = seg.trim().match(/^(.*)\sx(\d{1,4})$/);
-          return mm ? { name: mm[1].trim(), qty: parseInt(mm[2], 10) } : null;
-        }).filter(Boolean);
-      }
-      if (!items.length) items = [{ name: 'Prescription-controlled medicines per paper Rx (see ' + rpActive.invoice_no + ')', qty: 1 }];
-      const res = await MF.Api.post('prescriptions.php', {
-        customer_id: 0, patient_name: patient,
-        patient_age: $('#rpAge').value.trim(), patient_phone: $('#rpPhone').value.trim(),
-        doctor_id: doctorId, rx_date: $('#rpDate').value || MF.today(),
-        diagnosis: 'Counter capture for ' + rpActive.invoice_no, status: 'Ready', items,
-      });
-      await MF.Api.post('sale-audit.php', {
-        event: 'RX_CAPTURED', invoiceNo: rpActive.invoice_no,
-        detail: `Prescription registered (id ${res.id ?? '—'}) against ${rpActive.invoice_no} at capture-later queue.`,
-      });
-      MF.toast(rpActive.invoice_no + ' — prescription attached, queue cleared.', 'success', 'Rx capture');
-      $('#rpFormWrap').hidden = true; rpActive = null;
-      ['rpPatient', 'rpAge', 'rpPhone'].forEach((id) => { $('#' + id).value = ''; });
+      const response = await fetch('api/v1/rx-capture.php', {method:'POST', body:data, credentials:'same-origin', headers:{'Accept':'application/json'}});
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result || result.success === false || result.ok === false || !(result.data && result.data.captured)) throw new Error((result && (result.message || result.error)) || 'Capture could not be confirmed. Refresh the queue before retrying.');
+      MF.toast(invoice + ' — prescription photo saved and captured.', 'success', 'Rx capture');
+      $('#rpFormWrap').hidden = true; rpActive = null; rpClearPhoto();
       await refreshRxPending();
-    } catch (e) {
-      MF.toast(e.message || 'Could not save the prescription entry.', 'err', 'Rx capture');
-    } finally {
-      btn.disabled = false;
-      btn.innerHTML = '<i class="bi bi-check2 me-1"></i>Attach & mark captured';
-    }
+    } catch (e) { MF.toast(e.message || 'Capture could not be confirmed. Refresh the queue before retrying.', 'danger', 'Rx capture'); }
+    finally { rpSaving = false; btn.disabled = false; cancel.disabled = false; $('#rpManual').disabled = false; btn.innerHTML = '<i class="bi bi-check2 me-1"></i>Attach & mark captured'; }
   }
-  async function rpMarkManual() {
-    if (!rpActive) return;
-    const ok = await MF.confirm({
-      title: 'Mark captured manually?',
-      message: rpActive.invoice_no + ' will leave the queue with an audit note saying it was handled off-screen. Use only when the prescription record was fixed elsewhere.',
-      confirmText: 'Mark captured', cancelText: 'Keep it', tone: 'warning',
-    });
-    if (!ok) return;
+
+  async function rpManualResolve() {
+    if (!rpActive || rpSaving) return;
+    const reason = $('#rpManualReason').value.trim();
+    if (reason.length < 8 || reason.length > 300) { MF.toast('Enter a manual handling reference (8–300 characters).', 'warn', 'Rx capture'); $('#rpManualReason').focus(); return; }
+    const invoice = rpActive.invoice_no;
+    const confirmed = await MF.confirm({ title:'Mark Schedule H capture manually?', message:'This resolves the queue entry without saving an image or linking a prescription. Use only when the paper record has been handled separately. Invoice: ' + invoice, confirmText:'Mark manually', cancelText:'Cancel', tone:'warning' });
+    if (!confirmed || !rpActive || rpSaving || rpActive.invoice_no !== invoice) return;
+    rpSaving = true; $('#rpSave').disabled = true; $('#rpCancel').disabled = true; $('#rpManual').disabled = true;
     try {
-      await MF.Api.post('sale-audit.php', { event: 'RX_CAPTURED', invoiceNo: rpActive.invoice_no, detail: 'Marked captured manually from the capture-later queue (record fixed off-screen).' });
-      $('#rpFormWrap').hidden = true; rpActive = null;
+      const result = await MF.Api.post('rx-manual-capture.php', {csrf:$('#rpCsrf').value, invoice, reason});
+      if (!(result.data && result.data.resolved)) throw new Error('Manual resolution was not confirmed. Refresh the queue before retrying.');
+      $('#rpFormWrap').hidden = true; rpActive = null; rpClearPhoto();
+      MF.toast('Recorded manual resolution — no image was attached.', 'success', 'Rx capture');
       await refreshRxPending();
-    } catch (e) {
-      MF.toast(e.message || 'Could not clear this entry.', 'err', 'Rx capture');
-    }
+    } catch (e) { MF.toast(e.message || 'Could not resolve manually. Refresh the queue before retrying.', 'danger', 'Rx capture'); }
+    finally { rpSaving = false; $('#rpSave').disabled = false; $('#rpCancel').disabled = false; $('#rpManual').disabled = false; }
   }
 
   /* ===== Scan & Send Rx — phone photo inbox =====
@@ -4152,9 +4176,11 @@
       paintRxPendingList();
       bootstrap.Modal.getOrCreateInstance($('#posRxPendModal')).show();
     });
+    $('#posRxPendModal')?.addEventListener('hide.bs.modal', e => { if (rpSaving) e.preventDefault(); });
     $('#rpSave')?.addEventListener('click', rpSave);
-    $('#rpManual')?.addEventListener('click', rpMarkManual);
-    $('#rpCancel')?.addEventListener('click', () => { $('#rpFormWrap').hidden = true; rpActive = null; });
+    $('#rpManual')?.addEventListener('click', rpManualResolve);
+    $('#rpCancel')?.addEventListener('click', () => { $('#rpFormWrap').hidden = true; rpActive = null; rpClearPhoto(); });
+    $('#rpPhoto')?.addEventListener('change', () => { if (rpPreviewUrl) URL.revokeObjectURL(rpPreviewUrl); rpPreviewUrl = null; const file = $('#rpPhoto').files[0]; const valid = file && ['image/jpeg','image/png','image/webp'].includes(file.type) && file.size <= 6*1024*1024; $('#rpPhotoPreview').hidden = !valid; if (valid) { rpPreviewUrl = URL.createObjectURL(file); $('#rpPhotoPreview').src = rpPreviewUrl; } });
 
     // Held bills survive page hops: restore what was parked before boot.
     loadHeld();

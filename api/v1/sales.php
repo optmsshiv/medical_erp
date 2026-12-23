@@ -26,7 +26,8 @@ $splitCash     = (float) ($input['splitCash'] ?? 0);
 $splitUpi      = (float) ($input['splitUpi'] ?? 0);
 $items         = $input['items'] ?? [];
 
-if (!$customerId || !Customer::find($customerId)) {
+$saleCustomerRecord = $customerId ? Customer::find($customerId) : null;
+if (!$saleCustomerRecord) {
     Json::error('Select a customer.', 422);
 }
 if (!in_array($paymentMode, ['cash', 'upi', 'card', 'credit', 'split'], true)) {
@@ -69,6 +70,16 @@ try {
         $medicine = Medicine::find($medId);
         if (!$medicine) {
             continue;
+        }
+        // Enforce on the server too: a modified client cannot post an H1 sale
+        // against any duplicate/default walk-in account.
+        $schedule = strtoupper(trim((string) ($medicine['schedule_class'] ?? '')));
+        $schedule = preg_replace('/^SCHEDULE\s+/', '', $schedule);
+        if (preg_match('/^H1(?![A-Z0-9])/', $schedule)) {
+            $customerName = trim((string) ($saleCustomerRecord['name'] ?? ''));
+            if ($customerName === '' || preg_match('/^walk[\s-]*in(?:\s+customer)?$/i', $customerName)) {
+                throw new RuntimeException('Select a named customer for Schedule H1 medicine. Walk-in is not allowed.');
+            }
         }
 
         // Lock the batch row so two simultaneous sales can't both oversell it.

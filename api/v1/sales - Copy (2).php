@@ -1,0 +1,270 @@
+<?php
+session_start();
+require dirname(__DIR__, 2) . '/middleware/tenant.php';
+require dirname(__DIR__, 2) . '/core/Auth.php';
+require dirname(__DIR__, 2) . '/core/Json.php';
+require dirname(__DIR__, 2) . '/models/Customer.php';
+require dirname(__DIR__, 2) . '/models/Medicine.php';
+require dirname(__DIR__, 2) . '/models/Sale.php';
+require dirname(__DIR__, 2) . '/models/SaleItem.php';
+
+if (!Auth::check()) {
+    Json::error('Not authenticated.', 401);
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    Json::error('Method not allowed.', 405);
+}
+
+$input = json_decode(file_get_contents('php://input'), true) ?? [];
+
+$customerId    = (int) ($input['customerId'] ?? 0);
+$prescriptionId = (int) ($input['prescriptionId'] ?? 0);
+$paymentMode   = $input['paymentMode'] ?? 'cash';
+$globalDiscPct = min(100, max(0, (float) ($input['globalDiscPct'] ?? 0)));
+$splitCash     = (float) ($input['splitCash'] ?? 0);
+$splitUpi      = (float) ($input['splitUpi'] ?? 0);
+$items         = $input['items'] ?? [];
+
+if (!$customerId || !Customer::find($customerId)) {
+    Json::error('Select a customer.', 422);
+}
+if (!in_array($paymentMode, ['cash', 'upi', 'card', 'credit', 'split'], true)) {
+    $paymentMode = 'cash';
+}
+if (!is_array($items) || count($items) === 0) {
+    Json::error('Cart is empty.', 422);
+}
+
+$pdo = Tenant::db();
+
+try {
+    $pdo->beginTransaction();
+
+    if ($prescriptionId > 0) {
+        $rxStmt = $pdo->prepare('SELECT id, customer_id, status FROM prescriptions WHERE id = :id FOR UPDATE');
+        $rxStmt->execute(['id' => $prescriptionId]);
+        $rx = $rxStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$rx) throw new RuntimeException('Selected prescription was not found.');
+        $saleCustomer = Customer::find($customerId);
+        $isWalkIn = strtolower(trim((string) ($saleCustomer['name'] ?? ''))) === 'walk-in customer';
+        if (!$isWalkIn && (int) ($rx['customer_id'] ?? 0) !== $customerId) throw new RuntimeException('The prescription does not belong to the selected customer.');
+        if (strtolower(trim((string) ($rx['status'] ?? ''))) === 'dispensed') throw new RuntimeException('This prescription has already been dispensed.');
+    }
+
+    $lines = [];
+    $subtotal = 0.0;
+    $discount = 0.0;
+    $gstAmount = 0.0;
+
+    foreach ($items as $item) {
+        $medId    = (int) ($item['medId'] ?? 0);
+        $batchId  = (int) ($item['batchId'] ?? 0);
+        $qty      = (int) ($item['qty'] ?? 0);
+
+        if (!$medId || !$batchId || $qty <= 0) {
+            continue;
+        }
+
+        $medicine = Medicine::find($medId);
+        if (!$medicine) {
+            continue;
+        }
+
+        // Lock the batch row so two simultaneous sales can't both oversell it.
+        $stmt = $pdo->prepare('SELECT * FROM batches WHERE id = :id AND medicine_id = :medId FOR UPDATE');
+        $stmt->execute(['id' => $batchId, 'medId' => $medId]);
+        $batch = $stmt->fetch();
+
+        if (!$batch) {
+            throw new RuntimeException("Batch not found for {$medicine['name']}.");
+        }
+
+        $unit = ($item['unit'] ?? 'pack') === 'loose' ? 'loose' : 'pack';
+        $packQty = max(1, (int) $medicine['pack_qty']);
+        $allowLoose = !empty($medicine['allow_loose_sale']);
+
+        if ($unit === 'loose' && !$allowLoose) {
+            throw new RuntimeException("Loose sale is not enabled for {$medicine['name']}.");
+        }
+
+        $sealedAvailable = (int) $batch['quantity'] - (int) $batch['reserved'];
+        $looseAvailable  = (int) $batch['loose_qty'];
+        $strippedBreak   = 0; // sealed packs that need opening to cover this line
+
+        if ($unit === 'loose') {
+            $totalLooseAvailable = $looseAvailable + $sealedAvailable * $packQty;
+            if ($qty > $totalLooseAvailable) {
+                $label = $medicine['sub_unit'] ?: 'unit';
+                throw new RuntimeException("Only {$totalLooseAvailable} {$label}(s) of {$medicine['name']} (batch {$batch['batch_no']}) available.");
+            }
+            if ($qty > $looseAvailable) {
+                $strippedBreak = (int) ceil(($qty - $looseAvailable) / $packQty);
+            }
+        } else {
+            if ($qty > $sealedAvailable) {
+                throw new RuntimeException("Only {$sealedAvailable} unit(s) of {$medicine['name']} (batch {$batch['batch_no']}) available.");
+            }
+        }
+
+        $defaultRate = $unit === 'loose' ? $medicine['mrp'] / $packQty : $medicine['mrp'];
+        $rate    = max(0, (float) ($item['rate'] ?? $defaultRate));
+        $discPct = min(100, max(0, (float) ($item['discPct'] ?? 0)));
+        $gstPct  = (float) $medicine['gst_rate'];
+
+        $gross = $qty * $rate;
+        $lineDisc = $gross * ($discPct / 100);
+        $net = $gross - $lineDisc;
+        // GST is already included in MRP — extract it rather than add it.
+        $lineGst = $gstPct > 0 ? $net - $net / (1 + $gstPct / 100) : 0;
+
+        $subtotal += $gross;
+        $discount += $lineDisc;
+        $gstAmount += $lineGst;
+
+        $lines[] = [
+            'medId' => $medId, 'batchId' => $batchId, 'batchNo' => $batch['batch_no'],
+            'qty' => $qty, 'rate' => $rate, 'discPct' => $discPct, 'gstPct' => $gstPct, 'amount' => $net,
+            'unit' => $unit, 'packQty' => $packQty, 'strippedBreak' => $strippedBreak,
+        ];
+    }
+
+    if (count($lines) === 0) {
+        throw new RuntimeException('Cart has no valid items.');
+    }
+
+    // Bill-level discount applies to (subtotal - line discounts), same as the UI.
+    $billDiscount = ($subtotal - $discount) * ($globalDiscPct / 100);
+    $discount += $billDiscount;
+    $net = $subtotal - $discount;
+    $grand = round($net);
+    $roundOff = $grand - $net;
+
+    // Credit-sale guard: Walk-in Customer can't run a tab.
+    if ($paymentMode === 'credit') {
+        $customer = Customer::find($customerId);
+        if ($customer['name'] === 'Walk-in Customer') {
+            throw new RuntimeException('Credit sales are not allowed for Walk-in Customer.');
+        }
+    }
+
+    $cashAmount = 0.0;
+    $upiAmount = 0.0;
+    $amountPaid = 0.0;
+
+    if ($paymentMode === 'split') {
+        if (!is_numeric($input['splitCash'] ?? null) || !is_numeric($input['splitUpi'] ?? null)
+            || !is_finite($splitCash) || !is_finite($splitUpi) || $splitCash < 0 || $splitUpi < 0
+            || abs($splitCash * 100 - round($splitCash * 100)) > 0.000001
+            || abs($splitUpi * 100 - round($splitUpi * 100)) > 0.000001
+            || (int) round($splitCash * 100) + (int) round($splitUpi * 100) !== (int) round($grand * 100)) {
+            throw new RuntimeException('Split amounts must be non-negative, use at most two decimal places, and equal the Grand Total.');
+        }
+        $cashAmount = $splitCash;
+        $upiAmount = $splitUpi;
+        $amountPaid = $splitCash + $splitUpi;
+    } elseif ($paymentMode === 'credit') {
+        $amountPaid = 0.0;
+    } else {
+        $amountPaid = $grand;
+    }
+
+    $balanceDue = max(0, $grand - $amountPaid);
+
+    $saleId = Sale::create([
+        'customer_id'  => $customerId,
+        'invoice_no'   => 'PENDING', // filled in right below, once we have the id
+        'sale_date'    => date('Y-m-d'),
+        'subtotal'     => $subtotal,
+        'discount'     => $discount,
+        'channel'      => 'retail',
+        'gst_amount'   => $gstAmount,
+        'cgst'         => $gstAmount / 2,
+        'sgst'         => $gstAmount / 2,
+        'igst'         => 0,
+        'round_off'    => $roundOff,
+        'grand_total'  => $grand,
+        'payment_mode' => $paymentMode,
+        'cash_amount'  => $cashAmount,
+        'upi_amount'   => $upiAmount,
+        'amount_paid'  => $amountPaid,
+        'balance_due'  => $balanceDue,
+    ]);
+
+    $invoiceNo = 'INV-' . date('y') . '-' . str_pad((string) $saleId, 4, '0', STR_PAD_LEFT);
+    Sale::update($saleId, ['invoice_no' => $invoiceNo]);
+    if ($prescriptionId > 0) {
+        // Link and dispense inside the same transaction as the sale and stock updates.
+        $linkStmt = $pdo->prepare('UPDATE sales SET prescription_id = :rx WHERE id = :id');
+        $linkStmt->execute(['rx' => $prescriptionId, 'id' => $saleId]);
+        $dispense = $pdo->prepare("UPDATE prescriptions SET status = 'Dispensed' WHERE id = :id");
+        $dispense->execute(['id' => $prescriptionId]);
+    }
+
+    foreach ($lines as $line) {
+        SaleItem::create([
+            'sale_id'     => $saleId,
+            'medicine_id' => $line['medId'],
+            'batch_id'    => $line['batchId'],
+            'qty'         => $line['qty'],
+            'rate'        => $line['rate'],
+            'disc_pct'    => $line['discPct'],
+            'gst_pct'     => $line['gstPct'],
+            'amount'      => $line['amount'],
+            'unit_sold'         => $line['unit'],
+            'pack_qty_at_sale'  => $line['packQty'],
+        ]);
+
+        if ($line['unit'] === 'loose') {
+            // Break `strippedBreak` sealed packs into loose stock, then sell `qty`
+            // sub-units out of the resulting loose pool. The WHERE re-checks both
+            // sealed availability (for the break) and total loose availability
+            // (for the sale) — same safety-net role as the plain-pack UPDATE below.
+            $stmt = $pdo->prepare(
+                'UPDATE batches
+                 SET quantity = quantity - :breakQty,
+                     loose_qty = loose_qty + (:breakQty2 * :packQty) - :qty
+                 WHERE id = :id
+                   AND (quantity - reserved) >= :breakQty3
+                   AND (loose_qty + ((quantity - reserved) * :packQty2)) >= :qty2'
+            );
+            $stmt->execute([
+                'breakQty' => $line['strippedBreak'], 'breakQty2' => $line['strippedBreak'], 'breakQty3' => $line['strippedBreak'],
+                'packQty' => $line['packQty'], 'packQty2' => $line['packQty'],
+                'qty' => $line['qty'], 'qty2' => $line['qty'],
+                'id' => $line['batchId'],
+            ]);
+        } else {
+            // Conditional UPDATE — extra safety net beyond the row lock above.
+            $stmt = $pdo->prepare(
+                'UPDATE batches SET quantity = quantity - :qty
+                 WHERE id = :id AND (quantity - reserved) >= :qty2'
+            );
+            $stmt->execute(['qty' => $line['qty'], 'id' => $line['batchId'], 'qty2' => $line['qty']]);
+        }
+        if ($stmt->rowCount() === 0) {
+            throw new RuntimeException("Stock changed for batch {$line['batchNo']} — please retry.");
+        }
+    }
+
+    $pdo->commit();
+} catch (Throwable $e) {
+    $pdo->rollBack();
+    Json::error($e->getMessage() ?: 'Could not complete the sale.', 422);
+}
+
+// The sale has already committed. An audit failure must not turn a saved sale
+// into an HTTP error that invites the cashier to submit the same bill twice.
+try {
+    require_once dirname(__DIR__, 2) . '/core/Audit.php';
+    Audit::log('SALE_CREATE', "{$invoiceNo} · ₹{$grand}");
+} catch (Throwable $auditError) {
+    error_log('[sales] Sale ' . $invoiceNo . ' committed, but audit logging failed: ' . $auditError->getMessage());
+}
+
+Json::ok([
+    'id'         => $saleId,
+    'invoiceNo'  => $invoiceNo,
+    'grandTotal' => $grand,
+    'balanceDue' => $balanceDue,
+]);
