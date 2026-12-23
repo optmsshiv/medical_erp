@@ -358,6 +358,18 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     </div>
   </div>
 
+  <div class="modal fade" id="rxAttachModal" tabindex="-1" aria-labelledby="rxAttachTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title" id="rxAttachTitle">Attach prescription image</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body"><div id="rxAttachInfo" class="fw-semibold mb-2"></div><p class="small text-muted">Confirm the image belongs to this patient. Attaching a photo does not change prescription or invoice capture status.</p>
+        <div class="d-flex gap-3 flex-wrap"><label><input type="radio" name="rxAttachSource" value="upload" checked> Upload photo</label><label><input type="radio" name="rxAttachSource" value="qr"> QR inbox photo</label></div>
+        <div id="rxAttachUpload" class="mt-3"><label for="rxAttachFile" class="form-label">Photo <span class="req">*</span></label><input id="rxAttachFile" class="form-control" type="file" accept="image/jpeg,image/png,image/webp"><div class="small text-muted">JPEG, PNG or WebP, up to 6 MB.</div></div>
+        <div id="rxAttachQrWrap" class="mt-3" hidden><label for="rxAttachQr" class="form-label">Pending QR photo <span class="req">*</span></label><div class="d-flex gap-2"><select id="rxAttachQr" class="form-select"><option value="">Choose a photo</option></select><button id="rxAttachRefresh" type="button" class="btn btn-light-mf">Refresh</button></div><div id="rxAttachMsg" class="small text-muted mt-1"></div></div>
+        <img id="rxAttachPreview" alt="Selected prescription image preview" hidden style="max-width:100%;max-height:240px;object-fit:contain;margin-top:12px">
+      </div><div class="modal-footer"><button type="button" class="btn btn-light-mf" data-bs-dismiss="modal">Cancel</button><button type="button" id="rxAttachSave" class="btn btn-mf"><i class="bi bi-paperclip me-1"></i>Attach image</button></div>
+    </div></div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="assets/js/data.js"></script>
   <script src="assets/js/config.js"></script>
@@ -508,7 +520,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
               ? `<button type="button" class="rx-flow-btn" data-a="dispense" data-id="${MF.esc(r.id)}"><i class="bi bi-check2 me-1"></i>Dispense</button>`
               : '';
           return `<tr>
-          <td><div class="rxcell">${r.has_photo ? `<img class="rx-thumb" src="${MF.esc(r.image_path)}" alt="Rx photo" loading="lazy" data-a="photo" data-id="${MF.esc(r.id)}">` : ''}<span style="min-width:0"><span class="rx-name num">${MF.esc(r.rx_no || '—')}</span><span class="rx-when">${MF.esc(clock(r))}</span></span></div></td>
+          <td><div class="rxcell">${r.has_photo ? `<img class="rx-thumb" src="${MF.esc(r.image_path)}" alt="Rx photo" loading="lazy" data-a="photo" data-id="${MF.esc(r.id)}">` : ''}<span style="min-width:0"><span class="rx-name num">${MF.esc(r.rx_no || '—')}</span><span class="rx-when">${MF.esc(clock(r))}</span>${!r.has_photo ? `<button type="button" class="rx-flow-btn mt-1" data-a="attach-photo" data-id="${MF.esc(r.id)}" aria-label="Attach prescription image for ${MF.esc(r.rx_no || 'prescription')}"><i class="bi bi-paperclip me-1"></i>Attach</button>` : ''}</span></div></td>
           <td><span class="rx-name">${MF.esc(r.patient_name || '—')}</span>${age}${phone}</td>
           <td>${r.doctor_name ? MF.esc(r.doctor_name) : '<span class="text-2">—</span>'}${r.specialty ? `<span class="rx-when">${MF.esc(r.specialty)}</span>` : ''}</td>
           <td>${r.diagnosis ? MF.esc(r.diagnosis) : '<span class="text-2">—</span>'}${names.length ? `<div>${names.map((n) => `<span class="rx-sq">${MF.esc(n)}</span>`).join('')}</div>` : ''}</td>
@@ -905,10 +917,49 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         else open();
       }
 
+      let rxAttachRow = null, rxAttachBusy = false, rxAttachInbox = [], rxAttachObjectUrl = null;
+      function rxAttachSource() { return document.querySelector('input[name="rxAttachSource"]:checked').value; }
+      function clearAttachPreview() { if (rxAttachObjectUrl) URL.revokeObjectURL(rxAttachObjectUrl); rxAttachObjectUrl = null; const img = $('#rxAttachPreview'); img.hidden = true; img.removeAttribute('src'); }
+      function updateAttachPreview() {
+        clearAttachPreview(); const source = rxAttachSource(); $('#rxAttachUpload').hidden = source !== 'upload'; $('#rxAttachQrWrap').hidden = source !== 'qr';
+        if (source === 'upload') { const f = $('#rxAttachFile').files[0]; if (f && ['image/jpeg','image/png','image/webp'].includes(f.type) && f.size > 0 && f.size <= 6*1024*1024) { rxAttachObjectUrl = URL.createObjectURL(f); $('#rxAttachPreview').src = rxAttachObjectUrl; $('#rxAttachPreview').hidden = false; } }
+        else { const r = rxAttachInbox.find(x => String(x.id) === $('#rxAttachQr').value); if (r && /^rx-inbox-store\/[A-Za-z0-9._-]+$/.test(r.image_path || '')) { $('#rxAttachPreview').src = r.image_path; $('#rxAttachPreview').hidden = false; } }
+      }
+      async function refreshAttachInbox() {
+        $('#rxAttachQr').innerHTML = '<option value="">Loading…</option>'; $('#rxAttachMsg').textContent = ''; rxAttachInbox = []; clearAttachPreview();
+        try { const res = await MF.Api.get('rx-inbox.php?action=pending'); rxAttachInbox = (res.data && res.data.inbox) || []; $('#rxAttachQr').innerHTML = '<option value="">Choose a photo</option>' + rxAttachInbox.map(r => `<option value="${MF.esc(r.id)}">${MF.esc(r.created_at || '')} · ${MF.esc(r.sender_phone || 'No phone')} · Inbox #${MF.esc(r.id)}</option>`).join(''); $('#rxAttachMsg').textContent = rxAttachInbox.length ? 'Review the photo and confirm it matches this patient.' : 'No pending QR images.'; }
+        catch (e) { $('#rxAttachQr').innerHTML = '<option value="">Inbox unavailable</option>'; $('#rxAttachMsg').textContent = 'Could not load the inbox. Please retry.'; }
+      }
+      function openRxAttach(row) {
+        if (!MF.Api.live || String(row.id).startsWith('demo-')) { MF.toast('Photo attachment requires an online, saved prescription.', 'warn', 'Prescription'); return; }
+        if (row.has_photo) return;
+        rxAttachRow = row; rxAttachInbox = []; clearAttachPreview(); $('#rxAttachFile').value = ''; $('#rxAttachQr').innerHTML = '<option value="">Choose a photo</option>'; $('#rxAttachMsg').textContent = '';
+        document.querySelector('input[name="rxAttachSource"][value="upload"]').checked = true;
+        $('#rxAttachInfo').textContent = (row.rx_no || 'Prescription') + ' · ' + (row.patient_name || 'Patient'); updateAttachPreview();
+        bootstrap.Modal.getOrCreateInstance($('#rxAttachModal')).show();
+      }
+      async function saveRxAttach() {
+        if (rxAttachBusy || !rxAttachRow) return;
+        const source = rxAttachSource(), f = $('#rxAttachFile').files[0], qr = $('#rxAttachQr').value;
+        if (source === 'upload' && (!f || !['image/jpeg','image/png','image/webp'].includes(f.type) || !f.size || f.size > 6*1024*1024)) { MF.toast('Choose a JPEG, PNG or WebP photo up to 6 MB.', 'warn', 'Attach'); return; }
+        if (source === 'qr' && !qr) { MF.toast('Choose a matching QR inbox photo.', 'warn', 'Attach'); return; }
+        const data = new FormData(); data.append('csrf', $('#rxRecordCsrf').value); data.append('prescription_id', rxAttachRow.id);
+        if (source === 'upload') data.append('photo', f); else data.append('inbox_id', qr);
+        rxAttachBusy = true; $('#rxAttachSave').disabled = true;
+        try {
+          const response = await fetch(MF.Api.base + '/rx-attach.php', { method:'POST', credentials:'same-origin', headers:{Accept:'application/json'}, body:data });
+          const result = await response.json().catch(() => null);
+          if (!response.ok || !result || !result.ok || !(result.data && result.data.attached)) throw new Error((result && result.error) || 'Attachment could not be confirmed. Refresh the list before retrying.');
+          rxAttachBusy = false; bootstrap.Modal.getInstance($('#rxAttachModal')).hide(); MF.toast('Prescription image attached.', 'success', 'Attached'); await load();
+        } catch (e) { MF.toast(e.message || 'Could not attach. Refresh the list before retrying.', 'err', 'Attach'); }
+        finally { rxAttachBusy = false; $('#rxAttachSave').disabled = false; }
+      }
+
       async function onAction(action, id) {
         const row = state.rows.find((r) => String(r.id) === String(id));
         if (!row) return;
         if (action === 'photo') return rxPhotoOpen(row.id);
+        if (action === 'attach-photo') return openRxAttach(row);
         if (action === 'view') return openView(row);
         if (action === 'edit') return openEdit(row);
         if (action === 'dispense') return openDispense(row);
@@ -1237,6 +1288,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           if (iso) setDate(iso);
         });
         $('#rxAddLine').addEventListener('click', addLine);
+        document.querySelectorAll('input[name="rxAttachSource"]').forEach(el => el.addEventListener('change', () => { updateAttachPreview(); if (rxAttachSource() === 'qr') refreshAttachInbox(); }));
+        $('#rxAttachFile').addEventListener('change', updateAttachPreview); $('#rxAttachQr').addEventListener('change', updateAttachPreview); $('#rxAttachRefresh').addEventListener('click', refreshAttachInbox); $('#rxAttachSave').addEventListener('click', saveRxAttach);
+        $('#rxAttachModal').addEventListener('hide.bs.modal', e => { if (rxAttachBusy) e.preventDefault(); });
+        $('#rxAttachModal').addEventListener('hidden.bs.modal', () => { clearAttachPreview(); rxAttachRow = null; });
         document.querySelectorAll('input[name="rxPhotoSource"]').forEach(el => el.addEventListener('change', () => { updateRxPreview(); if (rxPhotoSource() === 'qr') loadRxInbox(); }));
         $('#rxPhotoFile').addEventListener('change', updateRxPreview); $('#rxQrPhoto').addEventListener('change', updateRxPreview); $('#rxRefreshQr').addEventListener('click', loadRxInbox);
         $('#rxModal').addEventListener('hide.bs.modal', e => { if (rxSaving) e.preventDefault(); });

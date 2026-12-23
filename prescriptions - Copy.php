@@ -1,5 +1,6 @@
 <?php
 session_start();
+if (empty($_SESSION['rx_record_csrf'])) $_SESSION['rx_record_csrf'] = bin2hex(random_bytes(32));
 require __DIR__ . '/middleware/tenant.php';
 require __DIR__ . '/middleware/auth.php';
 if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/MenuGate.php'; MenuGate::enforce(); }  // roles matrix + platform kill-switch — typed URLs obey
@@ -22,6 +23,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .rx-stat strong { display:block; margin-top:3px; font-size:1.2rem; font-weight:750; letter-spacing:-.02em; color:#1b2430; }
     .rx-stat.accent { background:var(--mf-primary-soft); border-color:#d7ebe6; }
     .rx-ledger { border:1px solid #e3ebf4; border-radius:16px; background:#fff; overflow:hidden; box-shadow:0 1px 2px rgba(22,50,92,.04), 0 10px 28px rgba(22,50,92,.04); }
+    #rxRecordPreview[hidden], #rxPhotoArea[hidden], #rxUploadWrap[hidden], #rxQrWrap[hidden] { display:none !important; }
     .rx-ledger-search { display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid #e7eef6; background:#f7f8fa; flex-wrap:wrap; }
     .rx-search-box { display:flex; align-items:center; gap:8px; flex:1; min-width:220px; background:#fff; border:1px solid #e5e7eb; border-radius:10px; padding:0 12px; min-height:40px; transition:border-color .15s ease, box-shadow .15s ease; }
     .rx-search-box:focus-within { border-color:var(--mf-primary); box-shadow:0 0 0 3px rgba(23,107,91,.16); }
@@ -289,6 +291,14 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             </div>
           </div>
 
+          <div class="border rounded-3 p-3 mt-3" id="rxPhotoArea">
+            <div class="fw-semibold mb-2">Prescription image <span class="text-muted fw-normal">(optional)</span></div>
+            <input type="hidden" id="rxRecordCsrf" value="<?= htmlspecialchars($_SESSION['rx_record_csrf'], ENT_QUOTES, 'UTF-8') ?>">
+            <div class="d-flex gap-3 flex-wrap"><label><input type="radio" name="rxPhotoSource" value="none" checked> No image</label><label><input type="radio" name="rxPhotoSource" value="upload"> Upload photo</label><label><input type="radio" name="rxPhotoSource" value="qr"> Attach QR inbox photo</label></div>
+            <div id="rxUploadWrap" hidden class="mt-2"><label for="rxPhotoFile" class="rx-label">Choose image</label><input type="file" id="rxPhotoFile" class="form-control" accept="image/jpeg,image/png,image/webp"><div class="small text-muted">JPEG, PNG or WebP · maximum 6 MB</div></div>
+            <div id="rxQrWrap" hidden class="mt-2"><div class="d-flex align-items-center gap-2"><label for="rxQrPhoto" class="rx-label mb-0">Pending QR photo</label><button type="button" class="btn btn-sm btn-light-mf" id="rxRefreshQr">Refresh inbox</button></div><select id="rxQrPhoto" class="form-select mt-1"><option value="">Choose a photo</option></select><div id="rxQrMsg" class="small text-muted mt-1">Confirm the patient matches the image before saving.</div></div>
+            <img id="rxRecordPreview" alt="Selected prescription image preview" hidden style="display:block;max-width:100%;max-height:220px;object-fit:contain;margin-top:8px;border-radius:8px">
+          </div>
           <div class="rx-lines-head">
             <strong>Medicines on the prescription</strong>
             <button class="rx-add" id="rxAddLine" type="button"><i class="bi bi-plus"></i> Add line</button>
@@ -519,14 +529,36 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         return `<option value="">${empty}</option>` + list.map((m) => `<option value="${MF.esc(m.id)}" data-name="${MF.esc(m.name)}"${String(selected || '') === String(m.id) ? ' selected' : ''}>${MF.esc(m.name)}${m.generic ? ' — ' + MF.esc(m.generic) : ''}</option>`).join('');
       }
 
+      let rxPresets = { frequency:[], duration:[], instructions:[] }, rxInbox = [], rxPreview = null, rxRequestKey = '', rxSaving = false;
+      function rxChoiceOptions(kind) { return '<option value="">— select —</option>' + (rxPresets[kind] || []).map(v => `<option value="${MF.esc(v)}">${MF.esc(v)}</option>`).join(''); }
+      function rxSetChoice(el, value) { value = String(value || ''); if (value && ![...el.options].some(o => o.value === value)) el.add(new Option(value + ' (saved)', value)); el.value = value; }
+      async function loadRxPresets() {
+        if (!MF.Api.live) return;
+        try { const r = await MF.Api.get('settings.php'); const c = r.data || {}; const lines = key => [...new Set(String(c[key] || '').split(/\r?\n/).map(v => v.trim()).filter(Boolean))].slice(0,100); rxPresets = {frequency:lines('rx_frequency_options'),duration:lines('rx_duration_options'),instructions:lines('rx_instruction_options')}; }
+        catch (e) { MF.toast('Could not load prescription options. Check Settings.', 'warn', 'Prescription'); }
+      }
+      function clearRxPreview() { if (rxPreview) URL.revokeObjectURL(rxPreview); rxPreview = null; $('#rxRecordPreview').removeAttribute('src'); $('#rxRecordPreview').hidden = true; }
+      function rxPhotoSource() { return document.querySelector('input[name="rxPhotoSource"]:checked').value; }
+      async function loadRxInbox() {
+        const sel = $('#rxQrPhoto'); sel.innerHTML = '<option value="">Loading…</option>'; rxInbox = [];
+        try { const res = await MF.Api.get('rx-inbox.php?action=pending'); rxInbox = (res.data && res.data.inbox) || []; sel.innerHTML = '<option value="">Choose a photo</option>' + rxInbox.map(r => `<option value="${MF.esc(r.id)}">${MF.esc(r.created_at || '')} · ${MF.esc(r.sender_phone || 'No phone')} · Inbox #${MF.esc(r.id)}</option>`).join(''); $('#rxQrMsg').textContent = rxInbox.length ? 'Confirm the patient matches the image before saving.' : 'No pending QR images.'; }
+        catch(e) { sel.innerHTML = '<option value="">Inbox unavailable</option>'; $('#rxQrMsg').textContent = 'Could not load the QR inbox. Retry.'; }
+      }
+      function updateRxPreview() {
+        clearRxPreview(); const source = rxPhotoSource(); $('#rxUploadWrap').hidden = source !== 'upload'; $('#rxQrWrap').hidden = source !== 'qr';
+        if (source === 'upload') { const f = $('#rxPhotoFile').files[0]; if (f && ['image/jpeg','image/png','image/webp'].includes(f.type) && f.size <= 6*1024*1024) { rxPreview = URL.createObjectURL(f); $('#rxRecordPreview').src = rxPreview; $('#rxRecordPreview').hidden = false; } }
+        if (source === 'qr') { const r = rxInbox.find(x => String(x.id) === $('#rxQrPhoto').value); if (r && /^rx-inbox-store\/[A-Za-z0-9._-]+$/.test(r.image_path || '')) { $('#rxRecordPreview').src = r.image_path; $('#rxRecordPreview').hidden = false; } }
+      }
+      function newRxKey() { const b = new Uint8Array(32); crypto.getRandomValues(b); return [...b].map(x => x.toString(16).padStart(2,'0')).join(''); }
+
       function lineHtml() {
         return `<div class="rx-line">
           <select class="rx-select rx-med placeholder" aria-label="Medicine">${medicineOptions()}</select>
           <input class="form-control rx-dose" placeholder="e.g. 1 tablet" autocomplete="off">
-          <input class="form-control rx-freq" placeholder="e.g. Twice daily" autocomplete="off">
-          <input class="form-control rx-dur" placeholder="e.g. 5 days" autocomplete="off">
+          <select class="form-select rx-freq" aria-label="Frequency">${rxChoiceOptions('frequency')}</select>
+          <select class="form-select rx-dur" aria-label="Duration">${rxChoiceOptions('duration')}</select>
           <input class="form-control rx-qty text-center" value="1" inputmode="numeric" autocomplete="off">
-          <input class="form-control rx-note" placeholder="e.g. After food" autocomplete="off">
+          <select class="form-select rx-note" aria-label="Instructions">${rxChoiceOptions('instructions')}</select>
           <button class="rx-remove" type="button" aria-label="Remove line"><i class="bi bi-x-lg"></i></button>
         </div>`;
       }
@@ -582,6 +614,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
 
       function resetForm() {
         state.editId = null;
+        rxRequestKey = ''; clearRxPreview(); $('#rxPhotoFile').value = ''; $('#rxQrPhoto').innerHTML = '<option value="">Choose a photo</option>'; document.querySelector('input[name="rxPhotoSource"][value="none"]').checked = true; $('#rxUploadWrap').hidden = true; $('#rxQrWrap').hidden = true; $('#rxPhotoArea').hidden = false;
         $('#rxFormTitle').textContent = 'Record Prescription';
         $('#rxSave').innerHTML = '<i class="bi bi-check-lg me-1"></i>Save Prescription';
         setDate(today());
@@ -623,8 +656,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       }
 
       function customerIdFor(name) {
-        const hit = (liveData().customers || []).find((c) => String(c.name).toLowerCase() === name.toLowerCase());
-        return hit ? hit.id : null;
+        const hits = (liveData().customers || []).filter(c => String(c.name).trim().toLowerCase() === name.toLowerCase());
+        return hits.length === 1 ? hits[0].id : null;
       }
 
       async function save() {
@@ -632,8 +665,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         const items = collectItems();
         if (!patient) { MF.toast('Patient name is required.', 'warn', 'Prescription'); $('#rxPatient').focus(); return; }
         if (!items.length) { MF.toast('Add at least one medicine.', 'warn', 'Prescription'); return; }
-        const date = displayToIso($('#rxDateText').value) || $('#rxDate').value || today();
-        if (!displayToIso($('#rxDateText').value) && !$('#rxDate').value) {
+        const date = displayToIso($('#rxDateText').value);
+        if (!date) {
           MF.toast('Enter the date as DD-MM-YYYY.', 'warn', 'Prescription');
           $('#rxDateText').focus();
           return;
@@ -648,16 +681,26 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           diagnosis: $('#rxNotes').value.trim(),
           items
         };
+        if (!MF.Api.live && !state.editId && rxPhotoSource() !== 'none') throw new Error('Attaching a photo requires an online connection.');
         if (MF.Api.live) {
           if (state.editId) {
             payload.id = state.editId;
             await MF.Api.put('prescriptions.php', payload);
             MF.toast('Prescription updated', 'success', 'Saved');
           } else {
-            const res = await MF.Api.post('prescriptions.php', payload);
-            MF.toast(`${res.rx_no || 'Prescription'} recorded`, 'success', 'Saved');
+            const source = rxPhotoSource();
+            const file = $('#rxPhotoFile').files[0];
+            if (source === 'upload' && (!file || !['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size > 6*1024*1024)) throw new Error('Choose a JPEG, PNG or WebP image up to 6 MB.');
+            if (source === 'qr' && !$('#rxQrPhoto').value) throw new Error('Choose the matching QR inbox photo.');
+            if (!rxRequestKey) rxRequestKey = newRxKey();
+            const body = new FormData(); body.append('csrf', $('#rxRecordCsrf').value); body.append('request_key', rxRequestKey); body.append('data', JSON.stringify(payload));
+            if (source === 'upload') body.append('photo', file); if (source === 'qr') body.append('inbox_id', $('#rxQrPhoto').value);
+            const response = await fetch(MF.Api.base + '/rx-record.php', {method:'POST',credentials:'same-origin',headers:{Accept:'application/json'},body});
+            const res = await response.json().catch(() => null);
+            if (!response.ok || !res || !res.ok || !res.data || !res.data.id) throw new Error((res && res.error) || 'Save could not be confirmed. Retry without changing this form.');
+            MF.toast(`${res.data.rx_no || 'Prescription'} recorded`, 'success', 'Saved');
           }
-          bootstrap.Modal.getInstance($('#rxModal')).hide();
+          rxSaving = false; bootstrap.Modal.getInstance($('#rxModal')).hide();
           await load();
           return;
         }
@@ -803,6 +846,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       }
 
       async function openEdit(row) {
+        await loadRxPresets();
         if (flowStatus(row.status) !== 'Pending') return;
         const view = bootstrap.Modal.getInstance($('#rxViewModal'));
         const viewOpen = $('#rxViewModal').classList.contains('show');
@@ -819,6 +863,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (!items.length) items = row.medicines || [];
         resetForm();
         state.editId = row.id;
+        $('#rxPhotoArea').hidden = true;
         $('#rxFormTitle').textContent = 'Edit Prescription';
         $('#rxSave').innerHTML = '<i class="bi bi-check-lg me-1"></i>Update Prescription';
         await loadCatalogs();
@@ -850,10 +895,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           }
           sel.classList.toggle('placeholder', !sel.value);
           line.querySelector('.rx-dose').value = item.dosage || '';
-          line.querySelector('.rx-freq').value = item.frequency || '';
-          line.querySelector('.rx-dur').value = item.duration || '';
+          rxSetChoice(line.querySelector('.rx-freq'), item.frequency);
+          rxSetChoice(line.querySelector('.rx-dur'), item.duration);
           line.querySelector('.rx-qty').value = item.qty || 1;
-          line.querySelector('.rx-note').value = item.instructions || '';
+          rxSetChoice(line.querySelector('.rx-note'), item.instructions);
         });
         const open = () => bootstrap.Modal.getOrCreateInstance($('#rxModal')).show();
         if (viewOpen) setTimeout(open, 220);
@@ -1180,8 +1225,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         resetForm();
         await loadCatalogs();
         $('#rxRecord').addEventListener('click', () => {
-          resetForm();
-          loadCatalogs().then(() => bootstrap.Modal.getOrCreateInstance($('#rxModal')).show()).catch(() => bootstrap.Modal.getOrCreateInstance($('#rxModal')).show());
+          loadRxPresets().then(() => { resetForm(); return loadCatalogs(); }).then(() => bootstrap.Modal.getOrCreateInstance($('#rxModal')).show()).catch(() => bootstrap.Modal.getOrCreateInstance($('#rxModal')).show());
         });
         $('#rxDoctor').addEventListener('change', () => {
           state.doctorId = $('#rxDoctor').value;
@@ -1193,7 +1237,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           if (iso) setDate(iso);
         });
         $('#rxAddLine').addEventListener('click', addLine);
-        $('#rxSave').addEventListener('click', () => save().catch((e) => MF.toast(e.message, 'err', 'Could not save')));
+        document.querySelectorAll('input[name="rxPhotoSource"]').forEach(el => el.addEventListener('change', () => { updateRxPreview(); if (rxPhotoSource() === 'qr') loadRxInbox(); }));
+        $('#rxPhotoFile').addEventListener('change', updateRxPreview); $('#rxQrPhoto').addEventListener('change', updateRxPreview); $('#rxRefreshQr').addEventListener('click', loadRxInbox);
+        $('#rxModal').addEventListener('hide.bs.modal', e => { if (rxSaving) e.preventDefault(); });
+        $('#rxSave').addEventListener('click', async () => { if (rxSaving) return; rxSaving = true; $('#rxSave').disabled = true; try { await save(); } catch(e) { MF.toast(e.message, 'err', 'Could not save'); } finally { rxSaving = false; $('#rxSave').disabled = false; } });
         $('#rxSearch').addEventListener('input', (e) => { state.q = e.target.value; state.page = 1; render(); });
         $('#rxStatus').addEventListener('change', (e) => { state.status = e.target.value; state.page = 1; render(); });
         $('#rxPrint').addEventListener('click', () => {
