@@ -330,7 +330,7 @@ try {
     .pos-pay-card .pos-pay-icon { background:#e3efff; color:#356bd6; } .pos-pay-credit .pos-pay-icon { background:#fff1ca; color:#cf8124; }
     .pos-pay-split .pos-pay-icon { background:#cff5ed; color:#1b9180; }
     .pos-pay-name { line-height:1.15; }
-    .pos-pay-key { display:inline-block; padding:1px 7px; border:1px solid #d5dce5; border-radius:6px; background:#f0f3f7; color:#58687b; font-size:.68rem; font-weight:700; line-height:1.3; }
+    .pos-pay-key { position:absolute; top:6px; left:6px; display:inline-block; padding:1px 7px; border:1px solid #d5dce5; border-radius:6px; background:#f0f3f7; color:#58687b; font-size:.68rem; font-weight:700; line-height:1.3; }
     .pos-payment-grid input:checked + label .pos-pay-key { border-color:#a8ded1; background:#d9f4ec; color:#177766; }
     .pos-pay-active { display:none; position:absolute; top:5px; right:5px; padding:1px 5px; border:1px solid #a6dfd2; border-radius:999px; background:#d7f5ed; color:#217967; font-size:.58rem; white-space:nowrap; font-weight:700; }
     .pos-payment-grid .pos-pay-active i { font-size:.68rem; }
@@ -346,6 +346,7 @@ try {
     .pos-print-group .pos-print-caret { background:#fff; border-color:#cad4df; border-radius:0 9px 9px 0; }
     @media(max-width:700px) { .pos-payment-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } .pos-payment-grid .pay-opt label { min-height:112px; } }
     @media(max-width:390px) { .pos-payment-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .pos-act-row #posClearCart { margin-left:0 !important; } }
+    #rpManual[hidden], #rpManualFields[hidden] { display:none !important; }
     .pos-line-discount { margin-top:4px; color:#b54742; font-size:.7rem; font-weight:650; white-space:nowrap; }
   </style>
 </head>
@@ -629,9 +630,11 @@ try {
                 <input class="form-control" id="rpDate" type="date" required>
               </div>
               <div class="col-12"><label class="form-label" for="rpPhoto">Prescription photo <span class="req">*</span></label><input class="form-control" type="file" id="rpPhoto" accept="image/jpeg,image/png,image/webp" required><div class="small text-muted mt-1">JPEG, PNG or WebP · up to 6 MB. Check the image is readable before saving.</div><img id="rpPhotoPreview" alt="Selected prescription preview" hidden style="max-width:100%;max-height:220px;object-fit:contain;margin-top:8px;border:1px solid #ddd;border-radius:8px"></div>
-              <div class="col-12 d-flex gap-2 mt-2">
+              <div class="col-12" id="rpManualFields" hidden><label class="form-label" for="rpManualReason">Manual handling reference <span class="req">*</span></label><input class="form-control" id="rpManualReason" maxlength="300" placeholder="Where and how the paper prescription was handled"><div class="small text-muted">Schedule H only. This records a manual resolution; no photo or digital attachment is created.</div></div>
+              <div class="col-12 d-flex gap-2 mt-2 flex-wrap">
                 <button class="btn btn-mf btn-sm" id="rpSave" type="button"><i class="bi bi-check2 me-1"></i>Attach & mark captured</button>
 
+                <button class="btn btn-light-mf text-danger btn-sm" id="rpManual" type="button" hidden>Mark captured manually</button>
                 <button class="btn btn-light-mf btn-sm" id="rpCancel" type="button">Back to list</button>
               </div>
             </div>
