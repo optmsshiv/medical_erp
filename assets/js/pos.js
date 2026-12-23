@@ -3075,6 +3075,7 @@
     try {
       const res = await MF.Api.post('sales.php', {
         customerId: $('#posCustomer').value,
+        prescriptionId: $('#posRx') && $('#posRx').value ? Number($('#posRx').value) : null,
         paymentMode: state.payment,
         globalDiscPct: Math.min(100, Math.max(0, t.billDiscPct || 0)),
         splitCash: state.split.cash,

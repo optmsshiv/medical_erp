@@ -1186,9 +1186,10 @@
               </td>
               <td class="text-end num">${MF.fmt(l.rate, 2)}</td>
               <td class="text-center">
-                <input class="form-control form-control-sm text-center" style="width:60px;display:inline-block" value="${l.discPct}" data-a="disc" data-i="${i}" inputmode="decimal">
+                <input class="form-control form-control-sm text-center" style="width:60px;display:inline-block" value="${l.discPct}" data-a="disc" data-i="${i}" inputmode="decimal" aria-label="Item discount percentage for ${MF.esc(med.name)}">
+                <div class="pos-line-discount num" data-line-discount>− ${MF.fmt(c.disc, 2)}</div>
               </td>
-              <td class="text-end num fw-semibold">${MF.fmt(c.net, 2)}</td>
+              <td class="text-end num fw-semibold" data-line-net>${MF.fmt(c.net, 2)}</td>
               <td><button class="btn btn-icon btn-light-mf text-danger" data-a="rm" data-i="${i}" title="Remove"><i class="bi bi-trash3"></i></button></td>
             </tr>`;
           }).join('')}
@@ -1196,6 +1197,32 @@
         </table>
         </div>`;
       box.querySelectorAll('[data-a]').forEach((el) => {
+        if (el.dataset.a === 'disc') {
+          // Update in place while typing: replacing the cart DOM here would steal
+          // focus and prevent entering multi-digit or decimal percentages.
+          el.addEventListener('input', () => {
+            const line = state.cart[+el.dataset.i];
+            if (!line) return;
+            const raw = parseFloat(el.value);
+            let value = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 0;
+            const cap = state.rolePrivileged ? 100 : DISC_CAP_STAFF;
+            if (value > cap) {
+              value = cap;
+              el.value = String(cap);
+              MF.toast(`Cashier discount ceiling is ${DISC_CAP_STAFF}% per line — an admin login can go higher.`, 'warn', 'Discount cap');
+            } else if (Number.isFinite(raw) && raw !== value) {
+              el.value = String(value);
+            }
+            line.discPct = value;
+            const row = el.closest('tr');
+            const amounts = calcLine(line);
+            const discount = row && row.querySelector('[data-line-discount]');
+            const net = row && row.querySelector('[data-line-net]');
+            if (discount) discount.textContent = '− ' + MF.fmt(amounts.disc, 2);
+            if (net) net.textContent = MF.fmt(amounts.net, 2);
+            renderSummary();
+          });
+        }
         el.addEventListener(el.tagName === 'INPUT' ? 'change' : 'click', () => {
           const i = +el.dataset.i, l = state.cart[i], a = el.dataset.a;
           const med = MF.med(l.medId);
@@ -1442,6 +1469,48 @@
   }
   MF.refillPosDoctors = fillDoctors;   // hook for the quick-add modal on the POS page
 
+  // Split amounts are validated in paise, avoiding floating-point tolerances.
+  let splitPreviousPayment = 'cash', splitCancelPayment = 'cash', splitMayHide = false;
+  function splitPaise(raw) {
+    const text = String(raw == null ? '' : raw).trim();
+    if (!/^\d+(?:\.\d{0,2})?$/.test(text)) return null;
+    const parts = text.split('.');
+    const n = Number(parts[0]) * 100 + Number((parts[1] || '').padEnd(2, '0'));
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  function splitBalance(cash, upi, total) {
+    const a = splitPaise(cash), b = splitPaise(upi), target = Math.round(Number(total) * 100);
+    return { a, b, target, valid: a !== null && b !== null && target > 0 && a + b === target };
+  }
+  function updateSplitSummary() {
+    const total = calcTotals().grand;
+    const b = splitBalance($('#splitCash').value, $('#splitUpi').value, total);
+    const allocated = (b.a || 0) + (b.b || 0), diff = b.target - allocated;
+    $('#splitTotal').textContent = MF.fmt(total, 2);
+    $('#splitAllocated').textContent = MF.fmt(allocated / 100, 2);
+    $('#splitDifferenceLabel').textContent = diff < 0 ? 'Excess' : 'Remaining';
+    $('#splitDifference').textContent = MF.fmt(Math.abs(diff) / 100, 2);
+    const note = $('#posSplitHelp');
+    note.textContent = b.target <= 0 ? 'Add items to the bill before applying a split.' :
+      b.a === null || b.b === null ? 'Enter non-negative amounts with at most two decimal places.' :
+      b.valid ? 'Balanced. Cash and UPI equal the bill total.' :
+      diff < 0 ? 'Allocated amount exceeds the bill total.' : 'Allocate the remaining amount to cash or UPI.';
+    note.classList.toggle('is-valid', b.valid);
+    $('#posSplitApply').disabled = !b.valid;
+    renderSplitQr();
+    return b;
+  }
+  function openSplitPayment(cancelPayment = 'split') {
+    const el = $('#posSplitModal');
+    if (!el || el.classList.contains('show')) return;
+    splitCancelPayment = cancelPayment;
+    $('#splitCash').value = Number(state.split.cash || 0).toFixed(2);
+    $('#splitUpi').value = Number(state.split.upi || 0).toFixed(2);
+    splitMayHide = false;
+    updateSplitSummary();
+    bootstrap.Modal.getOrCreateInstance(el, { backdrop: 'static', keyboard: false }).show();
+  }
+
   /* ---------------- Payments ---------------- */
   function bindPayments() {
     /* Customer type change re-prices the whole cart — retail ↔ wholesale rates.
@@ -1470,27 +1539,57 @@
     /* Role for the discount cap — resolved once, fail-open for admins. */
     posRole().then((r) => { state.rolePrivileged = r.privileged !== false; });
 
-    document.querySelectorAll('input[name="posPay"]').forEach((r) =>
+    document.querySelectorAll('input[name="posPay"]').forEach((r) => {
+      // Clicking an already-selected radio does not fire change; allow editing again.
+      if (r.value === 'split') r.addEventListener('click', () => {
+        if (state.payment === 'split' && r.checked) openSplitPayment();
+      });
       r.addEventListener('change', () => {
+        const before = state.payment;
         state.payment = r.value;
         if (r.value === 'credit') {
           const cust = $('#posCustomer').value;
           if (!MF.cust(cust) || MF.cust(cust).name === 'Walk-in Customer') { MF.toast('Credit sales are not allowed for Walk-in Customer', 'err', 'Payment'); $('#posPayCash').checked = true; state.payment = 'cash'; }
           else MF.toast('Due will be posted to the customer ledger', 'info', 'Credit sale');
         }
-        if (r.value === 'split') new bootstrap.Modal($('#posSplitModal')).show();
+        if (r.value === 'split') {
+          if (before !== 'split') splitPreviousPayment = before || 'cash';
+          openSplitPayment(before === 'split' ? 'split' : splitPreviousPayment);
+        }
         renderUpiPanel();
-      }));
+      });
+    });
     ensureSplitQr();
-    $('#posSplitModal')?.addEventListener('shown.bs.modal', renderSplitQr);
+    const splitEl = $('#posSplitModal');
+    splitEl.addEventListener('hide.bs.modal', e => { if (!splitMayHide) e.preventDefault(); });
+    splitEl.addEventListener('hidden.bs.modal', () => { splitMayHide = false; });
+    splitEl.addEventListener('shown.bs.modal', () => { renderSplitQr(); $('#splitCash').focus(); });
+    ['splitCash', 'splitUpi'].forEach(id => $('#' + id).addEventListener('input', updateSplitSummary));
+    const fillRemaining = (from, to) => {
+      const amount = splitPaise($('#' + from).value), total = Math.round(calcTotals().grand * 100);
+      if (amount === null || amount > total) { updateSplitSummary(); return; }
+      $('#' + to).value = ((total - amount) / 100).toFixed(2);
+      updateSplitSummary();
+    };
+    $('#splitFillUpi').addEventListener('click', () => fillRemaining('splitCash', 'splitUpi'));
+    $('#splitFillCash').addEventListener('click', () => fillRemaining('splitUpi', 'splitCash'));
+    $('#posSplitCancel').addEventListener('click', () => {
+      const prior = document.querySelector('input[name="posPay"][value="' + splitCancelPayment + '"]') || $('#posPayCash');
+      prior.checked = true;
+      state.payment = prior.value;
+      splitMayHide = true;
+      bootstrap.Modal.getInstance(splitEl).hide();
+      renderUpiPanel();
+    });
     $('#posSplitApply').addEventListener('click', () => {
-      const t = calcTotals();
-      const cash = parseFloat($('#splitCash').value) || 0;
-      const upi = parseFloat($('#splitUpi').value) || 0;
-      if (Math.abs(cash + upi - t.grand) > 0.5) { MF.toast(`Split amounts must equal Grand Total ${MF.fmt(t.grand)}`, 'warn', 'Split payment'); return; }
-      state.split = { cash, upi };
-      bootstrap.Modal.getInstance($('#posSplitModal')).hide();
-      MF.toast(`Split saved — Cash ${MF.fmt(cash)} + UPI ${MF.fmt(upi)}`, 'success', 'Split payment');
+      const b = updateSplitSummary();
+      if (!b.valid) return;
+      state.split = { cash: b.a / 100, upi: b.b / 100 };
+      state.payment = 'split';
+      $('#posPaySplit').checked = true;
+      splitMayHide = true;
+      bootstrap.Modal.getInstance(splitEl).hide();
+      MF.toast(`Split saved — Cash ${MF.fmt(state.split.cash, 2)} + UPI ${MF.fmt(state.split.upi, 2)}`, 'success', 'Split payment');
       renderUpiPanel();
     });
   }
@@ -2918,6 +3017,11 @@
       }
     }
     const t = calcTotals();
+    if (state.payment === 'split' && !splitBalance(Number(state.split.cash || 0).toFixed(2), Number(state.split.upi || 0).toFixed(2), t.grand).valid) {
+      MF.toast('The bill total changed. Please review the split before completing the sale.', 'warn', 'Split payment');
+      openSplitPayment();
+      return;
+    }
     // Cost floor first (cheaper to fix than a credit issue later at approval time).
     const loss = belowCostLines(t);
     if (loss.length) {
@@ -2981,6 +3085,9 @@
         items: state.cart.map((l) => ({ medId: l.medId, batchId: l.batchId, qty: l.qty, rate: l.rate, discPct: l.discPct, unit: l.unit || 'pack' })),
       });
       saleOk = true;
+      // All work before the reset is post-commit: even a printer or audit UI
+      // failure must never leave a completed bill on the counter for re-submission.
+      try {
       setPhase('Printing & stock sync\u2026');
       if (state.autoPrint) {
         MF.printHtml(state.printFmt === 'thermal'
@@ -3020,10 +3127,25 @@
         refreshRxPending();
       }
       if (res.balanceDue > 0) MF.toast(`${MF.fmt(res.balanceDue)} added to customer dues`, 'info', 'Credit sale');
-      state.cart = [];
-      state.tender = null;
-      state.cartIdx = -1;
-      await MF.rehydrate(); // refresh D.batches so stock levels are current
+      } finally {
+        state.cart = [];
+        state.tender = null;
+        state.cartIdx = -1;
+        state.split = { cash: 0, upi: 0 };
+        state.payment = 'cash';
+        const cashRadio = $('#posPayCash'); if (cashRadio) cashRadio.checked = true;
+        // Paint immediately, before any refresh request can stall or fail.
+        try { renderCart(); renderUpiPanel(); }
+        catch (resetError) {
+          const box = $('#posCartBody');
+          if (box) box.innerHTML = '<div class="empty-state py-5"><i class="bi bi-cart3"></i>Cart is empty.</div>';
+          console.error('Sale saved but cart repaint needs attention:', resetError);
+        }
+      }
+      try { await MF.rehydrate(); } catch (refreshError) {
+        console.warn('Sale saved, but stock refresh failed:', refreshError);
+        MF.toast('Sale saved, but stock refresh failed. Refresh before the next sale.', 'warn', 'Stock sync');
+      }
       $('#posCustomer').value = walkInId();
       // Full counter reset — nothing from this sale bleeds into the next customer:
       // doctor, attached Rx chip, Rx panel, red flags, loaded-script marker.
@@ -3056,7 +3178,13 @@
       }
     } catch (err) {
       state.tender = null;
-      MF.toast(err.message || 'Could not complete the sale.', 'danger', 'Sale failed');
+      if (saleOk) {
+        console.error('Sale was saved but follow-up processing failed:', err);
+        MF.toast('Sale saved, but a follow-up step failed. Check the invoice and refresh before the next sale.', 'warn', 'Sale saved');
+      } else {
+        console.error('Sale response failed:', err);
+        MF.toast('Sale could not be confirmed. Check Recent Sales before retrying to avoid a duplicate.', 'danger', 'Sale not confirmed');
+      }
     } finally {
       state.completing = false;
       window.removeEventListener('beforeunload', beforeUnload);

@@ -201,6 +201,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                     </select></div>
                   <div class="col-12"><label class="form-label"><i class="bi bi-chat-square-text me-1 text-success"></i>Invoice Footer Note</label><textarea class="form-control" rows="2" id="setFooterNote"></textarea></div>
                   <div class="col-12"><label class="form-label"><i class="bi bi-file-earmark-text me-1 text-success"></i>Terms &amp; Conditions (wholesale)</label><textarea class="form-control" rows="2" id="setWsTerms"></textarea></div>
+                  <div class="col-12"><label class="form-label" for="setInvSignatory"><i class="bi bi-person-check me-1 text-success"></i>Authorized signatory name (invoice details)</label><input class="form-control" id="setInvSignatory" maxlength="150" placeholder="Optional"><div class="small text-muted">Text only; does not add or verify a digital signature.</div></div>
                 </div>
                 <div class="form-check form-switch mt-3">
                   <input class="form-check-input" type="checkbox" id="setAutoPrint">
@@ -599,6 +600,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#setPrintType').value = settings.inv_print_type || 'a4';
         $('#setFooterNote').value = settings.inv_footer || '';
         $('#setWsTerms').value = settings.inv_ws_terms || '';
+        $('#setInvSignatory').value = settings.inv_signatory || '';
         $('#setAutoPrint').checked = settings.inv_auto_print === '1';
 
         /* ONE GSTIN PER STORE. tax_gstin / tax_pan / tax_home_state used to be separate editable
@@ -715,7 +717,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           payload = { ...payload,
             inv_default_payment: $('#setDefaultPayment').value, inv_rounding: $('#setRounding').value,
             inv_copies: $('#setCopies').value, inv_print_type: $('#setPrintType').value, inv_footer: $('#setFooterNote').value,
-            inv_ws_terms: $('#setWsTerms').value, inv_auto_print: $('#setAutoPrint').checked ? '1' : '0',
+            inv_ws_terms: $('#setWsTerms').value, inv_signatory: $('#setInvSignatory').value.trim(), inv_auto_print: $('#setAutoPrint').checked ? '1' : '0',
           };
         } else if (group === 'tax') {
           payload = { ...payload,
