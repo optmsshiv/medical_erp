@@ -3679,7 +3679,13 @@
     try {
       const res = await MF.Api.get('sale-audit.php?event=PENDING_RX');
       state.rxPending = (res.data && res.data.pending) || [];
-    } catch (e) { state.rxPending = []; }
+    } catch (e) {
+      const pill = $('#posRxPend');
+      if (pill) { pill.classList.add('show'); pill.classList.remove('is-idle'); pill.title = 'Could not load the Rx capture queue'; }
+      const count = $('#posRxPendTxt'); if (count) count.textContent = '!';
+      const list = $('#rpList'); if (list) list.textContent = 'Could not load pending prescriptions. Check the connection and reopen the queue.';
+      return;
+    }
     const pill = $('#posRxPend');
     if (pill) {
       const n = state.rxPending.length;
@@ -3723,75 +3729,59 @@
     box.querySelectorAll('[data-rp]').forEach((b) => b.addEventListener('click', () => rpOpenForm(+b.dataset.rp)));
   }
   let rpActive = null;
+  let rpSaving = false;
+  let rpPreviewUrl = null;
+  function rpClearPhoto() {
+    if (rpPreviewUrl) URL.revokeObjectURL(rpPreviewUrl);
+    rpPreviewUrl = null;
+    $('#rpPhoto').value = '';
+    $('#rpPhotoPreview').removeAttribute('src');
+    $('#rpPhotoPreview').hidden = true;
+  }
   function rpOpenForm(i) {
+    if (rpSaving) return;
     rpActive = state.rxPending[i] || null;
     if (!rpActive) return;
     $('#rpFormTitle').textContent = 'Capture — ' + rpActive.invoice_no;
-    // Fresh form per capture: live doctor source (same engine as the QR modal's).
+    ['rpPatient','rpAge','rpPhone'].forEach(id => { $('#' + id).value = ''; });
     $('#rpDoctor').value = '';
     MF.refillRxDoctor('#rpDoctor');
-    $('#rpDate').value = MF.today();
+    $('#rpDate').value = '';
+    $('#rpDate').max = MF.today();
+    rpClearPhoto();
     $('#rpFormWrap').hidden = false;
     setTimeout(() => $('#rpPatient').focus(), 150);
   }
   async function rpSave() {
-    if (!rpActive) return;
-    const patient = $('#rpPatient').value.trim();
-    if (!patient) { MF.toast('Patient name is needed on the register entry.', 'warn', 'Rx capture'); return; }
-    const doctorId = $('#rpDoctor').value;
-    if (!doctorId) { MF.toast('Pick the prescribing doctor.', 'warn', 'Rx capture'); return; }
-    const btn = $('#rpSave');
-    btn.disabled = true;
+    if (!rpActive || rpSaving) return;
+    const fail = (message, selector) => { MF.toast(message, 'warn', 'Rx capture'); $(selector).focus(); };
+    const patient = $('#rpPatient').value.trim(), doctor = $('#rpDoctor').value, date = $('#rpDate').value;
+    const age = $('#rpAge').value, phone = $('#rpPhone').value.trim();
+    const photo = $('#rpPhoto').files[0];
+    if (!patient) return fail('Enter the patient name on the prescription.', '#rpPatient');
+    if (!doctor) return fail('Select the prescribing doctor.', '#rpDoctor');
+    if (!date || !$('#rpDate').checkValidity()) return fail('Enter a valid prescription date, not in the future.', '#rpDate');
+    if (age !== '' && !$('#rpAge').checkValidity()) return fail('Age must be between 0 and 120.', '#rpAge');
+    if (phone && !/^[+0-9 ()-]{7,32}$/.test(phone)) return fail('Enter a valid phone number.', '#rpPhone');
+    if (!photo) return fail('Upload the prescription photo before marking captured.', '#rpPhoto');
+    if (!['image/jpeg','image/png','image/webp'].includes(photo.type) || photo.size > 6 * 1024 * 1024 || !photo.size) return fail('Choose a JPEG, PNG or WebP image up to 6 MB.', '#rpPhoto');
+    const data = new FormData();
+    Object.entries({csrf:$('#rpCsrf').value, invoice:rpActive.invoice_no, patient, doctor_id:doctor, rx_date:date, age, phone}).forEach(([key, value]) => data.append(key, value));
+    data.append('photo', photo);
+    const invoice = rpActive.invoice_no;
+    const btn = $('#rpSave'), cancel = $('#rpCancel');
+    rpSaving = true;
+    btn.disabled = true; cancel.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving…';
     try {
-      // The register demands ≥1 medicine line — rebuild them from the sale's
-      // own queued detail ("items: A x2; B x1"); the generic fallback keeps
-      // capture unblockable even if an old-shaped row is met.
-      let items = [];
-      const m = String(rpActive.detail || '').match(/items:\s*(.+?)\s*·\s*sold by/i);
-      if (m) {
-        items = m[1].split(';').map((seg) => {
-          const mm = seg.trim().match(/^(.*)\sx(\d{1,4})$/);
-          return mm ? { name: mm[1].trim(), qty: parseInt(mm[2], 10) } : null;
-        }).filter(Boolean);
-      }
-      if (!items.length) items = [{ name: 'Prescription-controlled medicines per paper Rx (see ' + rpActive.invoice_no + ')', qty: 1 }];
-      const res = await MF.Api.post('prescriptions.php', {
-        customer_id: 0, patient_name: patient,
-        patient_age: $('#rpAge').value.trim(), patient_phone: $('#rpPhone').value.trim(),
-        doctor_id: doctorId, rx_date: $('#rpDate').value || MF.today(),
-        diagnosis: 'Counter capture for ' + rpActive.invoice_no, status: 'Ready', items,
-      });
-      await MF.Api.post('sale-audit.php', {
-        event: 'RX_CAPTURED', invoiceNo: rpActive.invoice_no,
-        detail: `Prescription registered (id ${res.id ?? '—'}) against ${rpActive.invoice_no} at capture-later queue.`,
-      });
-      MF.toast(rpActive.invoice_no + ' — prescription attached, queue cleared.', 'success', 'Rx capture');
-      $('#rpFormWrap').hidden = true; rpActive = null;
-      ['rpPatient', 'rpAge', 'rpPhone'].forEach((id) => { $('#' + id).value = ''; });
+      const response = await fetch('api/v1/rx-capture.php', {method:'POST', body:data, credentials:'same-origin', headers:{'Accept':'application/json'}});
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result || result.success === false || result.ok === false || !(result.data && result.data.captured)) throw new Error((result && (result.message || result.error)) || 'Capture could not be confirmed. Refresh the queue before retrying.');
+      MF.toast(invoice + ' — prescription photo saved and captured.', 'success', 'Rx capture');
+      $('#rpFormWrap').hidden = true; rpActive = null; rpClearPhoto();
       await refreshRxPending();
-    } catch (e) {
-      MF.toast(e.message || 'Could not save the prescription entry.', 'err', 'Rx capture');
-    } finally {
-      btn.disabled = false;
-      btn.innerHTML = '<i class="bi bi-check2 me-1"></i>Attach & mark captured';
-    }
-  }
-  async function rpMarkManual() {
-    if (!rpActive) return;
-    const ok = await MF.confirm({
-      title: 'Mark captured manually?',
-      message: rpActive.invoice_no + ' will leave the queue with an audit note saying it was handled off-screen. Use only when the prescription record was fixed elsewhere.',
-      confirmText: 'Mark captured', cancelText: 'Keep it', tone: 'warning',
-    });
-    if (!ok) return;
-    try {
-      await MF.Api.post('sale-audit.php', { event: 'RX_CAPTURED', invoiceNo: rpActive.invoice_no, detail: 'Marked captured manually from the capture-later queue (record fixed off-screen).' });
-      $('#rpFormWrap').hidden = true; rpActive = null;
-      await refreshRxPending();
-    } catch (e) {
-      MF.toast(e.message || 'Could not clear this entry.', 'err', 'Rx capture');
-    }
+    } catch (e) { MF.toast(e.message || 'Capture could not be confirmed. Refresh the queue before retrying.', 'danger', 'Rx capture'); }
+    finally { rpSaving = false; btn.disabled = false; cancel.disabled = false; btn.innerHTML = '<i class="bi bi-check2 me-1"></i>Attach & mark captured'; }
   }
 
   /* ===== Scan & Send Rx — phone photo inbox =====
@@ -4153,9 +4143,10 @@
       paintRxPendingList();
       bootstrap.Modal.getOrCreateInstance($('#posRxPendModal')).show();
     });
+    $('#posRxPendModal')?.addEventListener('hide.bs.modal', e => { if (rpSaving) e.preventDefault(); });
     $('#rpSave')?.addEventListener('click', rpSave);
-    $('#rpManual')?.addEventListener('click', rpMarkManual);
-    $('#rpCancel')?.addEventListener('click', () => { $('#rpFormWrap').hidden = true; rpActive = null; });
+    $('#rpCancel')?.addEventListener('click', () => { $('#rpFormWrap').hidden = true; rpActive = null; rpClearPhoto(); });
+    $('#rpPhoto')?.addEventListener('change', () => { if (rpPreviewUrl) URL.revokeObjectURL(rpPreviewUrl); rpPreviewUrl = null; const file = $('#rpPhoto').files[0]; const valid = file && ['image/jpeg','image/png','image/webp'].includes(file.type) && file.size <= 6*1024*1024; $('#rpPhotoPreview').hidden = !valid; if (valid) { rpPreviewUrl = URL.createObjectURL(file); $('#rpPhotoPreview').src = rpPreviewUrl; } });
 
     // Held bills survive page hops: restore what was parked before boot.
     loadHeld();

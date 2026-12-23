@@ -22,7 +22,8 @@ try {
         $r = Manufacturer::query('SELECT p.id, p.rx_no, p.image_path FROM sales s LEFT JOIN prescriptions p ON p.id = s.prescription_id WHERE s.id = ' . $id . ' LIMIT 1');
         if (is_array($r) && !empty($r[0]['id'])) {
             $path = (string) ($r[0]['image_path'] ?? '');
-            $rx = ['id' => (int) $r[0]['id'], 'rx_no' => (string) ($r[0]['rx_no'] ?? ''), 'image_path' => preg_match('#^rx-inbox-store/[A-Za-z0-9._-]+$#', $path) ? $path : ''];
+            $image = preg_match('#^private-rx/[a-f0-9]{48}\.bin$#', $path) ? 'api/v1/rx-capture.php?image=' . (int) $r[0]['id'] : (preg_match('#^rx-inbox-store/[A-Za-z0-9._-]+$#', $path) ? $path : '');
+            $rx = ['id' => (int) $r[0]['id'], 'rx_no' => (string) ($r[0]['rx_no'] ?? ''), 'image_path' => $image];
         }
     } catch (Throwable $e) { $rxLinkAvailable = false; }
     $settings = ['inv_ws_terms' => '', 'inv_footer' => '', 'inv_signatory' => '', 'store_name' => ''];

@@ -70,6 +70,7 @@ $detail = (string) ($input['detail'] ?? '');
 if (strlen($detail) > 8000) $detail = substr($detail, 0, 8000);
 
 if ($event === '') Json::error('Event name is required.', 422);
+if ($event === 'RX_CAPTURED') Json::error('Capture requires the prescription details and photo. Use the Rx capture form.', 403);
 
 $esc = fn(string $s) => "'" . addslashes($s) . "'";
 try {
