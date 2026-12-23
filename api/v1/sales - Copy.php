@@ -19,13 +19,15 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $input = json_decode(file_get_contents('php://input'), true) ?? [];
 
 $customerId    = (int) ($input['customerId'] ?? 0);
+$prescriptionId = (int) ($input['prescriptionId'] ?? 0);
 $paymentMode   = $input['paymentMode'] ?? 'cash';
 $globalDiscPct = min(100, max(0, (float) ($input['globalDiscPct'] ?? 0)));
 $splitCash     = (float) ($input['splitCash'] ?? 0);
 $splitUpi      = (float) ($input['splitUpi'] ?? 0);
 $items         = $input['items'] ?? [];
 
-if (!$customerId || !Customer::find($customerId)) {
+$saleCustomerRecord = $customerId ? Customer::find($customerId) : null;
+if (!$saleCustomerRecord) {
     Json::error('Select a customer.', 422);
 }
 if (!in_array($paymentMode, ['cash', 'upi', 'card', 'credit', 'split'], true)) {
@@ -39,6 +41,17 @@ $pdo = Tenant::db();
 
 try {
     $pdo->beginTransaction();
+
+    if ($prescriptionId > 0) {
+        $rxStmt = $pdo->prepare('SELECT id, customer_id, status FROM prescriptions WHERE id = :id FOR UPDATE');
+        $rxStmt->execute(['id' => $prescriptionId]);
+        $rx = $rxStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$rx) throw new RuntimeException('Selected prescription was not found.');
+        $saleCustomer = Customer::find($customerId);
+        $isWalkIn = strtolower(trim((string) ($saleCustomer['name'] ?? ''))) === 'walk-in customer';
+        if (!$isWalkIn && (int) ($rx['customer_id'] ?? 0) !== $customerId) throw new RuntimeException('The prescription does not belong to the selected customer.');
+        if (strtolower(trim((string) ($rx['status'] ?? ''))) === 'dispensed') throw new RuntimeException('This prescription has already been dispensed.');
+    }
 
     $lines = [];
     $subtotal = 0.0;
@@ -57,6 +70,16 @@ try {
         $medicine = Medicine::find($medId);
         if (!$medicine) {
             continue;
+        }
+        // Enforce on the server too: a modified client cannot post an H1 sale
+        // against any duplicate/default walk-in account.
+        $schedule = strtoupper(trim((string) ($medicine['schedule_class'] ?? '')));
+        $schedule = preg_replace('/^SCHEDULE\s+/', '', $schedule);
+        if (preg_match('/^H1(?![A-Z0-9])/', $schedule)) {
+            $customerName = trim((string) ($saleCustomerRecord['name'] ?? ''));
+            if ($customerName === '' || preg_match('/^walk[\s-]*in(?:\s+customer)?$/i', $customerName)) {
+                throw new RuntimeException('Select a named customer for Schedule H1 medicine. Walk-in is not allowed.');
+            }
         }
 
         // Lock the batch row so two simultaneous sales can't both oversell it.
@@ -181,6 +204,13 @@ try {
 
     $invoiceNo = 'INV-' . date('y') . '-' . str_pad((string) $saleId, 4, '0', STR_PAD_LEFT);
     Sale::update($saleId, ['invoice_no' => $invoiceNo]);
+    if ($prescriptionId > 0) {
+        // Link and dispense inside the same transaction as the sale and stock updates.
+        $linkStmt = $pdo->prepare('UPDATE sales SET prescription_id = :rx WHERE id = :id');
+        $linkStmt->execute(['rx' => $prescriptionId, 'id' => $saleId]);
+        $dispense = $pdo->prepare("UPDATE prescriptions SET status = 'Dispensed' WHERE id = :id");
+        $dispense->execute(['id' => $prescriptionId]);
+    }
 
     foreach ($lines as $line) {
         SaleItem::create([

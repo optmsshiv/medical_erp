@@ -46,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                          WHERE a.event = 'RX_CAPTURE_PENDING'
                            AND NOT EXISTS (
                                SELECT 1 FROM sale_audit b
-                                WHERE b.event = 'RX_CAPTURED' AND b.invoice_no = a.invoice_no
+                                WHERE b.event IN ('RX_CAPTURED', 'RX_CAPTURED_MANUAL') AND b.invoice_no = a.invoice_no
                            )
                          ORDER BY a.created_at DESC
                          LIMIT 100");
@@ -70,6 +70,7 @@ $detail = (string) ($input['detail'] ?? '');
 if (strlen($detail) > 8000) $detail = substr($detail, 0, 8000);
 
 if ($event === '') Json::error('Event name is required.', 422);
+if (in_array($event, ['RX_CAPTURED', 'RX_CAPTURED_MANUAL'], true)) Json::error('Capture requires the prescription details and photo. Use the Rx capture form.', 403);
 
 $esc = fn(string $s) => "'" . addslashes($s) . "'";
 try {

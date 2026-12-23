@@ -41,8 +41,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     try {
         $kind = strtoupper(trim((string) ($_GET['event'] ?? '')));
         if ($kind === 'PENDING_RX') {
-            $rows = qr("SELECT a.invoice_no, a.detail, a.created_at
+            $rows = qr("SELECT a.invoice_no, a.detail, a.created_at,
+                               s.id AS sale_id, s.customer_id,
+                               COALESCE(NULLIF(ctx.customer_name,''), c.name, '') AS customer_name,
+                               COALESCE(NULLIF(ctx.customer_phone,''), c.phone, '') AS customer_phone,
+                               COALESCE(ctx.doctor_id, s.doctor_id) AS doctor_id,
+                               COALESCE(NULLIF(ctx.doctor_name,''), d.name, '') AS doctor_name,
+                               COALESCE(ctx.cashier_name,'') AS cashier_name,
+                               CASE WHEN ctx.sale_id IS NULL THEN 0 ELSE 1 END AS context_snapshot
                           FROM sale_audit a
+                          LEFT JOIN sales s ON s.invoice_no = a.invoice_no
+                          LEFT JOIN rx_capture_context ctx ON ctx.sale_id = s.id
+                          LEFT JOIN customers c ON c.id = s.customer_id
+                          LEFT JOIN doctors d ON d.id = COALESCE(ctx.doctor_id, s.doctor_id)
                          WHERE a.event = 'RX_CAPTURE_PENDING'
                            AND NOT EXISTS (
                                SELECT 1 FROM sale_audit b

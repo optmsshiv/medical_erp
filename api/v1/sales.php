@@ -20,6 +20,8 @@ $input = json_decode(file_get_contents('php://input'), true) ?? [];
 
 $customerId    = (int) ($input['customerId'] ?? 0);
 $prescriptionId = (int) ($input['prescriptionId'] ?? 0);
+$doctorId = (int) ($input['doctorId'] ?? 0);
+$capturePending = !empty($input['rxCapturePending']);
 $paymentMode   = $input['paymentMode'] ?? 'cash';
 $globalDiscPct = min(100, max(0, (float) ($input['globalDiscPct'] ?? 0)));
 $splitCash     = (float) ($input['splitCash'] ?? 0);
@@ -41,6 +43,16 @@ $pdo = Tenant::db();
 
 try {
     $pdo->beginTransaction();
+    $doctorName = '';
+    if ($doctorId > 0) {
+        $doctorStmt = $pdo->prepare('SELECT name FROM doctors WHERE id = ? LIMIT 1');
+        $doctorStmt->execute([$doctorId]);
+        $doctorRow = $doctorStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$doctorRow) throw new RuntimeException('Selected doctor was not found.');
+        $doctorName = (string) $doctorRow['name'];
+    }
+    if ($capturePending && $prescriptionId > 0) throw new RuntimeException('An attached prescription cannot also be marked capture-later.');
+    $queueCodes = []; $queueItems = [];
 
     if ($prescriptionId > 0) {
         $rxStmt = $pdo->prepare('SELECT id, customer_id, status FROM prescriptions WHERE id = :id FOR UPDATE');
@@ -133,6 +145,10 @@ try {
         $discount += $lineDisc;
         $gstAmount += $lineGst;
 
+        if ($capturePending && (!empty($medicine['rx_required']) || preg_match('/^(H1|H|X|NDPS)(?![A-Z0-9])/', $schedule))) {
+            $queueCodes[] = $schedule !== '' ? $schedule : 'Rx item';
+            $queueItems[] = (string)($medicine['name'] ?? 'Medicine') . ' x' . $qty;
+        }
         $lines[] = [
             'medId' => $medId, 'batchId' => $batchId, 'batchNo' => $batch['batch_no'],
             'qty' => $qty, 'rate' => $rate, 'discPct' => $discPct, 'gstPct' => $gstPct, 'amount' => $net,
@@ -184,6 +200,7 @@ try {
 
     $saleId = Sale::create([
         'customer_id'  => $customerId,
+        'doctor_id'    => $doctorId > 0 ? $doctorId : null,
         'invoice_no'   => 'PENDING', // filled in right below, once we have the id
         'sale_date'    => date('Y-m-d'),
         'subtotal'     => $subtotal,
@@ -204,6 +221,18 @@ try {
 
     $invoiceNo = 'INV-' . date('y') . '-' . str_pad((string) $saleId, 4, '0', STR_PAD_LEFT);
     Sale::update($saleId, ['invoice_no' => $invoiceNo]);
+    if ($capturePending) {
+        if (!$queueItems) throw new RuntimeException('No prescription-controlled item found for capture-later.');
+        $actor = Auth::user(); $actor = is_array($actor) ? $actor : [];
+        $cashier = trim((string)($actor['name'] ?? ''));
+        if ($cashier === '') $cashier = trim((string)($actor['email'] ?? ''));
+        $clip = function($v, $n) { $v = trim((string)$v); return function_exists('mb_substr') ? mb_substr($v, 0, $n) : substr($v, 0, $n); };
+        $st = $pdo->prepare('INSERT INTO rx_capture_context (sale_id, customer_name, customer_phone, doctor_id, doctor_name, cashier_name) VALUES (?, ?, ?, ?, ?, ?)');
+        $st->execute([$saleId, $clip($saleCustomerRecord['name'] ?? '',150), $clip($saleCustomerRecord['phone'] ?? '',32), $doctorId ?: null, $clip($doctorName,150), $clip($cashier,150)]);
+        $detail = 'schedules: ' . implode(', ', array_unique($queueCodes)) . ' · items: ' . implode('; ', $queueItems) . ' · queued for capture';
+        $st = $pdo->prepare("INSERT INTO sale_audit (invoice_no, event, detail) VALUES (?, 'RX_CAPTURE_PENDING', ?)");
+        $st->execute([$invoiceNo, $clip($detail,8000)]);
+    }
     if ($prescriptionId > 0) {
         // Link and dispense inside the same transaction as the sale and stock updates.
         $linkStmt = $pdo->prepare('UPDATE sales SET prescription_id = :rx WHERE id = :id');
