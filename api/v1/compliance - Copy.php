@@ -61,7 +61,7 @@ try {
     $rows = cqr("SELECT s.id AS sale_id, s.invoice_no, s.sale_date, s.created_at,
             {$patientSel} AS patient_name, COALESCE(c.phone, '') AS patient_phone,
             COALESCE(c.address, '') AS patient_address,
-            COALESCE(d.name, '') AS doctor_name, COALESCE(d.reg_no, '') AS doctor_reg_no,
+            COALESCE(d.name, '') AS doctor_name, COALESCE(d.reg_no, '') AS doctor_reg_no, s.doctor_id, s.prescription_id, p.image_path AS rx_image_path,
             m.name AS medicine_name, COALESCE(m.schedule_class, '') AS schedule_class,
             COALESCE(b.batch_no, '') AS batch_no,
             b.expiry_date AS expiry_date,
@@ -72,6 +72,7 @@ try {
         LEFT JOIN batches b ON b.id = si.batch_id
         LEFT JOIN customers c ON c.id = s.customer_id
         LEFT JOIN doctors d ON d.id = s.doctor_id
+        LEFT JOIN prescriptions p ON p.id = s.prescription_id
         LEFT JOIN (
             SELECT sale_item_id, COALESCE(SUM(qty), 0) AS returned
             FROM sales_return_items GROUP BY sale_item_id
@@ -83,11 +84,17 @@ try {
              later, so compare strictly against the day after. */
           AND s.sale_date >= :from AND s.sale_date < DATE_ADD(:to, INTERVAL 1 DAY)
         ORDER BY s.sale_date ASC, s.id ASC, si.id ASC
-        LIMIT 5000", ['from' => $from, 'to' => $to]);
+        LIMIT 5001", ['from' => $from, 'to' => $to]);
 } catch (Throwable $e) {
     Json::error('Could not read the register from the sales ledger.', 500);
 }
 
+$truncated = count($rows) > 5000;
+if ($truncated) {
+    $lastSale = (int) $rows[5000]['sale_id'];
+    $rows = array_slice($rows, 0, 5000);
+    while ($rows && (int) end($rows)['sale_id'] === $lastSale) array_pop($rows);
+}
 $out = [];
 $summary = [
     'entries' => 0,
@@ -114,9 +121,16 @@ foreach ($rows as $r) {
     if ($doctor === '') { $summary['missing_doctor']++; }
     if ($patient === '') { $summary['missing_patient']++; }
 
+    $rxPath = (string) ($r['rx_image_path'] ?? '');
+    $rxId = (int) ($r['prescription_id'] ?? 0);
+    $rxUrl = preg_match('#^private-rx/[a-f0-9]{48}\.bin$#', $rxPath) ? 'api/v1/rx-capture.php?image=' . $rxId : (preg_match('#^rx-inbox-store/[A-Za-z0-9._-]+$#', $rxPath) ? $rxPath : '');
     $out[] = [
         'sale_id' => (int) ($r['sale_id'] ?? 0),
         'invoice_no' => (string) ($r['invoice_no'] ?? ''),
+        'doctor_id' => (int) ($r['doctor_id'] ?? 0),
+        'prescription_id' => $rxId,
+        'prescription_image_url' => $rxUrl,
+        'prescription_image_recorded' => $rxPath !== '',
         'sale_date' => cDay($r['sale_date'] ?? '', ''),
         'sale_time' => substr((string) ($r['created_at'] ?? ''), 11, 5),
         'patient_name' => $patient,
@@ -138,5 +152,6 @@ $summary['medicines'] = count($medSet);
 Json::ok(['data' => [
     'rows' => $out,
     'summary' => $summary,
+    'truncated' => $truncated,
     'period' => ['from' => $from, 'to' => $to, 'cls' => $cls === 'h1' || $cls === 'x' ? $cls : 'all'],
 ]]);

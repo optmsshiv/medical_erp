@@ -1,5 +1,6 @@
 <?php
 session_start();
+if (empty($_SESSION['rx_compliance_csrf'])) $_SESSION['rx_compliance_csrf'] = bin2hex(random_bytes(32));
 require __DIR__ . '/middleware/tenant.php';
 require __DIR__ . '/middleware/auth.php';
 if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/MenuGate.php'; MenuGate::enforce(); }  // roles matrix + platform kill-switch — typed URLs obey
@@ -99,24 +100,23 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <table class="table table-mf cr-table mb-0">
               <thead><tr>
                 <th style="width:44px">Sr</th>
-                <th>Date</th>
                 <th>Patient Name</th>
                 <th>Prescribing Doctor</th>
-                <th>Medicine</th>
-                <th>Batch</th>
-                <th class="text-end">Qty Sold</th>
+                <th>Medicines, batches &amp; quantities</th>
                 <th>Bill Ref</th>
+                <th>Prescription</th>
                 <th>Check</th>
               </tr></thead>
               <tbody id="crBody"></tbody>
             </table>
           </div>
-          <p class="cr-note"><i class="bi bi-shield-check me-1"></i>Rows are the sales-ledger truth: billed units of medicines tagged H1 / X on the medicine master (tagging lives on the <a href="schedules.php">Schedule / Class</a> page). Patient = recorded billing customer; prescriber = doctor recorded at checkout. Gaps are flagged, never filled in — fix them at the source before an inspection, not on paper.</p>
+          <p class="cr-note"><i class="bi bi-shield-check me-1"></i>Each screen row groups one invoice; exports remain individual register entries. The check covers patient, prescriber and batch only, not legal compliance. Data is sales-ledger truth: billed units of medicines tagged H1 / X on the medicine master (tagging lives on the <a href="schedules.php">Schedule / Class</a> page). Patient = recorded billing customer; prescriber = doctor recorded at checkout. Gaps are flagged, never filled in — fix them at the source before an inspection, not on paper.</p>
         </div>
       </main>
     </div>
   </div>
 
+  <div class="modal fade" id="crAttachModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><form id="crAttachForm"><div class="modal-header"><h2 class="modal-title fs-5">Attach prescription</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"><input type="hidden" id="crCsrf" value="<?= htmlspecialchars($_SESSION['rx_compliance_csrf'], ENT_QUOTES, 'UTF-8') ?>"><div id="crAttachInvoice" class="mb-2 fw-bold"></div><div id="crDetails"><p class="small text-muted">No prescription is linked. Enter details from the actual prescription; verify the preselected prescriber. This creates a record linked to this sale.</p><label class="form-label">Patient name *</label><input id="crPatient" class="form-control mb-2" maxlength="150"><label class="form-label">Prescriber *</label><select id="crDoctor" class="form-select mb-2"><option value="">Select doctor</option></select><label class="form-label">Prescription date *</label><input id="crRxDate" type="date" class="form-control mb-3"></div><div class="d-flex gap-3 mb-2"><label><input name="crSource" type="radio" value="upload" checked> Upload photo</label><label><input name="crSource" type="radio" value="qr"> QR inbox</label></div><div id="crUpload"><input id="crPhoto" type="file" class="form-control" accept="image/jpeg,image/png,image/webp"><small class="text-muted">JPEG, PNG or WebP; maximum 6 MB.</small></div><div id="crQr" hidden><div class="d-flex gap-2"><select id="crInbox" class="form-select"><option value="">Select a QR photo</option></select><button class="btn btn-light" type="button" id="crInboxRefresh">Refresh</button></div><small class="text-muted">Check that the image belongs to this patient.</small></div><img id="crPreview" alt="Prescription preview" hidden style="max-width:100%;max-height:220px;margin-top:12px;object-fit:contain"><div id="crAttachError" class="text-danger small mt-2" role="alert"></div></div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" id="crAttachSave" class="btn btn-primary">Attach</button></div></form></div></div></div>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="assets/js/data.js"></script>
   <script src="assets/js/config.js"></script>
@@ -134,7 +134,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       const fyStart = () => { const d = new Date(); const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return y + '-04-01'; };
       const hm = (r) => { const t = String(r.sale_time || '').slice(0, 5); return t && t !== '00:00' ? t : ''; };
 
-      const state = { from: fyStart(), to: todayStr(), cls: 'all', rows: [], summary: {}, busy: false, me: '' };
+      const state = { from: fyStart(), to: todayStr(), cls: 'all', rows: [], summary: {}, busy: false, me: '', truncated: false };
       try { MF.Api.get('whoami.php').then((r) => { const u = (r && r.data) || {}; state.me = u.name || ''; }).catch(() => {}); } catch (e) { }
 
       /* ---------------- data ---------------- */
@@ -147,14 +147,14 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           const res = await MF.Api.get(`compliance.php?from=${encodeURIComponent(state.from)}&to=${encodeURIComponent(state.to)}&cls=${encodeURIComponent(state.cls)}`);
           const data = res.data || {};
           state.rows = data.rows || [];
-          state.summary = data.summary || {};
+          state.summary = data.summary || {}; state.truncated = !!data.truncated;
         } catch (e) {
           if (e.message !== 'demo') MF.toast(e.message || 'Could not load the register.', 'danger');
-          state.rows = []; state.summary = {};
+          state.rows = []; state.summary = {}; state.truncated = false;
         } finally {
           state.busy = false;
           renderStats(); renderBody();
-          $('#crExcel').disabled = $('#crPdf').disabled = !state.rows.length;
+          $('#crExcel').disabled = $('#crPdf').disabled = !state.rows.length || state.truncated;
         }
       }
 
@@ -174,31 +174,27 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (!r.doctor_name) gaps.push('no prescriber');
         if (!r.patient_name) gaps.push('walk-in');
         if (!r.batch_no) gaps.push('no batch');
-        if (!gaps.length) return '<span class="cr-gap ok"><i class="bi bi-check-circle-fill"></i>Complete</span>';
+        if (!gaps.length) return '<span class="cr-gap ok"><i class="bi bi-check-circle-fill"></i>Ledger fields present</span>';
         return gaps.map((g) => `<span class="cr-gap warn"><i class="bi bi-exclamation-triangle-fill"></i>${g}</span>`).join(' ');
       }
 
       function renderBody() {
         const host = $('#crBody');
-        if (state.busy && !state.rows.length) {
-          host.innerHTML = '<tr><td colspan="9"><div class="empty-state"><i class="bi bi-arrow-repeat"></i>Reading the sales ledger…</div></td></tr>';
-          $('#crCount').textContent = '';
-          return;
-        }
-        $('#crCount').textContent = state.rows.length ? state.rows.length + ' register entr' + (state.rows.length === 1 ? 'y' : 'ies') : '';
-        host.innerHTML = state.rows.map((r, i) => `
-          <tr>
-            <td class="cr-num" style="color:#8B9BB0">${i + 1}</td>
-            <td class="cr-num"><div>${r.sale_date ? MF.fmtDate(r.sale_date) : '—'}</div>${hm(r) ? `<span class="cr-mut">${hm(r)}</span>` : ''}</td>
-            <td>${r.patient_name ? `<span class="cr-name">${MF.esc(r.patient_name)}</span>${r.patient_phone ? `<span class="cr-mut"><i class="bi bi-telephone" style="font-size:.62rem"></i> ${MF.esc(r.patient_phone)}</span>` : ''}${r.patient_address ? `<span class="cr-mut">${MF.esc(r.patient_address)}</span>` : ''}` : '<span class="text-2">—</span>'}</td>
-            <td>${r.doctor_name ? `<span class="cr-name">${MF.esc(r.doctor_name)}</span>${r.doctor_reg_no ? `<span class="cr-mut">Reg ${MF.esc(r.doctor_reg_no)}</span>` : ''}` : '<span class="text-2">—</span>'}</td>
-            <td><span class="cr-name">${MF.esc(r.medicine_name)}</span> <span class="cr-sq ${r.schedule_class === 'X' ? 'x' : 'h1'}">${MF.esc(r.schedule_class || '?')}</span>${expBadge(r)}</td>
-            <td class="cr-num">${r.batch_no ? MF.esc(r.batch_no) : '<span class="text-2">—</span>'}</td>
-            <td class="text-end cr-num fw-bold">${MF.num(r.qty)}${r.returned > 0 ? `<span class="cr-mut" style="color:#B45309">−${MF.num(r.returned)} ret</span>` : ''}</td>
-            <td><a class="cr-sq" style="text-decoration:none;color:var(--mf-primary-dark)" href="sales-invoices.php?invoice=${encodeURIComponent(r.invoice_no)}" title="Open this bill">${MF.esc(r.invoice_no || '—')}</a></td>
-            <td>${gapChip(r)}</td>
-          </tr>`).join('') || '<tr><td colspan="9"><div class="empty-state"><i class="bi bi-clipboard2-pulse"></i>No H1 / X sales recorded in this period.</div></td></tr>';
+        if (state.busy && !state.rows.length) { host.innerHTML = '<tr><td colspan="7">Reading the sales ledger…</td></tr>'; return; }
+        const groups = new Map(); state.rows.forEach(r => { if (!groups.has(r.sale_id)) groups.set(r.sale_id, []); groups.get(r.sale_id).push(r); });
+        $('#crCount').textContent = state.truncated ? 'Partial: over 5,000 line items. Narrow the date range; exports disabled.' : `${groups.size} invoices · ${state.rows.length} register entries`;
+        host.innerHTML = [...groups.values()].map((lines, i) => { const r = lines[0]; const g = {...r, batch_no:lines.every(x => x.batch_no) ? 'all' : ''};
+          const image = r.prescription_image_url ? `<a href="${MF.esc(r.prescription_image_url)}" target="_blank" rel="noopener">View photo</a>` : r.prescription_image_recorded ? '<span class="cr-mut">Image recorded; unsupported format</span>' : `<button class="btn btn-sm btn-outline-primary" type="button" data-cr-attach="${r.sale_id}">Attach</button>`;
+          return `<tr><td>${i+1}</td><td>${r.patient_name ? `<span class="cr-name">${MF.esc(r.patient_name)}</span>${r.patient_phone ? `<span class="cr-mut">${MF.esc(r.patient_phone)}</span>` : ''}` : '—'}</td><td>${r.doctor_name ? `<span class="cr-name">${MF.esc(r.doctor_name)}</span>${r.doctor_reg_no ? `<span class="cr-mut">Reg ${MF.esc(r.doctor_reg_no)}</span>` : ''}` : '—'}</td><td>${lines.map(x => `<div class="mb-2"><span class="cr-name">${MF.esc(x.medicine_name)}</span> <span class="cr-sq ${x.schedule_class === 'X' ? 'x' : 'h1'}">${MF.esc(x.schedule_class || '?')}</span>${expBadge(x)}<span class="cr-mut">Batch ${MF.esc(x.batch_no || '—')} · Sold ${MF.num(x.qty)}${x.returned > 0 ? ` · Returned ${MF.num(x.returned)}` : ''}</span></div>`).join('')}</td><td><a href="sales-invoices.php?invoice=${encodeURIComponent(r.invoice_no)}">${MF.esc(r.invoice_no || '—')}</a></td><td>${image}${r.prescription_id ? `<span class="cr-mut">Rx #${MF.esc(r.prescription_id)}</span>` : ''}</td><td>${gapChip(g)}<span class="cr-mut">${r.sale_date ? MF.esc(MF.fmtDate(r.sale_date)) : '—'}${hm(r) ? ' · ' + MF.esc(hm(r)) : ''}</span></td></tr>`;
+        }).join('') || '<tr><td colspan="7">No H1 / X sales recorded in this period.</td></tr>';
       }
+      let crActive = null, crInboxRows = [], crPreviewUrl = '';
+      const source = () => document.querySelector('input[name="crSource"]:checked').value;
+      function preview() { if (crPreviewUrl) URL.revokeObjectURL(crPreviewUrl); crPreviewUrl=''; const img=$('#crPreview'); img.hidden=true; img.removeAttribute('src'); $('#crUpload').hidden=source()!=='upload'; $('#crQr').hidden=source()!=='qr'; if (source()==='upload') { const f=$('#crPhoto').files[0]; if (f && ['image/jpeg','image/png','image/webp'].includes(f.type) && f.size <= 6*1024*1024) { crPreviewUrl=URL.createObjectURL(f); img.src=crPreviewUrl; img.hidden=false; } } else { const r=crInboxRows.find(x=>String(x.id)===$('#crInbox').value); if(r && /^rx-inbox-store\/[A-Za-z0-9._-]+$/.test(r.image_path || '')) { img.src=r.image_path; img.hidden=false; } } }
+      async function inbox() { $('#crInbox').innerHTML='<option value="">Loading…</option>'; try { const res=await MF.Api.get('rx-inbox.php?action=pending'); crInboxRows=(res.data && res.data.inbox)||[]; $('#crInbox').innerHTML='<option value="">Select a QR photo</option>'+crInboxRows.map(r=>`<option value="${MF.esc(r.id)}">${MF.esc(r.created_at || '')} · ${MF.esc(r.sender_phone || 'No phone')} · #${MF.esc(r.id)}</option>`).join(''); } catch(e) { $('#crInbox').innerHTML='<option value="">Inbox unavailable — refresh</option>'; } preview(); }
+      $('#crBody').addEventListener('click', async e => { const b=e.target.closest('[data-cr-attach]'); if(!b) return; crActive=state.rows.find(r=>String(r.sale_id)===b.dataset.crAttach); if(!crActive) return; $('#crAttachForm').reset(); $('#crAttachError').textContent=''; $('#crAttachInvoice').textContent='Invoice '+crActive.invoice_no; $('#crDetails').hidden=!!crActive.prescription_id; $('#crPatient').value=''; $('#crDoctor').innerHTML='<option value="">Select doctor</option>'; $('#crRxDate').max=todayStr(); preview(); bootstrap.Modal.getOrCreateInstance($('#crAttachModal')).show(); if(!crActive.prescription_id) try { const res=await MF.Api.get('doctors.php'); const rows=Array.isArray(res.data) ? res.data : ((res.data && res.data.doctors)||[]); $('#crDoctor').innerHTML='<option value="">Select doctor</option>'+rows.map(d=>`<option value="${MF.esc(d.id)}">${MF.esc(d.name)}</option>`).join(''); $('#crDoctor').value=String(crActive.doctor_id || ''); } catch(e) { $('#crAttachError').textContent='Could not load doctors; retry.'; } });
+      document.querySelectorAll('input[name="crSource"]').forEach(el=>el.addEventListener('change',()=>{ preview(); if(source()==='qr') inbox(); })); $('#crInboxRefresh').addEventListener('click',inbox); $('#crInbox').addEventListener('change',preview); $('#crPhoto').addEventListener('change',preview);
+      $('#crAttachForm').addEventListener('submit',async e=>{ e.preventDefault(); if(!crActive) return; const error=$('#crAttachError'); error.textContent=''; const form=new FormData(); form.append('csrf',$('#crCsrf').value); form.append('sale_id',crActive.sale_id); if(!crActive.prescription_id) { if(!$('#crPatient').value.trim() || !$('#crDoctor').value || !$('#crRxDate').value) {error.textContent='Enter patient, prescriber and the actual prescription date.'; return;} form.append('patient',$('#crPatient').value.trim()); form.append('doctor_id',$('#crDoctor').value); form.append('rx_date',$('#crRxDate').value); } if(source()==='qr') {if(!$('#crInbox').value){error.textContent='Select a QR photo.'; return;} form.append('inbox_id',$('#crInbox').value);} else {const f=$('#crPhoto').files[0]; if(!f || !['image/jpeg','image/png','image/webp'].includes(f.type) || !f.size || f.size>6*1024*1024){error.textContent='Choose a JPEG, PNG or WebP photo up to 6 MB.';return;} form.append('photo',f);} $('#crAttachSave').disabled=true; try {const resp=await fetch(MF.Api.base+'/rx-sale-attach.php',{method:'POST',credentials:'same-origin',headers:{Accept:'application/json'},body:form}); const data=await resp.json(); if(!resp.ok || !data.ok) throw new Error(data.error || 'Could not attach photo.'); bootstrap.Modal.getOrCreateInstance($('#crAttachModal')).hide(); await load(); } catch(err){error.textContent=err.message || 'Could not attach photo.';} finally {$('#crAttachSave').disabled=false;} });
 
       /* ---------------- range + class chips ---------------- */
       function applyRange(kind) {

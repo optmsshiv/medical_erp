@@ -23,6 +23,18 @@ try {
         $st=$pdo->prepare('SELECT id, image_path, patient_name, doctor_id, rx_date FROM prescriptions WHERE id=? FOR UPDATE'); $st->execute([$rxId]); $rx=$st->fetch(PDO::FETCH_ASSOC);
         if (!$rx) { $pdo->rollBack(); Json::error('The linked prescription is unavailable. Correct the link before attaching.',409); }
         if (trim((string)($rx['image_path']??''))!=='') { $pdo->rollBack(); Json::error('A prescription image is already recorded. Refresh the report.',409); }
+        $editPatient = ($_POST['patient_edited'] ?? '') === '1'; $editDoctor = ($_POST['doctor_edited'] ?? '') === '1';
+        if (($editPatient && (string)($rx['patient_name'] ?? '') !== (string)($_POST['original_patient'] ?? '')) || ($editDoctor && (int)($rx['doctor_id'] ?? 0) !== (int)($_POST['original_doctor_id'] ?? 0))) { $pdo->rollBack(); Json::error('Prescription details changed in another session. Reload and try again.',409); }
+        $patient = $editPatient ? trim((string)($_POST['patient'] ?? '')) : (string)($rx['patient_name'] ?? '');
+        $doctor = $editDoctor ? (int)($_POST['doctor_id'] ?? 0) : (int)($rx['doctor_id'] ?? 0);
+        $len = function_exists('mb_strlen') ? mb_strlen($patient) : strlen($patient);
+        if (($editPatient && ($patient === '' || $len > 150)) || ($editDoctor && !$doctor)) { $pdo->rollBack(); Json::error('Enter a valid patient and prescriber.',422); }
+        if ($editDoctor) { $st=$pdo->prepare('SELECT id FROM doctors WHERE id=?'); $st->execute([$doctor]); if (!$st->fetchColumn()) { $pdo->rollBack(); Json::error('Select a valid doctor.',422); } }
+        if ($editPatient || $editDoctor) {
+            $st=$pdo->prepare('UPDATE prescriptions SET patient_name=?, doctor_id=? WHERE id=?'); $st->execute([$patient,$doctor ?: null,$rxId]);
+            $rx['patient_name']=$patient; $rx['doctor_id']=$doctor;
+        }
+
     } else {
         $patient=trim((string)($_POST['patient']??'')); $doctor=(int)($_POST['doctor_id']??0); $date=trim((string)($_POST['rx_date']??''));
         $d=DateTime::createFromFormat('!Y-m-d',$date); $len=function_exists('mb_strlen') ? mb_strlen($patient) : strlen($patient);
@@ -54,6 +66,6 @@ try {
     $st=$pdo->prepare("SELECT id FROM sale_audit WHERE invoice_no=? AND event IN ('RX_CAPTURED','RX_CAPTURED_MANUAL') LIMIT 1"); $st->execute([$sale['invoice_no']]); $resolved=(bool)$st->fetchColumn();
     if ($pending && !$resolved && $rx && (empty($rx['patient_name']) || empty($rx['doctor_id']) || empty($rx['rx_date']))) throw new RuntimeException('Existing linked prescription has incomplete patient, doctor or date.');
     $event=($pending && !$resolved) ? 'RX_CAPTURED' : 'RX_ATTACHMENT_ADDED';
-    $st=$pdo->prepare('INSERT INTO sale_audit (invoice_no,event,detail) VALUES (?,?,?)'); $st->execute([$sale['invoice_no'],$event,'Prescription image added to linked prescription id '.$rxId.' from compliance register.']);
+    $st=$pdo->prepare('INSERT INTO sale_audit (invoice_no,event,detail) VALUES (?,?,?)'); $st->execute([$sale['invoice_no'],$event,'Prescription image added to linked prescription id '.$rxId.' from compliance register.' . (!empty($editPatient) || !empty($editDoctor) ? ' Prescription patient/prescriber edited during attachment.' : '')]);
     $pdo->commit(); $committed=true; Json::ok(['data'=>['attached'=>true,'prescription_id'=>$rxId,'queue_resolved'=>$event==='RX_CAPTURED']]);
 } catch(Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); if (!$committed && $file && is_file($file)) @unlink($file); error_log('[rx-sale-attach] '.$e->getMessage()); Json::error('Could not attach the image. Check the prescription details, storage and pending queue; refresh before retrying.',422); }
