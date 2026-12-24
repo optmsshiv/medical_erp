@@ -100,14 +100,13 @@ if (!Auth::check()) Json::error('Not authenticated.', 401);
 $id = (int) ($input['id'] ?? 0);
 if (!$id) Json::error('Missing inbox id.', 422);
 
-if ($action === 'claim' || $action === 'dismiss') {
-    $val = $action === 'claim' ? 1 : 2;
+if ($action === 'claim') Json::error('Use the secure attachment flow to claim an image.', 409);
+if ($action === 'dismiss') {
     try {
-        qrInbox('UPDATE rx_inbox SET claimed = ' . $val . ' WHERE id = ' . $id);
-        Json::ok(['data' => ['id' => $id, 'claimed' => $val]]);
-    } catch (Throwable $e) {
-        Json::error('Inbox update failed.', 500);
-    }
+        $pdo = Tenant::db(); $st = $pdo->prepare('UPDATE rx_inbox SET claimed=2 WHERE id=? AND claimed=0'); $st->execute([$id]);
+        if ($st->rowCount() !== 1) Json::error('Photo is no longer pending.', 409);
+        Json::ok(['data' => ['id' => $id, 'claimed' => 2]]);
+    } catch (Throwable $e) { Json::error('Inbox update failed.', 500); }
 }
 
 // Cashier can enrich a pending photo with the sender's number (they asked in-shop)

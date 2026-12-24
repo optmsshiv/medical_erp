@@ -302,6 +302,7 @@ if ($method === 'POST') {
         Json::error('Add at least one medicine.', 422);
     }
 
+    if (trim((string) ($input['image_path'] ?? '')) !== '') Json::error('Use the secure QR attachment flow to add an image.', 422);
     try {
         $rxNo = nextRxNo();
         $ageSql = $age > 0 ? (string) $age : 'NULL';

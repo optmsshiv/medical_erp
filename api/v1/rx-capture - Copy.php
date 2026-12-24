@@ -53,7 +53,7 @@ try {
     $sale = $sales[0];
     $st = $pdo->prepare("SELECT id FROM sale_audit WHERE invoice_no = ? AND event = 'RX_CAPTURE_PENDING' LIMIT 1"); $st->execute([$invoice]);
     if (!$st->fetchColumn()) throw new RuntimeException('This invoice is not in the capture queue.');
-    $st = $pdo->prepare("SELECT id FROM sale_audit WHERE invoice_no = ? AND event = 'RX_CAPTURED' LIMIT 1"); $st->execute([$invoice]);
+    $st = $pdo->prepare("SELECT id FROM sale_audit WHERE invoice_no = ? AND event IN ('RX_CAPTURED', 'RX_CAPTURED_MANUAL') LIMIT 1"); $st->execute([$invoice]);
     if ($st->fetchColumn() || !empty($sale['prescription_id'])) throw new RuntimeException('This invoice has already been captured or linked. Refresh the queue.');
     $st = $pdo->prepare('SELECT id FROM doctors WHERE id = ? LIMIT 1'); $st->execute([$doctor]);
     if (!$st->fetchColumn()) throw new RuntimeException('Selected doctor was not found.');

@@ -66,6 +66,10 @@ function flowStatus(string $status): string
 function shapeRx(array $row): array
 {
     $age = $row['patient_age'] ?? null;
+    $path = (string) ($row['image_path'] ?? '');
+    $private = (bool) preg_match('#^private-rx/[a-f0-9]{48}\.bin$#', $path);
+    $public = (bool) preg_match('#^rx-inbox-store/[A-Za-z0-9._-]+$#', $path);
+    $imageUrl = $private ? 'api/v1/rx-capture.php?image=' . (int) ($row['id'] ?? 0) : ($public ? $path : '');
     return [
         'id' => (int) ($row['id'] ?? 0),
         'rx_no' => (string) ($row['rx_no'] ?? ''),
@@ -82,8 +86,8 @@ function shapeRx(array $row): array
         'item_count' => (int) ($row['item_count'] ?? 0),
         'medicines' => is_array($row['medicines'] ?? null) ? $row['medicines'] : [],
         'created_at' => (string) ($row['created_at'] ?? ''),
-        'image_path' => preg_match('#^rx-inbox-store/[A-Za-z0-9._-]+$#', (string) ($row['image_path'] ?? '')) ? (string) $row['image_path'] : '',
-        'has_photo' => (bool) preg_match('#^rx-inbox-store/[A-Za-z0-9._-]+$#', (string) ($row['image_path'] ?? '')),
+        'image_path' => $imageUrl,
+        'has_photo' => $imageUrl !== '',
     ];
 }
 

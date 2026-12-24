@@ -1,5 +1,6 @@
 <?php
 session_start();
+if (empty($_SESSION['rx_record_csrf'])) $_SESSION['rx_record_csrf'] = bin2hex(random_bytes(32));
 if (empty($_SESSION['rx_capture_csrf'])) $_SESSION['rx_capture_csrf'] = bin2hex(random_bytes(32));
 require __DIR__ . '/middleware/tenant.php';
 require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logged in
@@ -373,7 +374,7 @@ try {
     #posRxPendModal .rp-legacy { margin-top:6px; color:#7c8998; font-size:.68rem; }
     #posRxPendModal .rp-form { background:#fbfcfd; border-color:#dce4eb !important; }
     @media(max-width:600px) { #posRxPendModal .rp-header { padding:16px; } #posRxPendModal .rp-modal-body { padding:16px; } #posRxPendModal .rp-card { align-items:flex-start; flex-direction:column; gap:12px; } #posRxPendModal .rp-capture { align-self:flex-start; } }
-    #rpManual[hidden], #rpManualFields[hidden] { display:none !important; }
+    #rpQrWrap[hidden], #rpUploadWrap[hidden], #rpManual[hidden], #rpManualFields[hidden] { display:none !important; }
     .pos-line-discount { margin-top:4px; color:#b54742; font-size:.7rem; font-weight:650; white-space:nowrap; }
   </style>
 </head>
@@ -631,6 +632,7 @@ try {
 
           <div class="border rounded-3 p-3 mt-3 rp-form" id="rpFormWrap" hidden>
             <div class="fw-bold mb-2" id="rpFormTitle">Capture — </div>
+            <input type="hidden" id="sxRecordCsrf" value="<?= htmlspecialchars($_SESSION['rx_record_csrf'], ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" id="rpCsrf" value="<?= htmlspecialchars($_SESSION['rx_capture_csrf'], ENT_QUOTES, 'UTF-8') ?>">
             <div class="row g-2">
               <div class="col-md-6">
@@ -656,7 +658,7 @@ try {
                 <label class="form-label" for="rpDate">Rx date <span class="req">*</span></label>
                 <input class="form-control" id="rpDate" type="date" required>
               </div>
-              <div class="col-12"><label class="form-label" for="rpPhoto">Prescription photo <span class="req">*</span></label><input class="form-control" type="file" id="rpPhoto" accept="image/jpeg,image/png,image/webp" required><div class="small text-muted mt-1">JPEG, PNG or WebP · up to 6 MB. Check the image is readable before saving.</div><img id="rpPhotoPreview" alt="Selected prescription preview" hidden style="max-width:100%;max-height:220px;object-fit:contain;margin-top:8px;border:1px solid #ddd;border-radius:8px"></div>
+              <div class="col-12"><label class="form-label">Prescription photo <span class="req">*</span></label><div class="d-flex flex-wrap gap-3 mb-2"><label><input type="radio" name="rpImageSource" value="upload" checked> Upload photo</label><label><input type="radio" name="rpImageSource" value="qr"> Choose QR inbox photo</label></div><div id="rpUploadWrap"><input class="form-control" type="file" id="rpPhoto" accept="image/jpeg,image/png,image/webp"><div class="small text-muted mt-1">JPEG, PNG or WebP · up to 6 MB.</div></div><div id="rpQrWrap" hidden><div class="d-flex gap-2"><select id="rpQrSelect" class="form-select" aria-label="Pending QR photo"><option value="">Choose a QR photo</option></select><button type="button" id="rpQrRefresh" class="btn btn-light-mf">Refresh</button></div><div class="small text-muted mt-1" id="rpQrStatus">Confirm the photo belongs to this patient.</div></div><img id="rpPhotoPreview" alt="Selected prescription preview" hidden style="max-width:100%;max-height:220px;object-fit:contain;margin-top:8px;border:1px solid #ddd;border-radius:8px"></div>
               <div class="col-12" id="rpManualFields" hidden><label class="form-label" for="rpManualReason">Manual handling reference <span class="req">*</span></label><input class="form-control" id="rpManualReason" maxlength="300" placeholder="Where and how the paper prescription was handled"><div class="small text-muted">Schedule H only. This records a manual resolution; no photo or digital attachment is created.</div></div>
               <div class="col-12 d-flex gap-2 mt-2 flex-wrap">
                 <button class="btn btn-mf btn-sm" id="rpSave" type="button"><i class="bi bi-check2 me-1"></i>Attach & mark captured</button>

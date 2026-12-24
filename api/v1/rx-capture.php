@@ -35,19 +35,25 @@ if ($invoice === '' || strlen($invoice) > 30 || $patient === '' || (function_exi
 if ($age !== '' && (!ctype_digit($age) || (int)$age > 120)) Json::error('Age must be between 0 and 120.', 422);
 if ($phone !== '' && (!preg_match('/^[+0-9 ()-]{7,32}$/', $phone))) Json::error('Enter a valid phone number.', 422);
 $f = $_FILES['photo'] ?? null;
-if (!$f || ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'] ?? '')) Json::error('A prescription image is required. Choose a JPEG, PNG or WebP image up to 6 MB.', 422);
-if (($f['size'] ?? 0) < 1 || $f['size'] > 6 * 1024 * 1024) Json::error('The image must be at most 6 MB.', 422);
-$info = @getimagesize($f['tmp_name']);
-$mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
-if (!$info || !in_array($mime, ['image/jpeg','image/png','image/webp'], true) || ($info['mime'] ?? '') !== $mime || $info[0] > 12000 || $info[1] > 12000 || $info[0] * $info[1] > 40000000) Json::error('Choose a valid JPEG, PNG or WebP image.', 422);
+$inboxId = (int) ($_POST['inbox_id'] ?? 0);
+$hasUpload = $f && ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+if (($inboxId > 0) === (bool)$hasUpload) Json::error('Choose either a photo upload or a QR inbox image.', 422);
+if ($hasUpload && (($f['error'] ?? 1) !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'] ?? ''))) Json::error('Photo upload failed.', 422);
 $file = null; $committed = false;
 try {
-    $dir = RxPrivateStorage::directory($pdo);
+    $pdo->beginTransaction();
+    if ($inboxId > 0) {
+        $st = $pdo->prepare('SELECT image_path, claimed FROM rx_inbox WHERE id = ? FOR UPDATE'); $st->execute([$inboxId]); $inbox = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$inbox || (int)$inbox['claimed'] !== 0 || !preg_match('#^rx-inbox-store/[A-Za-z0-9._-]+$#', (string)$inbox['image_path'])) throw new RuntimeException('QR image is no longer available.');
+        $root = realpath(dirname(__DIR__,2) . '/rx-inbox-store'); $source = realpath(dirname(__DIR__,2) . '/' . $inbox['image_path']);
+        if (!$root || !$source || strpos($source, $root . DIRECTORY_SEPARATOR) !== 0 || !is_file($source)) throw new RuntimeException('QR image is missing.');
+    } else $source = $f['tmp_name'];
+    $size = filesize($source); $info = @getimagesize($source); $mime = (new finfo(FILEINFO_MIME_TYPE))->file($source);
+    if (!$size || $size > 6 * 1024 * 1024 || !$info || !in_array($mime,['image/jpeg','image/png','image/webp'],true) || ($info['mime'] ?? '') !== $mime || $info[0] > 12000 || $info[1] > 12000 || $info[0]*$info[1] > 40000000) throw new RuntimeException('Invalid photo.');
     $rel = 'private-rx/' . bin2hex(random_bytes(24)) . '.bin';
     $file = RxPrivateStorage::path($pdo, $rel);
-    if (!move_uploaded_file($f['tmp_name'], $file)) throw new RuntimeException('Could not store the image.');
+    if (!copy($source, $file)) throw new RuntimeException('Could not store photo.');
     @chmod($file, 0600);
-    $pdo->beginTransaction();
     $st = $pdo->prepare('SELECT id, customer_id, prescription_id FROM sales WHERE invoice_no = ? FOR UPDATE'); $st->execute([$invoice]); $sales = $st->fetchAll(PDO::FETCH_ASSOC);
     if (count($sales) !== 1) throw new RuntimeException('Invoice not found or invoice number is not unique.');
     $sale = $sales[0];
@@ -69,6 +75,10 @@ try {
     $st = $pdo->prepare('UPDATE sales SET prescription_id = ? WHERE id = ? AND prescription_id IS NULL'); $st->execute([$rxId, (int)$sale['id']]);
     if ($st->rowCount() !== 1) throw new RuntimeException('Invoice was changed; refresh the queue.');
     $st = $pdo->prepare("INSERT INTO sale_audit (invoice_no, event, detail) VALUES (?, 'RX_CAPTURED', ?)"); $st->execute([$invoice, 'Prescription ' . $rxNo . ' (id ' . $rxId . ') captured with image.']);
+    if ($inboxId > 0) {
+        $st = $pdo->prepare('UPDATE rx_inbox SET claimed = 1 WHERE id = ? AND claimed = 0'); $st->execute([$inboxId]);
+        if ($st->rowCount() !== 1) throw new RuntimeException('QR photo already claimed.');
+    }
     $pdo->commit(); $committed = true;
     Json::ok(['data' => ['captured' => true, 'prescription_id' => $rxId, 'rx_no' => $rxNo]]);
 } catch (Throwable $e) {

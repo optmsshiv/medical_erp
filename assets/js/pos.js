@@ -3766,13 +3766,15 @@
   let rpActive = null;
   let rpSaving = false;
   let rpOpening = false;
-  let rpPreviewUrl = null;
+  let rpPreviewUrl = null, rpInbox = [];
+  const rpSource = () => document.querySelector('input[name="rpImageSource"]:checked').value;
   function rpClearPhoto() {
     if (rpPreviewUrl) URL.revokeObjectURL(rpPreviewUrl);
     rpPreviewUrl = null;
     $('#rpPhoto').value = '';
     $('#rpPhotoPreview').removeAttribute('src');
     $('#rpPhotoPreview').hidden = true;
+    document.querySelector('input[name="rpImageSource"][value="upload"]').checked = true; $('#rpUploadWrap').hidden = false; $('#rpQrWrap').hidden = true; $('#rpQrSelect').innerHTML = '<option value="">Choose a QR photo</option>'; rpInbox = [];
   }
   async function rpOpenForm(i) {
     if (rpSaving || rpOpening) return;
@@ -3805,17 +3807,17 @@
     const fail = (message, selector) => { MF.toast(message, 'warn', 'Rx capture'); $(selector).focus(); };
     const patient = $('#rpPatient').value.trim(), doctor = $('#rpDoctor').value, date = $('#rpDate').value;
     const age = $('#rpAge').value, phone = $('#rpPhone').value.trim();
-    const photo = $('#rpPhoto').files[0];
+    const photo = $('#rpPhoto').files[0], source = rpSource(), inboxId = $('#rpQrSelect').value;
     if (!patient) return fail('Enter the patient name on the prescription.', '#rpPatient');
     if (!doctor) return fail('Select the prescribing doctor.', '#rpDoctor');
     if (!date || !$('#rpDate').checkValidity()) return fail('Enter a valid prescription date, not in the future.', '#rpDate');
     if (age !== '' && !$('#rpAge').checkValidity()) return fail('Age must be between 0 and 120.', '#rpAge');
     if (phone && !/^[+0-9 ()-]{7,32}$/.test(phone)) return fail('Enter a valid phone number.', '#rpPhone');
-    if (!photo) return fail('Upload the prescription photo before marking captured.', '#rpPhoto');
-    if (!['image/jpeg','image/png','image/webp'].includes(photo.type) || photo.size > 6 * 1024 * 1024 || !photo.size) return fail('Choose a JPEG, PNG or WebP image up to 6 MB.', '#rpPhoto');
+    if (source === 'upload' && (!photo || !['image/jpeg','image/png','image/webp'].includes(photo.type) || photo.size > 6 * 1024 * 1024 || !photo.size)) return fail('Choose a JPEG, PNG or WebP photo up to 6 MB.', '#rpPhoto');
+    if (source === 'qr' && !inboxId) return fail('Choose the matching QR inbox photo.', '#rpQrSelect');
     const data = new FormData();
     Object.entries({csrf:$('#rpCsrf').value, invoice:rpActive.invoice_no, patient, doctor_id:doctor, rx_date:date, age, phone}).forEach(([key, value]) => data.append(key, value));
-    data.append('photo', photo);
+    if (source === 'upload') data.append('photo', photo); else data.append('inbox_id', inboxId);
     const invoice = rpActive.invoice_no;
     const btn = $('#rpSave'), cancel = $('#rpCancel');
     rpSaving = true;
@@ -3858,7 +3860,7 @@
    script in the bill's dropdown through the same onRxPick path. */
   console.debug('[pos] build 2026-10-06.21 — a4 invoice engine'); // cache diagnosis aid
   state.rxInbox = [];
-  let sxActive = null;
+  let sxActive = null, sxRequestKeys = Object.create(null);
   let sxPhoneEditingId = 0; // inbox row id whose inline phone editor is open (poll freeze)
   const SX_SEEN_KEY = 'mf-pos-rxinbox-seen';
   function sxSeenId() { try { return parseInt(localStorage.getItem(SX_SEEN_KEY) || '0', 10) || 0; } catch (e) { return 0; } }
@@ -4126,15 +4128,15 @@
         }
       }
       if (!customerId) customerId = $('#posCustomer') ? $('#posCustomer').value : '';
-      const res = await MF.Api.post('prescriptions.php', {
-        customer_id: customerId || 0, patient_name: patient,
-        patient_age: sxAgeVal,
-        doctor_id: doctorId, rx_date: $('#sxDate').value || MF.today(),
-        diagnosis: 'Scan & Send — see attached photo', status: 'Ready',
-        image_path: sxActive.image_path,
-        items: [{ name: 'Prescription photo received via Scan & Send (inbox #' + sxActive.id + ')', qty: 1 }],
-      });
-      await MF.Api.post('rx-inbox.php', { action: 'claim', id: sxActive.id });
+      const payload = new FormData();
+      payload.append('csrf', $('#sxRecordCsrf').value);
+      if (!sxRequestKeys[sxActive.id]) sxRequestKeys[sxActive.id] = Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
+      payload.append('request_key', sxRequestKeys[sxActive.id]);
+      payload.append('inbox_id', sxActive.id);
+      payload.append('data', JSON.stringify({ customer_id: customerId || 0, patient_name: patient, patient_age: sxAgeVal, doctor_id: doctorId, date: $('#sxDate').value || MF.today(), diagnosis: 'Scan & Send — see attached photo', items: [{ medicine_name: 'Prescription photo received via Scan & Send (inbox #' + sxActive.id + ')', qty: 1 }] }));
+      const reply = await fetch(MF.Api.base + '/rx-record.php', {method:'POST', body:payload, credentials:'same-origin'});
+      const body = await reply.json(); if (!reply.ok || !body.ok || !body.data || !body.data.id) throw new Error(body.message || body.error || 'Could not save QR prescription.');
+      const res = {id: body.data && body.data.id};
       $('#sxFormWrap').hidden = true;
       ['sxPatient', 'sxAge'].forEach((id) => { $('#' + id).value = ''; });
       sxActive = null;
@@ -4213,7 +4215,15 @@
     $('#rpSave')?.addEventListener('click', rpSave);
     $('#rpManual')?.addEventListener('click', rpManualResolve);
     $('#rpCancel')?.addEventListener('click', () => { $('#rpFormWrap').hidden = true; rpActive = null; rpClearPhoto(); });
-    $('#rpPhoto')?.addEventListener('change', () => { if (rpPreviewUrl) URL.revokeObjectURL(rpPreviewUrl); rpPreviewUrl = null; const file = $('#rpPhoto').files[0]; const valid = file && ['image/jpeg','image/png','image/webp'].includes(file.type) && file.size <= 6*1024*1024; $('#rpPhotoPreview').hidden = !valid; if (valid) { rpPreviewUrl = URL.createObjectURL(file); $('#rpPhotoPreview').src = rpPreviewUrl; } });
+    const rpUpdatePreview = () => {
+      if (rpPreviewUrl) URL.revokeObjectURL(rpPreviewUrl); rpPreviewUrl = null; const image = $('#rpPhotoPreview'); image.hidden = true; image.removeAttribute('src');
+      const src = rpSource(); $('#rpUploadWrap').hidden = src !== 'upload'; $('#rpQrWrap').hidden = src !== 'qr';
+      if (src === 'upload') { const f = $('#rpPhoto').files[0]; if (f && ['image/jpeg','image/png','image/webp'].includes(f.type) && f.size > 0 && f.size <= 6*1024*1024) { rpPreviewUrl = URL.createObjectURL(f); image.src = rpPreviewUrl; image.hidden = false; } }
+      else { const r = rpInbox.find(x => String(x.id) === $('#rpQrSelect').value); if (r && /^rx-inbox-store\/[A-Za-z0-9._-]+$/.test(r.image_path || '')) { image.src = r.image_path; image.hidden = false; } }
+    };
+    const rpLoadQr = async () => { $('#rpQrSelect').innerHTML = '<option value="">Loading…</option>'; rpInbox = []; rpUpdatePreview(); try { const r = await MF.Api.get('rx-inbox.php?action=pending'); rpInbox = (r.data && r.data.inbox) || []; $('#rpQrSelect').innerHTML = '<option value="">Choose a QR photo</option>' + rpInbox.map(x => `<option value="${MF.esc(x.id)}">${MF.esc(x.created_at || '')} · ${MF.esc(x.sender_phone || 'No phone')} · #${MF.esc(x.id)}</option>`).join(''); $('#rpQrStatus').textContent = rpInbox.length ? 'Confirm the photo belongs to this patient.' : 'No pending QR photos.'; } catch(e) { $('#rpQrSelect').innerHTML = '<option value="">Inbox unavailable</option>'; $('#rpQrStatus').textContent = 'Could not load QR inbox. Retry.'; } };
+    document.querySelectorAll('input[name="rpImageSource"]').forEach(el => el.addEventListener('change', () => { rpUpdatePreview(); if (rpSource() === 'qr') rpLoadQr(); }));
+    $('#rpPhoto')?.addEventListener('change', rpUpdatePreview); $('#rpQrSelect')?.addEventListener('change', rpUpdatePreview); $('#rpQrRefresh')?.addEventListener('click', rpLoadQr);
 
     // Held bills survive page hops: restore what was parked before boot.
     loadHeld();
