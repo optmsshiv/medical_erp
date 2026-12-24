@@ -1870,7 +1870,15 @@
   async function clearCart() {
     if (!state.cart.length) return;
     const ok = await MF.confirm({ title: 'Clear current bill?', message: 'All cart items will be removed.', confirmText: 'Clear', tone: 'danger' });
-    if (ok) { state.cart = []; renderCart(); }
+    if (ok) {
+      state.cart = []; state.cartIdx = -1;
+      const doctor = $('#posDoctor'); if (doctor) { doctor.value = ''; doctor.dispatchEvent(new Event('change', {bubbles:true})); }
+      const rx = $('#posRx'); if (rx) rx.value = '';
+      state._rxBill = null; state.loadedRxId = ''; rxFlag.cust = false; rxFlag.doc = false;
+      setRxAttached(false); paintRxMeta(null);
+      if (window.POSUI) POSUI.syncPickers();
+      renderCart();
+    }
   }
 
   function selectPay(id) {
@@ -3051,6 +3059,7 @@
         tone: 'warning',
       });
       if (!okRx) return;
+      if (typeof MF.isOffline === 'function' && MF.isOffline()) { MF.toast('Capture-later requires an online connection so the invoice and pending record are saved together.', 'warn', 'Rx capture'); return; }
       rxPendingTag = true;
     }
     const tender = await openTender(t);
@@ -3085,6 +3094,8 @@
     try {
       const res = await MF.Api.post('sales.php', {
         customerId: $('#posCustomer').value,
+        doctorId: $('#posDoctor') && $('#posDoctor').value ? Number($('#posDoctor').value) : null,
+        rxCapturePending: rxPendingTag,
         prescriptionId: $('#posRx') && $('#posRx').value ? Number($('#posRx').value) : null,
         paymentMode: state.payment,
         globalDiscPct: Math.min(100, Math.max(0, t.billDiscPct || 0)),
@@ -3126,17 +3137,7 @@
         const row = (D.prescriptions || []).find((r) => String(r.id) === attachedRx);
         if (row) row.status = 'Dispensed';
       }
-      if (rxPendingTag) {
-        const rxLines = state.cart.filter(needsRx);
-        const codes = [...new Set(rxLines.map((l) => (MF.med(l.medId) || {}).schedule).filter(Boolean))];
-        const itemsTxt = rxLines.map((l) => `${(MF.med(l.medId) || {}).name || 'Medicine'} x${l.qty}`).join('; ');
-        MF.Api.post('sale-audit.php', {
-          event: 'RX_CAPTURE_PENDING',
-          invoiceNo: res.invoiceNo,
-          detail: `${res.grandTotal ? MF.fmt(res.grandTotal) : ''} · schedules: ${codes.join(', ') || 'Rx item'} · items: ${itemsTxt} · sold by ${$('#posCustomer').selectedOptions[0]?.text || 'Walk-in'} · queued for capture`,
-        }).catch(() => { /* best effort — the sale itself is saved */ });
-        refreshRxPending();
-      }
+      if (rxPendingTag) refreshRxPending();
       if (res.balanceDue > 0) MF.toast(`${MF.fmt(res.balanceDue)} added to customer dues`, 'info', 'Credit sale');
       } finally {
         state.cart = [];
@@ -3738,7 +3739,8 @@
       return `<div class="d-flex align-items-center gap-2 p-2 ${i ? 'border-top' : ''}">
         <div class="flex-grow-1">
           <div class="fw-semibold" style="font-size:.86rem">${MF.esc(r.invoice_no)} <span class="text-2" style="font-size:.72rem">${MF.esc(when)}</span></div>
-          <div class="text-2" style="font-size:.74rem">${MF.esc(String(r.detail || '').replace(/ · queued for capture$/, ''))}</div>
+          <div class="text-2" style="font-size:.74rem">${MF.esc(String(r.detail || '').replace(/\s*·\s*sold by\s*[^·]*/i, '').replace(/\s*·\s*queued for capture\s*$/i, ''))}</div>
+          <div class="text-2 mt-1" style="font-size:.72rem"><span><b>Customer:</b> ${MF.esc(r.customer_name || 'Not available')}</span> <span class="mx-1">·</span> <span><b>Prescribing doctor:</b> ${MF.esc(r.doctor_name || 'Not available')}</span> <span class="mx-1">·</span> <span><b>Cashier:</b> ${MF.esc(r.cashier_name || 'Not recorded')}</span>${Number(r.context_snapshot) !== 1 ? ' <span title="Customer and doctor may reflect current records">(current records where available)</span>' : ''}</div>
         </div>
         ${flag.length ? `<span class="badge" style="background:#FDE2E2;color:#B42318;font-size:.66rem" title="Register-required schedule — clear before day-end">Register · ${MF.esc(flag.join(', '))}</span>` : ''}
         <button type="button" class="btn btn-mf-soft btn-sm" data-rp="${i}"><i class="bi bi-pencil-square me-1"></i>Capture</button>
@@ -3748,6 +3750,7 @@
   }
   let rpActive = null;
   let rpSaving = false;
+  let rpOpening = false;
   let rpPreviewUrl = null;
   function rpClearPhoto() {
     if (rpPreviewUrl) URL.revokeObjectURL(rpPreviewUrl);
@@ -3756,14 +3759,22 @@
     $('#rpPhotoPreview').removeAttribute('src');
     $('#rpPhotoPreview').hidden = true;
   }
-  function rpOpenForm(i) {
-    if (rpSaving) return;
+  async function rpOpenForm(i) {
+    if (rpSaving || rpOpening) return;
     rpActive = state.rxPending[i] || null;
     if (!rpActive) return;
     $('#rpFormTitle').textContent = 'Capture — ' + rpActive.invoice_no;
     ['rpPatient','rpAge','rpPhone'].forEach(id => { $('#' + id).value = ''; });
+    const patientName = String(rpActive.customer_name || '').trim();
+    if (patientName && !/^walk[\s-]*in(?:\s+customer)?$/i.test(patientName)) $('#rpPatient').value = patientName;
+    $('#rpPhone').value = rpActive.customer_phone || '';
     $('#rpDoctor').value = '';
-    MF.refillRxDoctor('#rpDoctor');
+    const active = rpActive, preferredDoctor = String(rpActive.doctor_id || '');
+    rpOpening = true; $('#rpDoctor').disabled = true; $('#rpSave').disabled = true;
+    try { await MF.refillRxDoctor('#rpDoctor', preferredDoctor); }
+    catch (e) { MF.toast('Could not load doctors. Please select one.', 'warn', 'Rx capture'); }
+    finally { rpOpening = false; $('#rpDoctor').disabled = false; $('#rpSave').disabled = false; }
+    if (rpActive !== active) return;
     $('#rpDate').value = '';
     $('#rpDate').max = MF.today();
     const history = String(rpActive.detail || '').match(/schedules:\s*([^·]+)/i);
