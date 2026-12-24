@@ -61,7 +61,7 @@ try {
     $rows = cqr("SELECT s.id AS sale_id, s.invoice_no, s.sale_date, s.created_at,
             {$patientSel} AS patient_name, COALESCE(c.phone, '') AS patient_phone,
             COALESCE(c.address, '') AS patient_address,
-            COALESCE(d.name, '') AS doctor_name, COALESCE(d.reg_no, '') AS doctor_reg_no, s.doctor_id, s.prescription_id, p.image_path AS rx_image_path,
+            COALESCE(d.name, '') AS doctor_name, COALESCE(d.reg_no, '') AS doctor_reg_no, s.doctor_id, s.prescription_id, p.image_path AS rx_image_path, p.patient_name AS rx_patient_name, p.doctor_id AS rx_doctor_id, COALESCE(pd.name, '') AS rx_doctor_name,
             m.name AS medicine_name, COALESCE(m.schedule_class, '') AS schedule_class,
             COALESCE(b.batch_no, '') AS batch_no,
             b.expiry_date AS expiry_date,
@@ -73,6 +73,7 @@ try {
         LEFT JOIN customers c ON c.id = s.customer_id
         LEFT JOIN doctors d ON d.id = s.doctor_id
         LEFT JOIN prescriptions p ON p.id = s.prescription_id
+        LEFT JOIN doctors pd ON pd.id = p.doctor_id
         LEFT JOIN (
             SELECT sale_item_id, COALESCE(SUM(qty), 0) AS returned
             FROM sales_return_items GROUP BY sale_item_id
@@ -129,6 +130,9 @@ foreach ($rows as $r) {
         'invoice_no' => (string) ($r['invoice_no'] ?? ''),
         'doctor_id' => (int) ($r['doctor_id'] ?? 0),
         'prescription_id' => $rxId,
+        'rx_patient_name' => (string) ($r['rx_patient_name'] ?? ''),
+        'rx_doctor_id' => (int) ($r['rx_doctor_id'] ?? 0),
+        'rx_doctor_name' => (string) ($r['rx_doctor_name'] ?? ''),
         'prescription_image_url' => $rxUrl,
         'prescription_image_recorded' => $rxPath !== '',
         'sale_date' => cDay($r['sale_date'] ?? '', ''),

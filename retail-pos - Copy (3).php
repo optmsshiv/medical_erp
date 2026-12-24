@@ -1,5 +1,6 @@
 <?php
 session_start();
+if (empty($_SESSION['rx_record_csrf'])) $_SESSION['rx_record_csrf'] = bin2hex(random_bytes(32));
 if (empty($_SESSION['rx_capture_csrf'])) $_SESSION['rx_capture_csrf'] = bin2hex(random_bytes(32));
 require __DIR__ . '/middleware/tenant.php';
 require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logged in
@@ -346,7 +347,34 @@ try {
     .pos-print-group .pos-print-caret { background:#fff; border-color:#cad4df; border-radius:0 9px 9px 0; }
     @media(max-width:700px) { .pos-payment-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } .pos-payment-grid .pay-opt label { min-height:112px; } }
     @media(max-width:390px) { .pos-payment-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .pos-act-row #posClearCart { margin-left:0 !important; } }
-    #rpManual[hidden], #rpManualFields[hidden] { display:none !important; }
+    #posRxPendModal .modal-dialog { max-width:960px; }
+    #posRxPendModal .modal-content { border:0; border-radius:16px; overflow:hidden; box-shadow:0 20px 55px rgba(17,32,44,.22); }
+    #posRxPendModal .rp-header { padding:21px 26px; border-bottom:1px solid #e4e9ee; gap:12px; }
+    #posRxPendModal .rp-title-icon { display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; border-radius:10px; background:#fff2c8; color:#bc7a18; font-size:1.05rem; flex:none; }
+    #posRxPendModal .rp-header h5 { margin:0; font-size:1.12rem; font-weight:800; color:#152238; }
+    #posRxPendModal .rp-count { background:#fff2c8; color:#a86815; font-size:.75rem; font-weight:750; border-radius:999px; padding:4px 10px; white-space:nowrap; }
+    #posRxPendModal .rp-header .btn-close { margin-left:auto; }
+    #posRxPendModal .rp-modal-body { padding:24px 26px 26px; background:#fff; }
+    #posRxPendModal .rp-info { display:flex; gap:11px; align-items:flex-start; border:1px solid #cfe0f7; border-radius:9px; background:#edf5ff; color:#21437c; padding:13px 16px; font-size:.83rem; line-height:1.5; margin-bottom:17px; }
+    #posRxPendModal .rp-info i { color:#4a83c9; font-size:1rem; flex:none; }
+    #posRxPendModal .rp-card { position:relative; display:flex; align-items:center; gap:18px; overflow:hidden; border:1px solid #dce4eb; border-radius:11px; padding:17px 18px 16px 21px; margin-bottom:11px; box-shadow:0 2px 5px rgba(25,41,60,.07); }
+    #posRxPendModal .rp-card.is-register::before { content:''; position:absolute; left:0; top:0; bottom:0; width:4px; background:#e64747; }
+    #posRxPendModal .rp-card-main { min-width:0; flex:1; }
+    #posRxPendModal .rp-card-top, #posRxPendModal .rp-medicines, #posRxPendModal .rp-meta { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+    #posRxPendModal .rp-invoice { font-size:1rem; font-weight:800; color:#172235; }
+    #posRxPendModal .rp-schedule { padding:4px 9px; border-radius:999px; background:#feebd0; color:#935910; font-size:.7rem; font-weight:750; }
+    #posRxPendModal .rp-schedule.is-register { background:#fee1e1; color:#bd3636; }
+    #posRxPendModal .rp-time { color:#76889b; font-size:.76rem; font-weight:600; }
+    #posRxPendModal .rp-medicines { margin:10px 0; }
+    #posRxPendModal .rp-medicine { display:inline-flex; gap:6px; align-items:center; background:#f5f8fb; border:1px solid #d9e2ec; border-radius:7px; padding:5px 9px; color:#40546b; font-size:.75rem; font-weight:600; overflow-wrap:anywhere; }
+    #posRxPendModal .rp-meta { gap:8px 13px; font-size:.74rem; font-weight:600; color:#586b80; }
+    #posRxPendModal .rp-meta span { display:inline-flex; align-items:center; gap:5px; overflow-wrap:anywhere; }
+    #posRxPendModal .rp-meta i { color:#8b9caf; }
+    #posRxPendModal .rp-capture { flex:none; border-radius:8px; padding:9px 14px; font-weight:750; white-space:nowrap; }
+    #posRxPendModal .rp-legacy { margin-top:6px; color:#7c8998; font-size:.68rem; }
+    #posRxPendModal .rp-form { background:#fbfcfd; border-color:#dce4eb !important; }
+    @media(max-width:600px) { #posRxPendModal .rp-header { padding:16px; } #posRxPendModal .rp-modal-body { padding:16px; } #posRxPendModal .rp-card { align-items:flex-start; flex-direction:column; gap:12px; } #posRxPendModal .rp-capture { align-self:flex-start; } }
+    #rpQrWrap[hidden], #rpUploadWrap[hidden], #rpManual[hidden], #rpManualFields[hidden] { display:none !important; }
     .pos-line-discount { margin-top:4px; color:#b54742; font-size:.7rem; font-weight:650; white-space:nowrap; }
   </style>
 </head>
@@ -592,18 +620,19 @@ try {
 
   <!-- Rx capture-later queue — details only today (matches the prescriptions register). -->
   <div class="modal fade" id="posRxPendModal" tabindex="-1" data-bs-focus="false">
-    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable" style="max-width:640px">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
       <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title"><i class="bi bi-file-medical me-2" style="color:#92600a"></i>Rx capture — pending</h5>
-          <button class="btn-close" data-bs-dismiss="modal" type="button"></button>
+        <div class="modal-header rp-header">
+          <span class="rp-title-icon" aria-hidden="true"><i class="bi bi-file-medical"></i></span><h5 class="modal-title">Pending Rx Capture</h5><span class="rp-count" id="rpPendingCount" aria-live="polite">Loading…</span>
+          <button class="btn-close" data-bs-dismiss="modal" type="button" aria-label="Close"></button>
         </div>
-        <div class="modal-body">
-          <div class="text-2 small mb-3"><i class="bi bi-camera me-1"></i>Choose a pending invoice, enter the required patient and doctor details, and upload the prescription photo. The invoice is marked captured only after all details and the image are saved.</div>
+        <div class="modal-body rp-modal-body">
+          <div class="rp-info"><i class="bi bi-camera" aria-hidden="true"></i><span>Choose an invoice, check the patient and doctor, then upload the prescription photo. Eligible Schedule H entries may instead be resolved manually with a reference; no photo is saved in that case.</span></div>
           <div id="rpList"></div>
 
-          <div class="border rounded-3 p-3 mt-3" id="rpFormWrap" hidden>
+          <div class="border rounded-3 p-3 mt-3 rp-form" id="rpFormWrap" hidden>
             <div class="fw-bold mb-2" id="rpFormTitle">Capture — </div>
+            <input type="hidden" id="sxRecordCsrf" value="<?= htmlspecialchars($_SESSION['rx_record_csrf'], ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" id="rpCsrf" value="<?= htmlspecialchars($_SESSION['rx_capture_csrf'], ENT_QUOTES, 'UTF-8') ?>">
             <div class="row g-2">
               <div class="col-md-6">
@@ -629,7 +658,7 @@ try {
                 <label class="form-label" for="rpDate">Rx date <span class="req">*</span></label>
                 <input class="form-control" id="rpDate" type="date" required>
               </div>
-              <div class="col-12"><label class="form-label" for="rpPhoto">Prescription photo <span class="req">*</span></label><input class="form-control" type="file" id="rpPhoto" accept="image/jpeg,image/png,image/webp" required><div class="small text-muted mt-1">JPEG, PNG or WebP · up to 6 MB. Check the image is readable before saving.</div><img id="rpPhotoPreview" alt="Selected prescription preview" hidden style="max-width:100%;max-height:220px;object-fit:contain;margin-top:8px;border:1px solid #ddd;border-radius:8px"></div>
+              <div class="col-12"><label class="form-label">Prescription photo <span class="req">*</span></label><div class="d-flex flex-wrap gap-3 mb-2"><label><input type="radio" name="rpImageSource" value="upload" checked> Upload photo</label><label><input type="radio" name="rpImageSource" value="qr"> Choose QR inbox photo</label></div><div id="rpUploadWrap"><input class="form-control" type="file" id="rpPhoto" accept="image/jpeg,image/png,image/webp"><div class="small text-muted mt-1">JPEG, PNG or WebP · up to 6 MB.</div></div><div id="rpQrWrap" hidden><div class="d-flex gap-2"><select id="rpQrSelect" class="form-select" aria-label="Pending QR photo"><option value="">Choose a QR photo</option></select><button type="button" id="rpQrRefresh" class="btn btn-light-mf">Refresh</button></div><div class="small text-muted mt-1" id="rpQrStatus">Confirm the photo belongs to this patient.</div></div><img id="rpPhotoPreview" alt="Selected prescription preview" hidden style="max-width:100%;max-height:220px;object-fit:contain;margin-top:8px;border:1px solid #ddd;border-radius:8px"></div>
               <div class="col-12" id="rpManualFields" hidden><label class="form-label" for="rpManualReason">Manual handling reference <span class="req">*</span></label><input class="form-control" id="rpManualReason" maxlength="300" placeholder="Where and how the paper prescription was handled"><div class="small text-muted">Schedule H only. This records a manual resolution; no photo or digital attachment is created.</div></div>
               <div class="col-12 d-flex gap-2 mt-2 flex-wrap">
                 <button class="btn btn-mf btn-sm" id="rpSave" type="button"><i class="bi bi-check2 me-1"></i>Attach & mark captured</button>

@@ -70,6 +70,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .cr-lock-row input[readonly], .cr-lock-row select:disabled { background:#f6f8fb; color:#39485a; opacity:1; }
     .cr-lock-row .btn { white-space:nowrap; }
     #crDetails[hidden], #crRxDateWrap[hidden] { display:none !important; }
+    .cr-table > :not(caption) > * > *, .cr-detail-table table > :not(caption) > * > * { border-left:0 !important; border-right:0 !important; }
+    .cr-med-head { display:flex; align-items:center; flex-wrap:wrap; gap:5px; }
     @media print { .mf-sidebar, .mf-topbar { display:none !important; } }
   </style>
 </head>
@@ -132,7 +134,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
   </div>
 
   <div class="modal fade" id="crAttachModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><form id="crAttachForm"><div class="modal-header"><h2 class="modal-title fs-5">Attach prescription</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"><input type="hidden" id="crCsrf" value="<?= htmlspecialchars($_SESSION['rx_compliance_csrf'], ENT_QUOTES, 'UTF-8') ?>"><div id="crAttachInvoice" class="mb-2 fw-bold"></div><div id="crDetails"><p class="small text-muted" id="crDetailsNote"></p><label class="form-label" for="crPatient">Patient name *</label><div class="cr-lock-row"><input id="crPatient" class="form-control" maxlength="150" readonly><button type="button" id="crPatientEdit" class="btn btn-outline-secondary btn-sm" aria-controls="crPatient"><i class="bi bi-pencil-square"></i> Edit</button></div><label class="form-label" for="crDoctor">Prescriber *</label><div class="cr-lock-row"><select id="crDoctor" class="form-select" disabled><option value="">Select doctor</option></select><button type="button" id="crDoctorEdit" class="btn btn-outline-secondary btn-sm" aria-controls="crDoctor"><i class="bi bi-pencil-square"></i> Edit</button></div><div id="crRxDateWrap"><label class="form-label" for="crRxDate">Prescription date *</label><input id="crRxDate" type="date" class="form-control mb-3"></div><div class="small text-muted mb-2">Verify the details against the prescription. Use Edit to change a field; changes save when you attach the photo.</div></div><div class="d-flex gap-3 mb-2"><label><input name="crSource" type="radio" value="upload" checked> Upload photo</label><label><input name="crSource" type="radio" value="qr"> QR inbox</label></div><div id="crUpload"><input id="crPhoto" type="file" class="form-control" accept="image/jpeg,image/png,image/webp"><small class="text-muted">JPEG, PNG or WebP; maximum 6 MB.</small></div><div id="crQr" hidden><div class="d-flex gap-2"><select id="crInbox" class="form-select"><option value="">Select a QR photo</option></select><button class="btn btn-light" type="button" id="crInboxRefresh">Refresh</button></div><small class="text-muted">Check that the image belongs to this patient.</small></div><img id="crPreview" alt="Prescription preview" hidden style="max-width:100%;max-height:220px;margin-top:12px;object-fit:contain"><div id="crAttachError" class="text-danger small mt-2" role="alert"></div></div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" id="crAttachSave" class="btn btn-primary">Attach</button></div></form></div></div></div>
-  <div class="modal fade" id="crMedicinesModal" tabindex="-1" aria-labelledby="crMedicinesTitle" aria-hidden="true"><div class="modal-dialog modal-dialog-centered cr-details-dialog"><div class="modal-content"><div class="modal-header px-4 py-3"><div class="d-flex align-items-center gap-3"><div class="cr-detail-icon"><i class="bi bi-prescription2"></i></div><div><h2 class="modal-title fs-6 fw-bold mb-1" id="crMedicinesTitle">Register medicines <span class="cr-sq" id="crMedicinesInvoice"></span></h2><div class="cr-mut" id="crMedicinesMeta"></div></div></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body px-4 py-4"><div class="cr-detail-table table-responsive"><table><thead><tr><th>#</th><th>Medicine name</th><th>Schedule</th><th>Batch no.</th><th>Expiry</th><th>Qty sold</th><th>Returned</th></tr></thead><tbody id="crMedicinesRows"></tbody></table></div><div class="cr-detail-summary mt-3" id="crMedicinesSummary"></div></div><div class="modal-footer d-flex justify-content-between px-4"><span class="cr-mut">Individual sale lines shown · export remains line-level</span><button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button></div></div></div></div>
+  <div class="modal fade" id="crMedicinesModal" tabindex="-1" aria-labelledby="crMedicinesTitle" aria-hidden="true"><div class="modal-dialog modal-dialog-centered cr-details-dialog"><div class="modal-content"><div class="modal-header px-4 py-3"><div class="d-flex align-items-center gap-3"><div class="cr-detail-icon"><i class="bi bi-prescription2"></i></div><div><h2 class="modal-title fs-6 fw-bold mb-1" id="crMedicinesTitle">Register medicines <span class="cr-sq" id="crMedicinesInvoice"></span></h2><div class="cr-mut" id="crMedicinesMeta"></div></div></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body px-4 py-4"><div class="cr-detail-table table-responsive"><table><thead><tr><th>#</th><th>Medicine, schedule &amp; expiry</th><th>Batch no.</th><th>Qty sold</th><th>Returned</th></tr></thead><tbody id="crMedicinesRows"></tbody></table></div><div class="cr-detail-summary mt-3" id="crMedicinesSummary"></div></div><div class="modal-footer d-flex justify-content-between px-4"><span class="cr-mut">Quantities use saved sale units and pack sizes · labels use current medicine details · export remains line-level</span><button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button></div></div></div></div>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="assets/js/data.js"></script>
   <script src="assets/js/config.js"></script>
@@ -194,6 +196,26 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         return gaps.map((g) => `<span class="cr-gap warn"><i class="bi bi-exclamation-triangle-fill"></i>${g}</span>`).join(' ');
       }
 
+      // Only convert using the quantity snapshot saved with the sale line.
+      // Labels are current medicine-master labels, not historical snapshots.
+      function qtyLabel(n, label) {
+        let text=String(label || '').trim(); if (/^tabs?$/i.test(text)) text='Tablet';
+        if (!text) return '';
+        if (/^(g|mg|mcg|ml|l|iu|kg)$/i.test(text)) return text;
+        if (Number(n) === 1) return text.replace(/s$/i,'');
+        return /s$/i.test(text) ? text : text+'s';
+      }
+      function qtyText(r) {
+        const n=Number(r.qty) || 0, unit=String(r.unit_sold || '').toLowerCase(), pack=Number(r.pack_qty_at_sale);
+        const packName=qtyLabel(n,r.pack_label), pieceName=qtyLabel(n,r.piece_label);
+        if (unit==='loose') return `Loose ${MF.num(n)} ${MF.esc(pieceName || qtyLabel(n,'piece'))}`;
+        if (unit==='pack') {
+          let txt=`${MF.num(n)} ${MF.esc(packName || qtyLabel(n,'pack'))}`;
+          if (Number.isInteger(pack) && pack>1) { const pieces=n*pack; const piece=qtyLabel(pieces,r.piece_label) || 'pieces'; txt+=` · ${MF.num(pieces)} ${MF.esc(piece)}`; }
+          return txt;
+        }
+        return `${MF.num(n)} <span class="cr-mut" style="display:inline">(unit not recorded)</span>`;
+      }
       function renderBody() {
         const host = $('#crBody');
         if (state.busy && !state.rows.length) { host.innerHTML = '<tr><td colspan="7">Reading the sales ledger…</td></tr>'; return; }
@@ -201,7 +223,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#crCount').textContent = state.truncated ? 'Partial: over 5,000 line items. Narrow the date range; exports disabled.' : `${groups.size} invoices · ${state.rows.length} register entries`;
         host.innerHTML = [...groups.values()].map((lines, i) => { const r = lines[0]; const g = {...r, batch_no:lines.every(x => x.batch_no) ? 'all' : ''};
           const image = r.prescription_image_url ? `<a href="${MF.esc(r.prescription_image_url)}" target="_blank" rel="noopener">View photo</a>` : r.prescription_image_recorded ? '<span class="cr-mut">Image recorded; unsupported format</span>' : `<button class="btn btn-sm btn-outline-primary" type="button" data-cr-attach="${r.sale_id}">Attach</button>`;
-          return `<tr><td>${i+1}</td><td>${r.patient_name ? `<span class="cr-name">${MF.esc(r.patient_name)}</span>${r.patient_phone ? `<span class="cr-mut">${MF.esc(r.patient_phone)}</span>` : ''}` : '—'}</td><td>${r.doctor_name ? `<span class="cr-name">${MF.esc(r.doctor_name)}</span>${r.doctor_reg_no ? `<span class="cr-mut">Reg ${MF.esc(r.doctor_reg_no)}</span>` : ''}` : '—'}</td><td><div class="cr-med-card"><span class="cr-name">${MF.esc(r.medicine_name)}</span> <span class="cr-sq ${r.schedule_class === 'X' ? 'x' : 'h1'}">${MF.esc(r.schedule_class || '?')}</span>${expBadge(r)}<span class="cr-mut">Batch ${MF.esc(r.batch_no || '—')} · Sold ${MF.num(r.qty)}${r.returned > 0 ? ` · Returned ${MF.num(r.returned)}` : ''}</span></div>${lines.length > 1 ? `<button type="button" class="cr-more" data-cr-more="${MF.esc(r.sale_id)}">View more (${lines.length - 1} ${lines.length === 2 ? 'item' : 'items'}) <i class="bi bi-arrow-up-right"></i></button>` : ''}</td><td><a href="sales-invoices.php?invoice=${encodeURIComponent(r.invoice_no)}">${MF.esc(r.invoice_no || '—')}</a></td><td>${image}${r.prescription_id ? `<span class="cr-mut">Rx #${MF.esc(r.prescription_id)}</span>` : ''}</td><td>${gapChip(g)}<span class="cr-mut">${r.sale_date ? MF.esc(MF.fmtDate(r.sale_date)) : '—'}${hm(r) ? ' · ' + MF.esc(hm(r)) : ''}</span></td></tr>`;
+          return `<tr><td>${i+1}</td><td>${r.patient_name ? `<span class="cr-name">${MF.esc(r.patient_name)}</span>${r.patient_phone ? `<span class="cr-mut">${MF.esc(r.patient_phone)}</span>` : ''}` : '—'}</td><td>${r.doctor_name ? `<span class="cr-name">${MF.esc(r.doctor_name)}</span>${r.doctor_reg_no ? `<span class="cr-mut">Reg ${MF.esc(r.doctor_reg_no)}</span>` : ''}` : '—'}</td><td><div class="cr-med-card"><div class="cr-med-head"><span class="cr-name">${MF.esc(r.medicine_name)}</span><span class="cr-sq ${r.schedule_class === 'X' ? 'x' : 'h1'}">${MF.esc(r.schedule_class || '?')}</span>${expBadge(r)}</div><span class="cr-mut">Batch ${MF.esc(r.batch_no || '—')} · Sold ${qtyText(r)}${r.returned > 0 ? ` · Returned ${MF.num(r.returned)}` : ''}</span></div>${lines.length > 1 ? `<button type="button" class="cr-more" data-cr-more="${MF.esc(r.sale_id)}">View more (${lines.length - 1} ${lines.length === 2 ? 'item' : 'items'}) <i class="bi bi-arrow-up-right"></i></button>` : ''}</td><td><a href="sales-invoices.php?invoice=${encodeURIComponent(r.invoice_no)}">${MF.esc(r.invoice_no || '—')}</a></td><td>${image}${r.prescription_id ? `<span class="cr-mut">Rx #${MF.esc(r.prescription_id)}</span>` : ''}</td><td>${gapChip(g)}<span class="cr-mut">${r.sale_date ? MF.esc(MF.fmtDate(r.sale_date)) : '—'}${hm(r) ? ' · ' + MF.esc(hm(r)) : ''}</span></td></tr>`;
         }).join('') || '<tr><td colspan="7">No H1 / X sales recorded in this period.</td></tr>';
       }
       let crActive = null, crInboxRows = [], crPreviewUrl = '';
@@ -220,7 +242,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           $('#crMedicinesInvoice').textContent=r.invoice_no || '—';
           const classes=[...new Set(lines.map(x=>x.schedule_class).filter(Boolean))]; $('#crMedicinesTitle').firstChild.textContent=(classes.length===1 ? 'Schedule '+classes[0]+' medicines ' : 'Register medicines ');
           $('#crMedicinesMeta').textContent='Patient: '+(r.patient_name || '—')+' · Date: '+(r.sale_date ? MF.fmtDate(r.sale_date) : '—')+(hm(r) ? ', '+hm(r) : '')+' · '+lines.length+' register '+(lines.length===1 ? 'line' : 'lines');
-          $('#crMedicinesRows').innerHTML=lines.map((x,i)=>`<tr><td>${i+1}</td><td class="fw-semibold">${MF.esc(x.medicine_name || '—')}</td><td><span class="cr-sq ${x.schedule_class==='X'?'x':'h1'}">${MF.esc(x.schedule_class || '?')}</span></td><td>${MF.esc(x.batch_no || '—')}</td><td>${MF.esc(expLabel(x).replace(/^Exp /,'' ) || '—')}</td><td>${MF.num(x.qty)}</td><td>${MF.num(x.returned || 0)}</td></tr>`).join('');
+          $('#crMedicinesRows').innerHTML=lines.map((x,i)=>`<tr><td>${i+1}</td><td><div class="cr-med-head"><span class="fw-semibold">${MF.esc(x.medicine_name || '—')}</span><span class="cr-sq ${x.schedule_class==='X'?'x':'h1'}">${MF.esc(x.schedule_class || '?')}</span>${expBadge(x)}</div></td><td>${MF.esc(x.batch_no || '—')}</td><td>${qtyText(x)}</td><td>${MF.num(x.returned || 0)}</td></tr>`).join('');
           $('#crMedicinesSummary').textContent=lines.length+' individual register '+(lines.length===1 ? 'line' : 'lines')+' · Quantities and returns are shown per line';
           bootstrap.Modal.getOrCreateInstance($('#crMedicinesModal')).show(); return;
         }
@@ -281,7 +303,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         const w = new Date(); w.setMonth(w.getMonth() + 3);
         const warnYm = w.getFullYear() + '-' + String(w.getMonth() + 1).padStart(2, '0');
         const tone = ym < nowYm ? ' danger' : (ym <= warnYm ? ' warn' : '');
-        return `<div style="margin-top:3px"><span class="cr-exp${tone}"><i class="bi bi-calendar2-x${tone ? '-fill' : ''}"></i>${label}</span></div>`;
+        return `<span class="cr-exp${tone}"><i class="bi bi-calendar2-x${tone ? '-fill' : ''}"></i>${MF.esc(label)}</span>`;
       }
       function numWords(n) {
         const a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];

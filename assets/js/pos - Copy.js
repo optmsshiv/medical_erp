@@ -1868,13 +1868,20 @@
   }
 
   async function clearCart() {
-    if (!state.cart.length) return;
-    const ok = await MF.confirm({ title: 'Clear current bill?', message: 'All cart items will be removed.', confirmText: 'Clear', tone: 'danger' });
+    const selectedCustomer = $('#posCustomer');
+    const hasContext = (selectedCustomer && String(selectedCustomer.value || '') !== String(walkInId() || '')) || ($('#posDoctor') && $('#posDoctor').value) || ($('#posRx') && $('#posRx').value);
+    if (!state.cart.length && !hasContext) return;
+    const ok = await MF.confirm({ title: 'Clear current bill?', message: 'Cart items will be removed and the customer, doctor and prescription selection reset.', confirmText: 'Clear', tone: 'danger' });
     if (ok) {
-      state.cart = []; state.cartIdx = -1;
-      const doctor = $('#posDoctor'); if (doctor) { doctor.value = ''; doctor.dispatchEvent(new Event('change', {bubbles:true})); }
+      state.cart = []; state.cartIdx = -1; state._rxBill = null; state.loadedRxId = ''; rxFlag.cust = false; rxFlag.doc = false;
       const rx = $('#posRx'); if (rx) rx.value = '';
-      state._rxBill = null; state.loadedRxId = ''; rxFlag.cust = false; rxFlag.doc = false;
+      const doctor = $('#posDoctor'); if (doctor) { doctor.value = ''; doctor.dispatchEvent(new Event('change', {bubbles:true})); }
+      if (selectedCustomer) {
+        const defaultId = String(walkInId() || '');
+        selectedCustomer.value = defaultId;
+        selectedCustomer.dispatchEvent(new Event('change', {bubbles:true}));
+        if (!defaultId || selectedCustomer.value !== defaultId) MF.toast('Default walk-in customer is unavailable. Select a customer before billing.', 'warn', 'Customer');
+      }
       setRxAttached(false); paintRxMeta(null);
       if (window.POSUI) POSUI.syncPickers();
       renderCart();
@@ -3687,11 +3694,7 @@
     document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) pickerClose(st); });
   }
 
-  /* ===== Rx capture-later queue (Round B) =====
-   Ledger-driven: pending = RX_CAPTURE_PENDING audit rows with no later
-   RX_CAPTURED for the same invoice. Details-only capture today — it writes a
-   real row into the prescriptions register; photo storage needs a migration
-   of its own (deferred on purpose). */
+  /* Rx capture-later queue. Photo capture and manual H resolution are separate actions. */
   state.rxPending = [];
   async function refreshRxPending() {
     if (!(MF.Api && MF.Api.live)) return;
@@ -3703,8 +3706,11 @@
       if (pill) { pill.classList.add('show'); pill.classList.remove('is-idle'); pill.title = 'Could not load the Rx capture queue'; }
       const count = $('#posRxPendTxt'); if (count) count.textContent = '!';
       const list = $('#rpList'); if (list) list.textContent = 'Could not load pending prescriptions. Check the connection and reopen the queue.';
+      const badge = $('#rpPendingCount'); if (badge) badge.textContent = 'Unavailable';
       return;
     }
+    const badge = $('#rpPendingCount');
+    if (badge) badge.textContent = state.rxPending.length >= 100 ? '100 shown' : state.rxPending.length + ' Pending';
     const pill = $('#posRxPend');
     if (pill) {
       const n = state.rxPending.length;
@@ -3722,42 +3728,53 @@
     const modalOpen = $('#posRxPendModal')?.classList.contains('show');
     if (modalOpen) paintRxPendingList();
   }
-  function rpRegisterFlag(detail) {
-    const m = String(detail || '').match(/schedules:\s*([^·]+)/i);
-    const codes = m ? m[1].split(',').map((s) => s.trim()).filter(Boolean) : [];
-    return codes.filter((c) => /^(H1|X|NDPS)$/i.test(c));
+  function rpParseDetail(detail) {
+    const text = String(detail || '');
+    const found = text.match(/schedules:\s*([^·]+)/i);
+    const codes = found ? found[1].split(',').map(v => v.trim().toUpperCase().replace(/^SCHEDULE\s+/, '')).filter(Boolean) : [];
+    const match = text.match(/items:\s*([^·]+)/i);
+    const items = match ? match[1].split(';').map(v => v.trim()).filter(Boolean) : [];
+    const register = codes.filter(v => /^(H1|X|NDPS)$/.test(v));
+    return { codes, items, register };
+  }
+  function rpWhen(value) {
+    const str = String(value || '').replace('T', ' ');
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}:\d{2}))?/.exec(str);
+    if (!m) return str || 'Time unavailable';
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const month = months[Number(m[2])-1];
+    if (!month) return str;
+    return m[3] + ' ' + month + ' ' + m[1] + (m[4] ? ' · ' + m[4] : '');
   }
   function paintRxPendingList() {
     const box = $('#rpList'); if (!box) return;
-    if (!state.rxPending.length) {
-      box.innerHTML = `<div class="empty-state py-4"><i class="bi bi-shield-check"></i>No pending Rx capture entries.</div>`;
-      return;
-    }
+    if (!state.rxPending.length) { box.innerHTML = `<div class="empty-state py-4"><i class="bi bi-shield-check"></i>No pending Rx capture entries.</div>`; return; }
     box.innerHTML = state.rxPending.map((r, i) => {
-      const flag = rpRegisterFlag(r.detail);
-      const when = String(r.created_at || '').replace('T', ' ').slice(0, 16);
-      return `<div class="d-flex align-items-center gap-2 p-2 ${i ? 'border-top' : ''}">
-        <div class="flex-grow-1">
-          <div class="fw-semibold" style="font-size:.86rem">${MF.esc(r.invoice_no)} <span class="text-2" style="font-size:.72rem">${MF.esc(when)}</span></div>
-          <div class="text-2" style="font-size:.74rem">${MF.esc(String(r.detail || '').replace(/\s*·\s*sold by\s*[^·]*/i, '').replace(/\s*·\s*queued for capture\s*$/i, ''))}</div>
-          <div class="text-2 mt-1" style="font-size:.72rem"><span><b>Customer:</b> ${MF.esc(r.customer_name || 'Not available')}</span> <span class="mx-1">·</span> <span><b>Prescribing doctor:</b> ${MF.esc(r.doctor_name || 'Not available')}</span> <span class="mx-1">·</span> <span><b>Cashier:</b> ${MF.esc(r.cashier_name || 'Not recorded')}</span>${Number(r.context_snapshot) !== 1 ? ' <span title="Customer and doctor may reflect current records">(current records where available)</span>' : ''}</div>
-        </div>
-        ${flag.length ? `<span class="badge" style="background:#FDE2E2;color:#B42318;font-size:.66rem" title="Register-required schedule — clear before day-end">Register · ${MF.esc(flag.join(', '))}</span>` : ''}
-        <button type="button" class="btn btn-mf-soft btn-sm" data-rp="${i}"><i class="bi bi-pencil-square me-1"></i>Capture</button>
-      </div>`;
+      const parsed = rpParseDetail(r.detail);
+      const label = parsed.codes.length ? parsed.codes.map(code => code === 'RX ITEM' ? 'Rx item' : 'Schedule ' + code).join(', ') : 'Schedule not recorded';
+      const badge = label + (parsed.register.length ? ' · Register' : '');
+      const meds = parsed.items.length ? parsed.items.map(item => `<span class="rp-medicine"><i class="bi bi-capsule" aria-hidden="true"></i>${MF.esc(item.replace(/\sx(\d+)$/i, ' × $1'))}</span>`).join('') : '<span class="rp-time">Medicine details unavailable</span>';
+      return `<div class="rp-card${parsed.register.length ? ' is-register' : ''}"><div class="rp-card-main">
+        <div class="rp-card-top"><span class="rp-invoice">${MF.esc(r.invoice_no || '—')}</span><span class="rp-schedule${parsed.register.length ? ' is-register' : ''}">${MF.esc(badge)}</span><span class="rp-time">${MF.esc(rpWhen(r.created_at))}</span></div>
+        <div class="rp-medicines">${meds}</div>
+        <div class="rp-meta"><span><i class="bi bi-person" aria-hidden="true"></i>Customer: ${MF.esc(r.customer_name || 'Not available')}</span><span><i class="bi bi-heart-pulse" aria-hidden="true"></i>Prescribing doctor: ${MF.esc(r.doctor_name || 'Not available')}</span><span><i class="bi bi-briefcase" aria-hidden="true"></i>Cashier: ${MF.esc(r.cashier_name || 'Not recorded')}</span></div>
+        ${Number(r.context_snapshot) !== 1 ? '<div class="rp-legacy">Customer and doctor shown from current records where available.</div>' : ''}
+      </div><button type="button" class="btn btn-mf rp-capture" data-rp="${i}"><i class="bi bi-camera me-1"></i>Capture Rx</button></div>`;
     }).join('');
-    box.querySelectorAll('[data-rp]').forEach((b) => b.addEventListener('click', () => rpOpenForm(+b.dataset.rp)));
+    box.querySelectorAll('[data-rp]').forEach(b => b.addEventListener('click', () => rpOpenForm(+b.dataset.rp)));
   }
   let rpActive = null;
   let rpSaving = false;
   let rpOpening = false;
-  let rpPreviewUrl = null;
+  let rpPreviewUrl = null, rpInbox = [];
+  const rpSource = () => document.querySelector('input[name="rpImageSource"]:checked').value;
   function rpClearPhoto() {
     if (rpPreviewUrl) URL.revokeObjectURL(rpPreviewUrl);
     rpPreviewUrl = null;
     $('#rpPhoto').value = '';
     $('#rpPhotoPreview').removeAttribute('src');
     $('#rpPhotoPreview').hidden = true;
+    document.querySelector('input[name="rpImageSource"][value="upload"]').checked = true; $('#rpUploadWrap').hidden = false; $('#rpQrWrap').hidden = true; $('#rpQrSelect').innerHTML = '<option value="">Choose a QR photo</option>'; rpInbox = [];
   }
   async function rpOpenForm(i) {
     if (rpSaving || rpOpening) return;
@@ -3790,17 +3807,17 @@
     const fail = (message, selector) => { MF.toast(message, 'warn', 'Rx capture'); $(selector).focus(); };
     const patient = $('#rpPatient').value.trim(), doctor = $('#rpDoctor').value, date = $('#rpDate').value;
     const age = $('#rpAge').value, phone = $('#rpPhone').value.trim();
-    const photo = $('#rpPhoto').files[0];
+    const photo = $('#rpPhoto').files[0], source = rpSource(), inboxId = $('#rpQrSelect').value;
     if (!patient) return fail('Enter the patient name on the prescription.', '#rpPatient');
     if (!doctor) return fail('Select the prescribing doctor.', '#rpDoctor');
     if (!date || !$('#rpDate').checkValidity()) return fail('Enter a valid prescription date, not in the future.', '#rpDate');
     if (age !== '' && !$('#rpAge').checkValidity()) return fail('Age must be between 0 and 120.', '#rpAge');
     if (phone && !/^[+0-9 ()-]{7,32}$/.test(phone)) return fail('Enter a valid phone number.', '#rpPhone');
-    if (!photo) return fail('Upload the prescription photo before marking captured.', '#rpPhoto');
-    if (!['image/jpeg','image/png','image/webp'].includes(photo.type) || photo.size > 6 * 1024 * 1024 || !photo.size) return fail('Choose a JPEG, PNG or WebP image up to 6 MB.', '#rpPhoto');
+    if (source === 'upload' && (!photo || !['image/jpeg','image/png','image/webp'].includes(photo.type) || photo.size > 6 * 1024 * 1024 || !photo.size)) return fail('Choose a JPEG, PNG or WebP photo up to 6 MB.', '#rpPhoto');
+    if (source === 'qr' && !inboxId) return fail('Choose the matching QR inbox photo.', '#rpQrSelect');
     const data = new FormData();
     Object.entries({csrf:$('#rpCsrf').value, invoice:rpActive.invoice_no, patient, doctor_id:doctor, rx_date:date, age, phone}).forEach(([key, value]) => data.append(key, value));
-    data.append('photo', photo);
+    if (source === 'upload') data.append('photo', photo); else data.append('inbox_id', inboxId);
     const invoice = rpActive.invoice_no;
     const btn = $('#rpSave'), cancel = $('#rpCancel');
     rpSaving = true;
@@ -3843,7 +3860,7 @@
    script in the bill's dropdown through the same onRxPick path. */
   console.debug('[pos] build 2026-10-06.21 — a4 invoice engine'); // cache diagnosis aid
   state.rxInbox = [];
-  let sxActive = null;
+  let sxActive = null, sxRequestKeys = Object.create(null);
   let sxPhoneEditingId = 0; // inbox row id whose inline phone editor is open (poll freeze)
   const SX_SEEN_KEY = 'mf-pos-rxinbox-seen';
   function sxSeenId() { try { return parseInt(localStorage.getItem(SX_SEEN_KEY) || '0', 10) || 0; } catch (e) { return 0; } }
@@ -4111,15 +4128,15 @@
         }
       }
       if (!customerId) customerId = $('#posCustomer') ? $('#posCustomer').value : '';
-      const res = await MF.Api.post('prescriptions.php', {
-        customer_id: customerId || 0, patient_name: patient,
-        patient_age: sxAgeVal,
-        doctor_id: doctorId, rx_date: $('#sxDate').value || MF.today(),
-        diagnosis: 'Scan & Send — see attached photo', status: 'Ready',
-        image_path: sxActive.image_path,
-        items: [{ name: 'Prescription photo received via Scan & Send (inbox #' + sxActive.id + ')', qty: 1 }],
-      });
-      await MF.Api.post('rx-inbox.php', { action: 'claim', id: sxActive.id });
+      const payload = new FormData();
+      payload.append('csrf', $('#sxRecordCsrf').value);
+      if (!sxRequestKeys[sxActive.id]) sxRequestKeys[sxActive.id] = Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
+      payload.append('request_key', sxRequestKeys[sxActive.id]);
+      payload.append('inbox_id', sxActive.id);
+      payload.append('data', JSON.stringify({ customer_id: customerId || 0, patient_name: patient, patient_age: sxAgeVal, doctor_id: doctorId, date: $('#sxDate').value || MF.today(), diagnosis: 'Scan & Send — see attached photo', items: [{ medicine_name: 'Prescription photo received via Scan & Send (inbox #' + sxActive.id + ')', qty: 1 }] }));
+      const reply = await fetch(MF.Api.base + '/rx-record.php', {method:'POST', body:payload, credentials:'same-origin'});
+      const body = await reply.json(); if (!reply.ok || !body.ok || !body.data || !body.data.id) throw new Error(body.message || body.error || 'Could not save QR prescription.');
+      const res = {id: body.data && body.data.id};
       $('#sxFormWrap').hidden = true;
       ['sxPatient', 'sxAge'].forEach((id) => { $('#' + id).value = ''; });
       sxActive = null;
@@ -4198,7 +4215,15 @@
     $('#rpSave')?.addEventListener('click', rpSave);
     $('#rpManual')?.addEventListener('click', rpManualResolve);
     $('#rpCancel')?.addEventListener('click', () => { $('#rpFormWrap').hidden = true; rpActive = null; rpClearPhoto(); });
-    $('#rpPhoto')?.addEventListener('change', () => { if (rpPreviewUrl) URL.revokeObjectURL(rpPreviewUrl); rpPreviewUrl = null; const file = $('#rpPhoto').files[0]; const valid = file && ['image/jpeg','image/png','image/webp'].includes(file.type) && file.size <= 6*1024*1024; $('#rpPhotoPreview').hidden = !valid; if (valid) { rpPreviewUrl = URL.createObjectURL(file); $('#rpPhotoPreview').src = rpPreviewUrl; } });
+    const rpUpdatePreview = () => {
+      if (rpPreviewUrl) URL.revokeObjectURL(rpPreviewUrl); rpPreviewUrl = null; const image = $('#rpPhotoPreview'); image.hidden = true; image.removeAttribute('src');
+      const src = rpSource(); $('#rpUploadWrap').hidden = src !== 'upload'; $('#rpQrWrap').hidden = src !== 'qr';
+      if (src === 'upload') { const f = $('#rpPhoto').files[0]; if (f && ['image/jpeg','image/png','image/webp'].includes(f.type) && f.size > 0 && f.size <= 6*1024*1024) { rpPreviewUrl = URL.createObjectURL(f); image.src = rpPreviewUrl; image.hidden = false; } }
+      else { const r = rpInbox.find(x => String(x.id) === $('#rpQrSelect').value); if (r && /^rx-inbox-store\/[A-Za-z0-9._-]+$/.test(r.image_path || '')) { image.src = r.image_path; image.hidden = false; } }
+    };
+    const rpLoadQr = async () => { $('#rpQrSelect').innerHTML = '<option value="">Loading…</option>'; rpInbox = []; rpUpdatePreview(); try { const r = await MF.Api.get('rx-inbox.php?action=pending'); rpInbox = (r.data && r.data.inbox) || []; $('#rpQrSelect').innerHTML = '<option value="">Choose a QR photo</option>' + rpInbox.map(x => `<option value="${MF.esc(x.id)}">${MF.esc(x.created_at || '')} · ${MF.esc(x.sender_phone || 'No phone')} · #${MF.esc(x.id)}</option>`).join(''); $('#rpQrStatus').textContent = rpInbox.length ? 'Confirm the photo belongs to this patient.' : 'No pending QR photos.'; } catch(e) { $('#rpQrSelect').innerHTML = '<option value="">Inbox unavailable</option>'; $('#rpQrStatus').textContent = 'Could not load QR inbox. Retry.'; } };
+    document.querySelectorAll('input[name="rpImageSource"]').forEach(el => el.addEventListener('change', () => { rpUpdatePreview(); if (rpSource() === 'qr') rpLoadQr(); }));
+    $('#rpPhoto')?.addEventListener('change', rpUpdatePreview); $('#rpQrSelect')?.addEventListener('change', rpUpdatePreview); $('#rpQrRefresh')?.addEventListener('click', rpLoadQr);
 
     // Held bills survive page hops: restore what was parked before boot.
     loadHeld();

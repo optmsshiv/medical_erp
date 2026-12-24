@@ -254,6 +254,8 @@ try {
       background:#176B5B; color:#fff; border-radius:7px; font-size:.72rem; font-weight:800; padding:2px 8px; pointer-events:none; }
     .pos-kb-hint { color:#8b9bb0; font-size:.7rem; margin-top:6px; }
     .pos-kb-hint b { color:#516278; }
+    #posCartBody .table-mf > :not(caption) > * > * { border-left:0 !important; border-right:0 !important; }
+    #posCartBody .pos-qty-measure { margin-top:5px; white-space:nowrap; font-size:.72rem; }
     #posCartBody tr.is-kb td { background:#eef6f4 !important; box-shadow:inset 3px 0 0 #176B5B; }
 
     /* Rx nudge — scheduled item in cart: the fields that need attention glow purple

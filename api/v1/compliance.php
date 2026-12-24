@@ -55,6 +55,16 @@ if ($from > $to) {
 }
 
 $cls = strtolower(trim((string) ($_GET['cls'] ?? 'all')));
+// Sale-unit and pack-size snapshots must come from the sale line, never today's pack size.
+// Unit labels are current medicine-master labels; no label or conversion is guessed when absent.
+$siColumns = []; $medicineColumns = [];
+try { foreach (cqr('SHOW COLUMNS FROM sale_items') as $column) $siColumns[$column['Field']] = true; } catch (Throwable $e) { }
+try { foreach (cqr('SHOW COLUMNS FROM medicines') as $column) $medicineColumns[$column['Field']] = true; } catch (Throwable $e) { }
+$unitSoldSel = isset($siColumns['unit_sold']) ? 'si.unit_sold' : 'NULL';
+$packSoldSel = isset($siColumns['pack_qty_at_sale']) ? 'si.pack_qty_at_sale' : 'NULL';
+$unitLabelSel = isset($medicineColumns['unit']) ? 'm.unit' : 'NULL';
+$pieceLabelSel = isset($medicineColumns['sub_unit']) ? 'm.sub_unit' : 'NULL';
+
 $codes = $cls === 'h1' ? "'H1'" : ($cls === 'x' ? "'X'" : "'H1','X'");
 
 try {
@@ -65,7 +75,9 @@ try {
             m.name AS medicine_name, COALESCE(m.schedule_class, '') AS schedule_class,
             COALESCE(b.batch_no, '') AS batch_no,
             b.expiry_date AS expiry_date,
-            si.qty AS qty, COALESCE(rt.returned, 0) AS returned
+            si.qty AS qty, COALESCE(rt.returned, 0) AS returned,
+            {$unitSoldSel} AS unit_sold, {$packSoldSel} AS pack_qty_at_sale,
+            {$unitLabelSel} AS pack_label, {$pieceLabelSel} AS piece_label
         FROM sale_items si
         JOIN sales s ON s.id = si.sale_id
         JOIN medicines m ON m.id = si.medicine_id
@@ -148,6 +160,10 @@ foreach ($rows as $r) {
         'expiry_date' => cDay($r['expiry_date'] ?? '', ''),
         'qty' => $qty,
         'returned' => (int) ($r['returned'] ?? 0),
+        'unit_sold' => (string) ($r['unit_sold'] ?? ''),
+        'pack_qty_at_sale' => isset($r['pack_qty_at_sale']) ? (int) $r['pack_qty_at_sale'] : null,
+        'pack_label' => (string) ($r['pack_label'] ?? ''),
+        'piece_label' => (string) ($r['piece_label'] ?? ''),
     ];
 }
 
