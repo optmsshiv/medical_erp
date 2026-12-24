@@ -242,7 +242,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           $('#crMedicinesInvoice').textContent=r.invoice_no || '—';
           const classes=[...new Set(lines.map(x=>x.schedule_class).filter(Boolean))]; $('#crMedicinesTitle').firstChild.textContent=(classes.length===1 ? 'Schedule '+classes[0]+' medicines ' : 'Register medicines ');
           $('#crMedicinesMeta').textContent='Patient: '+(r.patient_name || '—')+' · Date: '+(r.sale_date ? MF.fmtDate(r.sale_date) : '—')+(hm(r) ? ', '+hm(r) : '')+' · '+lines.length+' register '+(lines.length===1 ? 'line' : 'lines');
-          $('#crMedicinesRows').innerHTML=lines.map((x,i)=>`<tr><td>${i+1}</td><td class="fw-semibold">${MF.esc(x.medicine_name || '—')}</td><td><span class="cr-sq ${x.schedule_class==='X'?'x':'h1'}">${MF.esc(x.schedule_class || '?')}</span></td><td>${MF.esc(x.batch_no || '—')}</td><td>${expBadge(x) || '—'}</td><td>${qtyText(x)}</td><td>${MF.num(x.returned || 0)}</td></tr>`).join('');
+          $('#crMedicinesRows').innerHTML=lines.map((x,i)=>`<tr><td>${i+1}</td><td class="fw-semibold">${MF.esc(x.medicine_name || '—')}</td><td><span class="cr-sq ${x.schedule_class==='X'?'x':'h1'}">${MF.esc(x.schedule_class || '?')}</span></td><td>${MF.esc(x.batch_no || '—')}</td><td>${MF.esc(expLabel(x).replace(/^Exp /, '') || '—')}</td><td>${qtyText(x)}</td><td>${MF.num(x.returned || 0)}</td></tr>`).join('');
           $('#crMedicinesSummary').textContent=lines.length+' individual register '+(lines.length===1 ? 'line' : 'lines')+' · Quantities and returns are shown per line';
           bootstrap.Modal.getOrCreateInstance($('#crMedicinesModal')).show(); return;
         }
