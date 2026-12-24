@@ -200,6 +200,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                       <option value="thermal58">Thermal receipt — 58mm</option>
                     </select></div>
                   <div class="col-12"><label class="form-label"><i class="bi bi-chat-square-text me-1 text-success"></i>Invoice Footer Note</label><textarea class="form-control" rows="2" id="setFooterNote"></textarea></div>
+                  <div class="col-12"><label class="form-label" for="setRetailTerms"><i class="bi bi-file-earmark-text me-1 text-success"></i>Terms &amp; Conditions (retail)</label><textarea class="form-control" rows="2" maxlength="4000" id="setRetailTerms"></textarea><div class="form-text">Current settings appear in invoice details; they are not saved as historical invoice terms.</div></div>
                   <div class="col-12"><label class="form-label"><i class="bi bi-file-earmark-text me-1 text-success"></i>Terms &amp; Conditions (wholesale)</label><textarea class="form-control" rows="2" id="setWsTerms"></textarea></div>
                   <div class="col-12"><div class="set-sec"><i class="bi bi-file-medical me-1"></i>Prescription settings</div><div class="form-text mb-2">Manage dropdown choices used when recording a prescription. Enter one option per line. These are labels only; select instructions according to the prescriber's directions.</div></div>
                   <div class="col-md-4"><label class="form-label" for="setRxFreq">Frequency options</label><textarea class="form-control" id="setRxFreq" rows="5" maxlength="4000" placeholder="One option per line"></textarea></div>
@@ -604,6 +605,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#setPrintType').value = settings.inv_print_type || 'a4';
         $('#setFooterNote').value = settings.inv_footer || '';
         $('#setWsTerms').value = settings.inv_ws_terms || '';
+        $('#setRetailTerms').value = settings.inv_retail_terms || '';
         $('#setInvSignatory').value = settings.inv_signatory || '';
         $('#setRxFreq').value = settings.rx_frequency_options || '';
         $('#setRxDuration').value = settings.rx_duration_options || '';
@@ -726,7 +728,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             inv_default_payment: $('#setDefaultPayment').value, inv_rounding: $('#setRounding').value,
             inv_copies: $('#setCopies').value, inv_print_type: $('#setPrintType').value, inv_footer: $('#setFooterNote').value,
             rx_frequency_options: $('#setRxFreq').value, rx_duration_options: $('#setRxDuration').value, rx_instruction_options: $('#setRxInstructions').value,
-            inv_ws_terms: $('#setWsTerms').value, inv_signatory: $('#setInvSignatory').value.trim(), inv_auto_print: $('#setAutoPrint').checked ? '1' : '0',
+            inv_ws_terms: $('#setWsTerms').value, inv_retail_terms: $('#setRetailTerms').value, inv_signatory: $('#setInvSignatory').value.trim(), inv_auto_print: $('#setAutoPrint').checked ? '1' : '0',
           };
         } else if (group === 'tax') {
           payload = { ...payload,

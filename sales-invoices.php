@@ -275,7 +275,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         const channel = String(raw.channel || raw.type || 'retail').toLowerCase().includes('whole') ? 'wholesale' : 'retail';
         const lines = Array.isArray(raw.items) ? raw.items : (Array.isArray(raw.lines) ? raw.lines : []);
         const row = {
-          id: raw.id || idx + 1,
+          id: raw.id || (!MF.Api.live && Number.isInteger(idx) ? idx + 1 : null),
           invoice_no: raw.invoice_no || raw.no || '',
           sale_date: String(raw.sale_date || raw.date || '').slice(0, 10),
           sale_at: String(raw.created_at || raw.sale_at || ''),
@@ -595,7 +595,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           <span>Paid <b>${MF.fmt(r.amount_paid, 2)}</b> · Balance due <b>${MF.fmt(r.balance_due, 2)}</b></span>
         </div>
         ${Number(r.refund_amount) > 0.009 ? `<div class="decl" style="color:#B45309"><b>Note:</b> ${MF.fmt(r.refund_amount, 2)} returned against this invoice${r.return_count ? ` (${r.return_count} return${r.return_count > 1 ? 's' : ''})` : ''}; see the returns register.</div>` : ''}
-        <div class="decl">E&amp;OE. Medicines once sold will not be taken back without valid reason. This is a system-generated invoice from Optms Rx — amounts, batches and parties are as recorded at billing. Prescription medicines are dispensed only against a valid prescription.</div>
+        <div class="decl">System-generated invoice.</div>
         <div class="sg"><div>Customer signature</div><div>For ${MF.esc(store.name || 'Optms Rx')}</div></div>
         <div class="pft"><span>Printed by: <b>${MF.esc(state.me || 'System user')}</b></span><span>Printed on: <b>${nowStamp()}</b></span><span>Optms Rx · Sales Invoice</span></div>`;
       }
@@ -631,6 +631,28 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       function supplyState(code) { code = String(code || ''); return SI_STATES[code] ? SI_STATES[code] + ' (' + code + ')' : ''; }
       function auditStamp(value) { const t = String(value || ''); const d = /^\d{4}-\d{2}-\d{2}/.test(t) ? MF.fmtDate(t.slice(0,10)) : ''; const c = saleClock(t); return [d,c].filter(Boolean).join(' · ') || 'Time unavailable'; }
 
+      function rxDetails(extras, current) {
+        const rx=extras.prescription, status=extras.rxLinkStatus || (extras.rxLinkAvailable ? 'unlinked' : 'unavailable');
+        let line;
+        if (rx) {
+          const url=String(rx.image_path || '');
+          const safe=/^api\/v1\/rx-capture\.php\?image=[1-9][0-9]*$/.test(url) || /^rx-inbox-store\/[A-Za-z0-9._-]+$/.test(url);
+          const name=MF.esc(rx.rx_no || ('Prescription #' + rx.id));
+          if (safe) line=`<a href="${MF.esc(url)}" target="_blank" rel="noopener noreferrer">${name} · View attachment</a>`;
+          else if (rx.image_status==='unsupported') line=name+' · Image recorded, but its format or location is not supported';
+          else line=name+' · No image attached';
+          if (rx.doctor_name && String(rx.doctor_id || '') !== String(current.doctor_id || '')) line+=`<div class="si-drawer-sub">Prescription prescriber: ${MF.esc(rx.doctor_name)}${rx.doctor_reg_no ? ' · Reg. No: ' + MF.esc(rx.doctor_reg_no) : ''} <span>(linked prescription record)</span></div>`;
+        } else if (status==='unlinked') line='No prescription linked to this invoice';
+        else if (status==='missing_record') line='The linked prescription record was not found';
+        else line='Prescription link unavailable — retry or check the invoice details API';
+        return line;
+      }
+      function invoiceTerms(extras, current) {
+        if (!extras.invoiceSettingsAvailable) return 'Invoice settings unavailable';
+        const settings=extras.invoiceSettings || {}, text=current.channel==='wholesale' ? settings.inv_ws_terms : settings.inv_retail_terms;
+        return text && String(text).trim() ? MF.esc(text) + '<br><small>Current settings — not a historical invoice snapshot</small>' : 'No terms configured for this invoice type.';
+      }
+
       let drawerRequest = 0;
       $('#siViewModal').addEventListener('hide.bs.modal', () => { drawerRequest++; state.current = null; });
       async function openView(row) {
@@ -653,9 +675,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         }
         if (request !== drawerRequest) return;
         state.current = current;
-        let extras = { address:'', auditAvailable:false, events:[], rxLinkAvailable:false, prescription:null, invoiceSettings:{} };
+        let extras = { address:'', auditAvailable:false, events:[], rxLinkAvailable:false, rxLinkStatus:'unavailable', prescription:null, invoiceSettings:{}, invoiceSettingsAvailable:false };
         if (MF.Api.live && current.id) {
-          try { const r = await MF.Api.get('invoice-extras.php?id=' + encodeURIComponent(current.id)); extras = Object.assign(extras, r && r.data || {}); }
+          try { const r = await MF.Api.get('invoice-extras.php?id=' + encodeURIComponent(current.id)); const data=r && r.data || {}; if (!data.invoice_no || String(data.invoice_no) !== String(current.invoice_no)) throw new Error('Invoice identity mismatch'); extras = Object.assign(extras, data); }
           catch (e) { console.warn('Invoice extra details unavailable:', e); }
         }
         if (request !== drawerRequest) return;
@@ -672,11 +694,11 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div class="table-responsive"><table class="table table-mf"><thead><tr><th>Medicine / Batch</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">GST</th><th class="text-end">Amount</th></tr></thead><tbody>${items.length ? items.map(l => `<tr><td><div class="fw-semibold">${MF.esc(l.medicine_name || '—')}</div><div class="si-drawer-sub">${l.batch_no ? 'Batch: ' + MF.esc(l.batch_no) : 'Batch unavailable'}${l.expiry_date ? ' · Exp: ' + MF.esc(MF.fmtDate(l.expiry_date)) : ''}</div></td><td class="text-end num">${MF.num(l.qty)}${l.free_qty ? `<div class="si-drawer-sub">+${MF.num(l.free_qty)} free</div>` : ''}${l.unit_sold === 'loose' ? '<div class="si-drawer-sub">Loose</div>' : ''}</td><td class="text-end num">${MF.fmt(l.rate, 2)}${Number(l.disc_pct) ? `<div class="si-drawer-sub">Disc ${MF.esc(String(l.disc_pct))}%</div>` : ''}</td><td class="text-end num">${MF.esc(String(l.gst_pct || 0))}%</td><td class="text-end num fw-semibold">${MF.fmt(l.amount, 2)}</td></tr>`).join('') : '<tr><td colspan="5" class="text-center text-muted py-3">No item details available.</td></tr>'}</tbody></table></div>
             <div class="si-drawer-totals"><div class="si-drawer-summary-align">${numRows.map(([label,value]) => `<div class="si-drawer-total-row"><span>${MF.esc(label)}</span><strong>${MF.fmt(value, 2)}</strong></div>`).join('')}<div class="si-drawer-total-row is-grand"><span>Total payable</span><strong>${MF.fmt(current.grand_total, 2)}</strong></div><div class="si-drawer-total-row"><span class="is-paid">Recorded paid: ${MF.fmt(current.amount_paid, 2)}</span><strong class="${due > .009 ? 'is-due' : ''}">Balance: ${MF.fmt(due, 2)}</strong></div></div></div>
           </section>
-          <section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Prescription &amp; doctor</h3><div class="si-reference-value">${current.doctor_name ? 'Attached doctor: ' + MF.esc(current.doctor_name) : 'No doctor attached'}</div>${current.doctor_specialty || current.doctor_reg_no ? `<div class="si-drawer-sub">${current.doctor_specialty ? MF.esc(current.doctor_specialty) : ''}${current.doctor_specialty && current.doctor_reg_no ? ' · ' : ''}${current.doctor_reg_no ? 'Reg. No: ' + MF.esc(current.doctor_reg_no) : ''}</div>` : ''}<div class="si-drawer-sub"><i class="bi bi-paperclip"></i> ${extras.prescription ? (extras.prescription.image_path ? `<a href="${MF.esc(extras.prescription.image_path)}" target="_blank" rel="noopener noreferrer">${MF.esc(extras.prescription.rx_no || 'View prescription')} · View attachment</a>` : MF.esc(extras.prescription.rx_no || 'Prescription') + ' · No image attached') : (extras.rxLinkAvailable ? 'No saved prescription link for this invoice (including older sales)' : 'Prescription link unavailable')}</div></div></section>
+          <section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Prescription &amp; doctor</h3><div class="si-reference-value">${current.doctor_name ? 'Attached doctor: ' + MF.esc(current.doctor_name) : 'No doctor attached'}</div>${current.doctor_specialty || current.doctor_reg_no ? `<div class="si-drawer-sub">${current.doctor_specialty ? MF.esc(current.doctor_specialty) : ''}${current.doctor_specialty && current.doctor_reg_no ? ' · ' : ''}${current.doctor_reg_no ? 'Reg. No: ' + MF.esc(current.doctor_reg_no) : ''}</div>` : ''}<div class="si-drawer-sub"><i class="bi bi-paperclip"></i> ${rxDetails(extras, current)}</div></div></section>
           <section class="si-drawer-section"><div class="si-drawer-section-inner">
             <div class="si-reference-block"><h3 class="si-drawer-kicker">Payment receipt</h3><div class="si-receipt-pill ${due > .009 ? 'is-pending' : ''}"><i class="bi ${due > .009 ? 'bi-clock' : 'bi-check-circle-fill'}"></i><span>${due > .009 ? 'PAYMENT RECORDED' : 'FULLY PAID'} — ${MF.fmt(current.amount_paid, 2)} · Balance due: ${MF.fmt(due, 2)}</span></div></div>
             <div class="si-reference-block"><h3 class="si-drawer-kicker">Invoice activity &amp; audit trail</h3><div class="si-drawer-kicker">Audit trail &amp; history</div><div class="si-audit-line"><span class="si-audit-dot"></span><span class="si-audit-time">${current.sale_date ? MF.esc(MF.fmtDate(current.sale_date)) : '—'}${current.sale_time ? ' · ' + MF.esc(current.sale_time) : ''}</span><span>Invoice recorded</span></div>${extras.events.length ? extras.events.map(e => `<div class="si-audit-line"><span class="si-audit-dot"></span><span class="si-audit-time">${MF.esc(auditStamp(e.created_at))}</span><span><b>${MF.esc(String(e.event || '').replace(/_/g,' '))}</b>${e.detail ? ' · ' + MF.esc(e.detail) : ''}</span></div>`).join('') : `<div class="si-drawer-sub">${extras.auditAvailable ? 'No additional recorded audit events.' : 'Additional audit history unavailable.'}</div>`}</div>
-            <div class="si-reference-block"><h3 class="si-drawer-kicker">Terms &amp; conditions</h3><div class="si-drawer-sub" style="white-space:pre-wrap">${current.channel === 'wholesale' && extras.invoiceSettings.inv_ws_terms ? MF.esc(extras.invoiceSettings.inv_ws_terms) + '<br><small>Current invoice settings</small>' : 'No terms configured for this invoice type.'}</div></div>
+            <div class="si-reference-block"><h3 class="si-drawer-kicker">Terms &amp; conditions</h3><div class="si-drawer-sub" style="white-space:pre-wrap">${invoiceTerms(extras, current)}</div></div>
             <div class="si-reference-block"><h3 class="si-drawer-kicker">Authorized signature</h3><div class="si-reference-value">${extras.invoiceSettings.store_name ? 'For ' + MF.esc(extras.invoiceSettings.store_name) : 'Authorized signatory'}</div><div class="si-drawer-sub">${extras.invoiceSettings.inv_signatory ? MF.esc(extras.invoiceSettings.inv_signatory) + ' · Authorized signatory (current settings)' : 'Authorized signatory name not configured'}</div></div>
           </div></section>
           ${Number(current.refund_amount) > .009 ? `<section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Returns</h3><div class="si-drawer-name">${MF.fmt(current.refund_amount, 2)} returned</div><div class="si-drawer-sub">See the sales returns ledger for details.</div></div></section>` : ''}`;

@@ -17,19 +17,32 @@ try {
         $states = Manufacturer::query('SELECT c.supply_state FROM sales s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.id = ' . $id . ' LIMIT 1');
         if (is_array($states) && isset($states[0])) $state = (string) ($states[0]['supply_state'] ?? '');
     } catch (Throwable $e) { /* Optional wholesale-customer migration not installed. */ }
-    $rx = null; $rxLinkAvailable = true;
+    // Resolve only the link stored on this exact sale. Never infer from patient/date.
+    $rx = null; $rxLinkAvailable = false; $rxLinkStatus = 'unavailable';
     try {
-        $r = Manufacturer::query('SELECT p.id, p.rx_no, p.image_path FROM sales s LEFT JOIN prescriptions p ON p.id = s.prescription_id WHERE s.id = ' . $id . ' LIMIT 1');
-        if (is_array($r) && !empty($r[0]['id'])) {
-            $path = (string) ($r[0]['image_path'] ?? '');
-            $image = preg_match('#^private-rx/[a-f0-9]{48}\.bin$#', $path) ? 'api/v1/rx-capture.php?image=' . (int) $r[0]['id'] : (preg_match('#^rx-inbox-store/[A-Za-z0-9._-]+$#', $path) ? $path : '');
-            $rx = ['id' => (int) $r[0]['id'], 'rx_no' => (string) ($r[0]['rx_no'] ?? ''), 'image_path' => $image];
+        $pdo = Tenant::db();
+        $st = $pdo->prepare('SELECT s.prescription_id AS linked_id, p.id, p.rx_no, p.image_path, p.doctor_id, d.name AS rx_doctor_name, d.reg_no AS rx_doctor_reg_no FROM sales s LEFT JOIN prescriptions p ON p.id=s.prescription_id LEFT JOIN doctors d ON d.id=p.doctor_id WHERE s.id=? LIMIT 1');
+        $st->execute([$id]); $r = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$r) throw new RuntimeException('Invoice link lookup failed');
+        $rxLinkAvailable = true;
+        if (empty($r['linked_id'])) $rxLinkStatus = 'unlinked';
+        elseif (empty($r['id'])) $rxLinkStatus = 'missing_record';
+        else {
+            $path = trim((string) ($r['image_path'] ?? ''));
+            $image = preg_match('#^private-rx/[a-f0-9]{48}\.bin$#', $path) ? 'api/v1/rx-capture.php?image=' . (int) $r['id'] : (preg_match('#^rx-inbox-store/[A-Za-z0-9._-]+$#', $path) ? $path : '');
+            $rxLinkStatus = 'linked';
+            $rx = ['id'=>(int)$r['id'], 'rx_no'=>(string)($r['rx_no'] ?? ''), 'image_path'=>$image,
+                'image_status'=>$path === '' ? 'missing' : ($image !== '' ? 'available' : 'unsupported'),
+                'doctor_id'=>(int)($r['doctor_id'] ?? 0), 'doctor_name'=>(string)($r['rx_doctor_name'] ?? ''), 'doctor_reg_no'=>(string)($r['rx_doctor_reg_no'] ?? '')];
         }
-    } catch (Throwable $e) { $rxLinkAvailable = false; }
-    $settings = ['inv_ws_terms' => '', 'inv_footer' => '', 'inv_signatory' => '', 'store_name' => ''];
+    } catch (Throwable $e) { error_log('[invoice-extras] prescription lookup unavailable: ' . $e->getMessage()); }
+    $settings = ['inv_ws_terms'=>'', 'inv_retail_terms'=>'', 'inv_footer'=>'', 'inv_signatory'=>'', 'store_name'=>''];
+    $settingsAvailable = false;
     try {
-        $settingsRows = Manufacturer::query("SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('inv_ws_terms','inv_footer','inv_signatory','store_name')");
-        foreach (is_array($settingsRows) ? $settingsRows : [] as $setting) if (array_key_exists($setting['setting_key'], $settings)) $settings[$setting['setting_key']] = (string) $setting['setting_value'];
+        $pdo = $pdo ?? Tenant::db();
+        $settingsRows = $pdo->query("SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('inv_ws_terms','inv_retail_terms','inv_footer','inv_signatory','store_name')")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($settingsRows as $setting) if (array_key_exists($setting['setting_key'], $settings)) $settings[$setting['setting_key']] = (string) $setting['setting_value'];
+        $settingsAvailable = true;
     } catch (Throwable $e) { error_log('[invoice-extras] settings unavailable: ' . $e->getMessage()); }
     $events = []; $auditAvailable = false;
     try {
@@ -38,7 +51,7 @@ try {
         $events = is_array($events) ? array_reverse($events) : [];
         $auditAvailable = true;
     } catch (Throwable $e) { error_log('[invoice-extras] Audit lookup unavailable: ' . $e->getMessage()); }
-    Json::ok(['data' => ['address' => (string) ($row['address'] ?? ''), 'supply_state' => $state, 'addressSource' => 'current_customer_record', 'auditAvailable' => $auditAvailable, 'events' => $events, 'prescription' => $rx, 'rxLinkAvailable' => $rxLinkAvailable, 'invoiceSettings' => $settings]]);
+    Json::ok(['data' => ['invoice_no' => (string) ($row['invoice_no'] ?? ''), 'address' => (string) ($row['address'] ?? ''), 'supply_state' => $state, 'addressSource' => 'current_customer_record', 'auditAvailable' => $auditAvailable, 'events' => $events, 'prescription' => $rx, 'rxLinkAvailable' => $rxLinkAvailable, 'rxLinkStatus' => $rxLinkStatus, 'invoiceSettings' => $settings, 'invoiceSettingsAvailable' => $settingsAvailable]]);
 } catch (Throwable $e) {
     error_log('[invoice-extras] ' . $e->getMessage());
     Json::error('Invoice details unavailable.', 500);

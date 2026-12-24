@@ -461,9 +461,16 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
 
       function gstRows(r) {
         const parts = [];
-        if (Number(r.cgst)) parts.push(['CGST', r.cgst]);
-        if (Number(r.sgst)) parts.push(['SGST', r.sgst]);
-        if (Number(r.igst)) parts.push(['IGST', r.igst]);
+        const items = Array.isArray(r.items) ? r.items : [];
+        const rates = [...new Set(items.map(i => Number(i.gst_pct)).filter(n => Number.isFinite(n) && n > 0))];
+        // Rates only annotate stored totals: never calculate or reclassify tax amounts.
+        const label = (kind) => {
+          if (rates.length === 1) return kind + ' (' + (kind === 'IGST' ? rates[0] : rates[0] / 2) + '%)';
+          return kind + (rates.length > 1 ? ' (multiple GST rates)' : '');
+        };
+        if (Number(r.cgst)) parts.push([label('CGST'), r.cgst]);
+        if (Number(r.sgst)) parts.push([label('SGST'), r.sgst]);
+        if (Number(r.igst)) parts.push([label('IGST'), r.igst]);
         if (!parts.length) parts.push(['GST', r.gst_amount || 0]);
         return parts;
       }
@@ -646,7 +653,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         }
         if (request !== drawerRequest) return;
         state.current = current;
-        let extras = { address:'', auditAvailable:false, events:[] };
+        let extras = { address:'', auditAvailable:false, events:[], rxLinkAvailable:false, prescription:null, invoiceSettings:{} };
         if (MF.Api.live && current.id) {
           try { const r = await MF.Api.get('invoice-extras.php?id=' + encodeURIComponent(current.id)); extras = Object.assign(extras, r && r.data || {}); }
           catch (e) { console.warn('Invoice extra details unavailable:', e); }
@@ -665,12 +672,12 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div class="table-responsive"><table class="table table-mf"><thead><tr><th>Medicine / Batch</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">GST</th><th class="text-end">Amount</th></tr></thead><tbody>${items.length ? items.map(l => `<tr><td><div class="fw-semibold">${MF.esc(l.medicine_name || '—')}</div><div class="si-drawer-sub">${l.batch_no ? 'Batch: ' + MF.esc(l.batch_no) : 'Batch unavailable'}${l.expiry_date ? ' · Exp: ' + MF.esc(MF.fmtDate(l.expiry_date)) : ''}</div></td><td class="text-end num">${MF.num(l.qty)}${l.free_qty ? `<div class="si-drawer-sub">+${MF.num(l.free_qty)} free</div>` : ''}${l.unit_sold === 'loose' ? '<div class="si-drawer-sub">Loose</div>' : ''}</td><td class="text-end num">${MF.fmt(l.rate, 2)}${Number(l.disc_pct) ? `<div class="si-drawer-sub">Disc ${MF.esc(String(l.disc_pct))}%</div>` : ''}</td><td class="text-end num">${MF.esc(String(l.gst_pct || 0))}%</td><td class="text-end num fw-semibold">${MF.fmt(l.amount, 2)}</td></tr>`).join('') : '<tr><td colspan="5" class="text-center text-muted py-3">No item details available.</td></tr>'}</tbody></table></div>
             <div class="si-drawer-totals"><div class="si-drawer-summary-align">${numRows.map(([label,value]) => `<div class="si-drawer-total-row"><span>${MF.esc(label)}</span><strong>${MF.fmt(value, 2)}</strong></div>`).join('')}<div class="si-drawer-total-row is-grand"><span>Total payable</span><strong>${MF.fmt(current.grand_total, 2)}</strong></div><div class="si-drawer-total-row"><span class="is-paid">Recorded paid: ${MF.fmt(current.amount_paid, 2)}</span><strong class="${due > .009 ? 'is-due' : ''}">Balance: ${MF.fmt(due, 2)}</strong></div></div></div>
           </section>
-          <section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Prescription &amp; doctor</h3><div class="si-reference-value">${current.doctor_name ? 'Attached doctor: ' + MF.esc(current.doctor_name) : 'No doctor attached'}</div>${current.doctor_specialty || current.doctor_reg_no ? `<div class="si-drawer-sub">${current.doctor_specialty ? MF.esc(current.doctor_specialty) : ''}${current.doctor_specialty && current.doctor_reg_no ? ' · ' : ''}${current.doctor_reg_no ? 'Reg. No: ' + MF.esc(current.doctor_reg_no) : ''}</div>` : ''}<div class="si-drawer-sub"><i class="bi bi-paperclip"></i> Prescription attachment unavailable</div></div></section>
+          <section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Prescription &amp; doctor</h3><div class="si-reference-value">${current.doctor_name ? 'Attached doctor: ' + MF.esc(current.doctor_name) : 'No doctor attached'}</div>${current.doctor_specialty || current.doctor_reg_no ? `<div class="si-drawer-sub">${current.doctor_specialty ? MF.esc(current.doctor_specialty) : ''}${current.doctor_specialty && current.doctor_reg_no ? ' · ' : ''}${current.doctor_reg_no ? 'Reg. No: ' + MF.esc(current.doctor_reg_no) : ''}</div>` : ''}<div class="si-drawer-sub"><i class="bi bi-paperclip"></i> ${extras.prescription ? (extras.prescription.image_path ? `<a href="${MF.esc(extras.prescription.image_path)}" target="_blank" rel="noopener noreferrer">${MF.esc(extras.prescription.rx_no || 'View prescription')} · View attachment</a>` : MF.esc(extras.prescription.rx_no || 'Prescription') + ' · No image attached') : (extras.rxLinkAvailable ? 'No saved prescription link for this invoice (including older sales)' : 'Prescription link unavailable')}</div></div></section>
           <section class="si-drawer-section"><div class="si-drawer-section-inner">
             <div class="si-reference-block"><h3 class="si-drawer-kicker">Payment receipt</h3><div class="si-receipt-pill ${due > .009 ? 'is-pending' : ''}"><i class="bi ${due > .009 ? 'bi-clock' : 'bi-check-circle-fill'}"></i><span>${due > .009 ? 'PAYMENT RECORDED' : 'FULLY PAID'} — ${MF.fmt(current.amount_paid, 2)} · Balance due: ${MF.fmt(due, 2)}</span></div></div>
             <div class="si-reference-block"><h3 class="si-drawer-kicker">Invoice activity &amp; audit trail</h3><div class="si-drawer-kicker">Audit trail &amp; history</div><div class="si-audit-line"><span class="si-audit-dot"></span><span class="si-audit-time">${current.sale_date ? MF.esc(MF.fmtDate(current.sale_date)) : '—'}${current.sale_time ? ' · ' + MF.esc(current.sale_time) : ''}</span><span>Invoice recorded</span></div>${extras.events.length ? extras.events.map(e => `<div class="si-audit-line"><span class="si-audit-dot"></span><span class="si-audit-time">${MF.esc(auditStamp(e.created_at))}</span><span><b>${MF.esc(String(e.event || '').replace(/_/g,' '))}</b>${e.detail ? ' · ' + MF.esc(e.detail) : ''}</span></div>`).join('') : `<div class="si-drawer-sub">${extras.auditAvailable ? 'No additional recorded audit events.' : 'Additional audit history unavailable.'}</div>`}</div>
-            <div class="si-reference-block"><h3 class="si-drawer-kicker">Terms &amp; conditions</h3><div class="si-drawer-sub">No invoice terms available.</div></div>
-            <div class="si-reference-block"><h3 class="si-drawer-kicker">Authorized signature</h3><div class="si-drawer-sub">Signature details unavailable.</div></div>
+            <div class="si-reference-block"><h3 class="si-drawer-kicker">Terms &amp; conditions</h3><div class="si-drawer-sub" style="white-space:pre-wrap">${current.channel === 'wholesale' && extras.invoiceSettings.inv_ws_terms ? MF.esc(extras.invoiceSettings.inv_ws_terms) + '<br><small>Current invoice settings</small>' : 'No terms configured for this invoice type.'}</div></div>
+            <div class="si-reference-block"><h3 class="si-drawer-kicker">Authorized signature</h3><div class="si-reference-value">${extras.invoiceSettings.store_name ? 'For ' + MF.esc(extras.invoiceSettings.store_name) : 'Authorized signatory'}</div><div class="si-drawer-sub">${extras.invoiceSettings.inv_signatory ? MF.esc(extras.invoiceSettings.inv_signatory) + ' · Authorized signatory (current settings)' : 'Authorized signatory name not configured'}</div></div>
           </div></section>
           ${Number(current.refund_amount) > .009 ? `<section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Returns</h3><div class="si-drawer-name">${MF.fmt(current.refund_amount, 2)} returned</div><div class="si-drawer-sub">See the sales returns ledger for details.</div></div></section>` : ''}`;
       }

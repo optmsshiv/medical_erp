@@ -234,6 +234,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'tax'     => 'Tax Settings',
     ][$group] ?? 'Store Settings';
     MenuGate::requireLabel($groupLabel);
+    if (array_key_exists('inv_retail_terms', $input)) {
+        if ($group !== 'invoice' || !is_string($input['inv_retail_terms'])) Json::error('Retail terms must be saved through Invoice Settings.', 422);
+        $n = function_exists('mb_strlen') ? mb_strlen($input['inv_retail_terms']) : strlen($input['inv_retail_terms']);
+        if ($n > 4000) Json::error('Retail terms must not exceed 4,000 characters.', 422);
+    }
     $action = $input['action'] ?? '';       // request an action instead of plain key-value saves
     unset($input['group'], $input['action']);
 
