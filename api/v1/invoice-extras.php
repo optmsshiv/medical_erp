@@ -44,6 +44,11 @@ try {
         foreach ($settingsRows as $setting) if (array_key_exists($setting['setting_key'], $settings)) $settings[$setting['setting_key']] = (string) $setting['setting_value'];
         $settingsAvailable = true;
     } catch (Throwable $e) { error_log('[invoice-extras] settings unavailable: ' . $e->getMessage()); }
+    $taxSnapshot = null;
+    try {
+        $pdo = $pdo ?? Tenant::db(); $st=$pdo->prepare('SELECT tax_origin_state,tax_supply_state FROM sales WHERE id=?'); $st->execute([$id]); $t=$st->fetch(PDO::FETCH_ASSOC);
+        if ($t && preg_match('/^[0-9]{2}$/',(string)($t['tax_origin_state']??'')) && preg_match('/^[0-9]{2}$/',(string)($t['tax_supply_state']??''))) $taxSnapshot=['origin'=>$t['tax_origin_state'],'supply'=>$t['tax_supply_state']];
+    } catch (Throwable $e) { /* Older installation or legacy invoice: no tax-state snapshot. */ }
     $events = []; $auditAvailable = false;
     try {
         // Filter by the numeric sale id and join on its invoice number; never interpolate the invoice number.
@@ -51,7 +56,7 @@ try {
         $events = is_array($events) ? array_reverse($events) : [];
         $auditAvailable = true;
     } catch (Throwable $e) { error_log('[invoice-extras] Audit lookup unavailable: ' . $e->getMessage()); }
-    Json::ok(['data' => ['invoice_no' => (string) ($row['invoice_no'] ?? ''), 'address' => (string) ($row['address'] ?? ''), 'supply_state' => $state, 'addressSource' => 'current_customer_record', 'auditAvailable' => $auditAvailable, 'events' => $events, 'prescription' => $rx, 'rxLinkAvailable' => $rxLinkAvailable, 'rxLinkStatus' => $rxLinkStatus, 'invoiceSettings' => $settings, 'invoiceSettingsAvailable' => $settingsAvailable]]);
+    Json::ok(['data' => ['invoice_no' => (string) ($row['invoice_no'] ?? ''), 'address' => (string) ($row['address'] ?? ''), 'supply_state' => $state, 'addressSource' => 'current_customer_record', 'auditAvailable' => $auditAvailable, 'events' => $events, 'prescription' => $rx, 'rxLinkAvailable' => $rxLinkAvailable, 'rxLinkStatus' => $rxLinkStatus, 'invoiceSettings' => $settings, 'invoiceSettingsAvailable' => $settingsAvailable, 'taxSnapshot' => $taxSnapshot]]);
 } catch (Throwable $e) {
     error_log('[invoice-extras] ' . $e->getMessage());
     Json::error('Invoice details unavailable.', 500);

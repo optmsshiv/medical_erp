@@ -71,7 +71,7 @@ function itemRows(int $saleId): array
                    qty, free_qty, rate, disc_pct, gst_pct, amount, unit_sold, pack_qty_at_sale, returned_qty
             FROM v_sales_invoice_items WHERE sale_id = ' . $id;
     try {
-        return queryRows($sql);
+        $items = queryRows($sql);
     } catch (Throwable $e) {
         $fallback = 'SELECT si.id AS id, si.sale_id AS sale_id, si.medicine_id AS medicine_id,
                 COALESCE(m.name, \'Removed medicine\') AS medicine_name,
@@ -91,8 +91,17 @@ function itemRows(int $saleId): array
                FROM sales_return_items GROUP BY sale_item_id
              ) ri ON ri.sale_item_id = si.id
              WHERE si.sale_id = ' . $id;
-        return queryRows($fallback);
+        $items = queryRows($fallback);
     }
+    // Supplement with current master label only. Saved pack size comes from the sale item.
+    $pieces = [];
+    try {
+        $ids = array_values(array_unique(array_filter(array_map(fn($r) => (int)($r['medicine_id'] ?? 0), $items))));
+        if ($ids) { $pdo=Tenant::db(); $st=$pdo->prepare('SELECT id, sub_unit FROM medicines WHERE id IN (' . implode(',',array_fill(0,count($ids),'?')) . ')'); $st->execute($ids); foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $m) $pieces[(int)$m['id']] = (string)($m['sub_unit'] ?? ''); }
+    } catch (Throwable $e) { error_log('[sales-invoices] piece labels unavailable: '.$e->getMessage()); }
+    foreach ($items as &$item) $item['piece_label'] = $pieces[(int)($item['medicine_id'] ?? 0)] ?? '';
+    unset($item);
+    return $items;
 }
 
 function queryRows(string $sql): array
@@ -186,8 +195,9 @@ function shapeItem(array $row): array
         'disc_pct' => (float) ($row['disc_pct'] ?? 0),
         'gst_pct' => (float) ($row['gst_pct'] ?? 0),
         'amount' => money($row, 'amount'),
-        'unit_sold' => (string) ($row['unit_sold'] ?? 'pack'),
-        'pack_qty_at_sale' => $row['pack_qty_at_sale'] !== null ? (int) $row['pack_qty_at_sale'] : null,
+        'unit_sold' => (string) ($row['unit_sold'] ?? ''),
+        'piece_label' => (string) ($row['piece_label'] ?? ''),
+        'pack_qty_at_sale' => isset($row['pack_qty_at_sale']) ? (int) $row['pack_qty_at_sale'] : null,
         'returned_qty' => (float) ($row['returned_qty'] ?? 0),
     ];
 }

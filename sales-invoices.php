@@ -325,7 +325,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           disc_pct: Number(l.disc_pct || l.discPct || 0),
           gst_pct: Number(l.gst_pct || l.gstPct || 0),
           amount: Number(l.amount || l.net || 0),
-          unit_sold: l.unit_sold || l.unit || 'pack',
+          unit_sold: l.unit_sold || '',
+          pack_qty_at_sale: l.pack_qty_at_sale == null ? null : Number(l.pack_qty_at_sale),
+          pack_label: l.pack_label || l.unit || '',
+          piece_label: l.piece_label || '',
           returned_qty: Number(l.returned_qty || 0)
         }));
         return row;
@@ -423,7 +426,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
               <div class="fw-semibold si-ellipsis" title="${MF.esc(r.customer_name || 'Walk-in')}">${MF.esc(r.customer_name || 'Walk-in')}</div>
               ${phone ? `<span class="si-muted">${MF.esc(phone)}</span>` : ''}
             </td>
-            <td class="si-doccell">${r.doctor_name ? `<div class="si-doc" title="${MF.esc(r.doctor_name)}">${MF.esc(r.doctor_name)}</div>${r.doctor_specialty ? `<span class="si-muted">${MF.esc(r.doctor_specialty)}</span>` : ''}${r.doctor_reg_no ? `<span class="si-muted si-reg"><b>Reg. No. ${MF.esc(r.doctor_reg_no)}</b></span>` : ''}` : `<button type="button" class="si-doc-add" data-a="doctor" data-id="${MF.esc(r.id)}" data-inv="${MF.esc(r.invoice_no)}"><i class="bi bi-person-plus"></i>Attach</button>`}</td>
+            <td class="si-doccell">${r.channel === 'wholesale' ? `<span class="si-muted">Not required for wholesale</span>${r.doctor_name ? `<span class="si-muted">Recorded: ${MF.esc(r.doctor_name)}</span>` : ''}` : r.doctor_name ? `<div class="si-doc" title="${MF.esc(r.doctor_name)}">${MF.esc(r.doctor_name)}</div>${r.doctor_specialty ? `<span class="si-muted">${MF.esc(r.doctor_specialty)}</span>` : ''}${r.doctor_reg_no ? `<span class="si-muted si-reg"><b>Reg. No. ${MF.esc(r.doctor_reg_no)}</b></span>` : ''}` : `<button type="button" class="si-doc-add" data-a="doctor" data-id="${MF.esc(r.id)}" data-inv="${MF.esc(r.invoice_no)}"><i class="bi bi-person-plus"></i>Attach</button>`}</td>
             <td class="text-end si-h-md"><div class="num fw-semibold">${MF.num(r.item_count)}</div><div class="text-2 small-xs">${MF.num(r.qty)} qty</div></td>
             <td class="si-h-lg">${paymentBadge(r.payment_mode)}</td>
             <td class="text-end num fw-semibold">${MF.fmt(r.grand_total)}</td>
@@ -438,7 +441,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                 <ul class="dropdown-menu dropdown-menu-end si-act-menu">
                   <li><button type="button" class="dropdown-item" data-a="view" data-id="${MF.esc(r.id)}"><i class="bi bi-eye"></i><span>View</span></button></li>
                   <li><button type="button" class="dropdown-item" data-a="print" data-id="${MF.esc(r.id)}"><i class="bi bi-printer"></i><span>Print</span></button></li>
-                  <li><button type="button" class="dropdown-item" data-a="doctor" data-id="${MF.esc(r.id)}" data-inv="${MF.esc(r.invoice_no)}"><i class="bi bi-person-badge"></i><span>${r.doctor_name ? 'Change doctor' : 'Attach doctor'}</span></button></li>
+                  <li>${r.channel === 'wholesale' ? '<span class="dropdown-item disabled" aria-disabled="true"><i class="bi bi-person-badge"></i><span>Doctor not required</span></span>' : `<button type="button" class="dropdown-item" data-a="doctor" data-id="${MF.esc(r.id)}" data-inv="${MF.esc(r.invoice_no)}"><i class="bi bi-person-badge"></i><span>${r.doctor_name ? 'Change doctor' : 'Attach doctor'}</span></button>`}</li>
                   <li><a class="dropdown-item" href="sales-return.php"><i class="bi bi-arrow-counterclockwise"></i><span>Sales return</span></a></li>
                 </ul></div>
               </div>
@@ -459,6 +462,25 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         renderFilters();
       }
 
+      function itemUnitLabel(n, label) { let x=String(label || '').trim(); if (/^tabs?$/i.test(x)) x='Tablet'; if (!x) return ''; if (/^(g|mg|mcg|ml|l|iu|kg)$/i.test(x)) return x; return Number(n)===1 ? x.replace(/s$/i,'') : (/s$/i.test(x) ? x : x+'s'); }
+      function itemQtyHtml(l) {
+        const n=Number(l.qty)||0, unit=String(l.unit_sold || '').toLowerCase(), size=Number(l.pack_qty_at_sale);
+        const pack=itemUnitLabel(n,l.pack_label), piece=itemUnitLabel(n,l.piece_label);
+        if (unit==='loose') return `${MF.num(n)} ${MF.esc(piece || itemUnitLabel(n,'piece'))}<div class="si-drawer-sub">Loose</div>`;
+        if (unit==='pack') { let out=`${MF.num(n)} ${MF.esc(pack || itemUnitLabel(n,'pack'))}`; if (Number.isInteger(size) && size>1) { const qty=n*size; out+=`<div class="si-drawer-sub">${MF.num(qty)} ${MF.esc(itemUnitLabel(qty,l.piece_label) || 'pieces')}</div>`; } return out; }
+        return `${MF.num(n)}<div class="si-drawer-sub">Unit not recorded</div>`;
+      }
+      function itemRateHtml(l) {
+        const unit=String(l.unit_sold || '').toLowerCase(); let label='';
+        if (unit==='pack') label=itemUnitLabel(1,l.pack_label) || 'pack';
+        if (unit==='loose') label=itemUnitLabel(1,l.piece_label) || 'piece';
+        return MF.fmt(l.rate,2)+(label ? ` <span class="si-drawer-sub" style="display:inline">/ ${MF.esc(label)}</span>` : '');
+      }
+      function taxCheck(extras, current) {
+        const snap=extras.taxSnapshot; if (!snap) return '';
+        const inter=snap.origin!==snap.supply, mismatch=inter ? (Number(current.cgst)||Number(current.sgst)) : Number(current.igst);
+        return `<div class="si-drawer-sub">Tax states at sale: store ${MF.esc(snap.origin)} · place of supply ${MF.esc(snap.supply)}</div>`+(mismatch ? '<div class="si-drawer-sub" style="color:#b45309">Saved tax does not match the saved state comparison. Review the original invoice; recorded tax amounts are shown unchanged.</div>' : '');
+      }
       function gstRows(r) {
         const parts = [];
         const items = Array.isArray(r.items) ? r.items : [];
@@ -691,10 +713,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           <div class="si-drawer-total ${due > .009 ? 'is-unpaid' : ''}"><div><b>Grand total: ${MF.fmt(current.grand_total, 2)}</b><small>Payment method: ${MF.esc(payLabel(current.payment_mode))} · Recorded paid: ${MF.fmt(current.amount_paid, 2)}</small></div>${statusBadge(current.status)}</div>
           <section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Customer details</h3><div class="si-drawer-name">${MF.esc(current.customer_name || 'Walk-in')}${phone ? ' · ' + MF.esc(phone) : ''}</div>${extras.address ? `<div class="si-drawer-sub">${MF.esc(extras.address)} <span title="Current customer record">(current address)</span></div>` : ''}${(current.gstin || current.dl_no) ? `<div class="si-drawer-sub">${current.gstin ? 'GSTIN: ' + MF.esc(current.gstin) : ''}${current.gstin && current.dl_no ? ' · ' : ''}${current.dl_no ? 'DL No: ' + MF.esc(current.dl_no) : ''}</div>` : ''}<div class="si-drawer-sub">Place of supply: ${supplyState(extras.supply_state) ? MF.esc(supplyState(extras.supply_state)) + ' <span title="From the current customer profile, not the invoice snapshot">(current customer profile)</span>' : 'Not recorded'}</div></div></section>
           <section class="si-drawer-section"><div class="si-drawer-items-head"><h3 class="si-drawer-kicker mb-0">Items · ${MF.num(current.item_count)} item(s) · ${MF.num(current.qty)} qty</h3></div>
-            <div class="table-responsive"><table class="table table-mf"><thead><tr><th>Medicine / Batch</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">GST</th><th class="text-end">Amount</th></tr></thead><tbody>${items.length ? items.map(l => `<tr><td><div class="fw-semibold">${MF.esc(l.medicine_name || '—')}</div><div class="si-drawer-sub">${l.batch_no ? 'Batch: ' + MF.esc(l.batch_no) : 'Batch unavailable'}${l.expiry_date ? ' · Exp: ' + MF.esc(MF.fmtDate(l.expiry_date)) : ''}</div></td><td class="text-end num">${MF.num(l.qty)}${l.free_qty ? `<div class="si-drawer-sub">+${MF.num(l.free_qty)} free</div>` : ''}${l.unit_sold === 'loose' ? '<div class="si-drawer-sub">Loose</div>' : ''}</td><td class="text-end num">${MF.fmt(l.rate, 2)}${Number(l.disc_pct) ? `<div class="si-drawer-sub">Disc ${MF.esc(String(l.disc_pct))}%</div>` : ''}</td><td class="text-end num">${MF.esc(String(l.gst_pct || 0))}%</td><td class="text-end num fw-semibold">${MF.fmt(l.amount, 2)}</td></tr>`).join('') : '<tr><td colspan="5" class="text-center text-muted py-3">No item details available.</td></tr>'}</tbody></table></div>
-            <div class="si-drawer-totals"><div class="si-drawer-summary-align">${numRows.map(([label,value]) => `<div class="si-drawer-total-row"><span>${MF.esc(label)}</span><strong>${MF.fmt(value, 2)}</strong></div>`).join('')}<div class="si-drawer-total-row is-grand"><span>Total payable</span><strong>${MF.fmt(current.grand_total, 2)}</strong></div><div class="si-drawer-total-row"><span class="is-paid">Recorded paid: ${MF.fmt(current.amount_paid, 2)}</span><strong class="${due > .009 ? 'is-due' : ''}">Balance: ${MF.fmt(due, 2)}</strong></div></div></div>
+            <div class="table-responsive"><table class="table table-mf"><thead><tr><th>Medicine / Batch</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">GST</th><th class="text-end">Amount</th></tr></thead><tbody>${items.length ? items.map(l => `<tr><td><div class="fw-semibold">${MF.esc(l.medicine_name || '—')}</div><div class="si-drawer-sub">${l.batch_no ? 'Batch: ' + MF.esc(l.batch_no) : 'Batch unavailable'}${l.expiry_date ? ' · Exp: ' + MF.esc(MF.fmtDate(l.expiry_date)) : ''}</div></td><td class="text-end num">${itemQtyHtml(l)}${l.free_qty ? `<div class="si-drawer-sub">+${MF.num(l.free_qty)} free</div>` : ''}</td><td class="text-end num">${itemRateHtml(l)}${Number(l.disc_pct) ? `<div class="si-drawer-sub">Disc ${MF.esc(String(l.disc_pct))}%</div>` : ''}</td><td class="text-end num">${MF.esc(String(l.gst_pct || 0))}%</td><td class="text-end num fw-semibold">${MF.fmt(l.amount, 2)}</td></tr>`).join('') : '<tr><td colspan="5" class="text-center text-muted py-3">No item details available.</td></tr>'}</tbody></table></div>
+            <div class="si-drawer-totals"><div class="si-drawer-summary-align">${numRows.map(([label,value]) => `<div class="si-drawer-total-row"><span>${MF.esc(label)}</span><strong>${MF.fmt(value, 2)}</strong></div>`).join('')}<div class="si-drawer-total-row is-grand"><span>Total payable</span><strong>${MF.fmt(current.grand_total, 2)}</strong></div><div class="si-drawer-total-row"><span class="is-paid">Recorded paid: ${MF.fmt(current.amount_paid, 2)}</span><strong class="${due > .009 ? 'is-due' : ''}">Balance: ${MF.fmt(due, 2)}</strong></div></div>${taxCheck(extras, current)}</div>
           </section>
-          <section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Prescription &amp; doctor</h3><div class="si-reference-value">${current.doctor_name ? 'Attached doctor: ' + MF.esc(current.doctor_name) : 'No doctor attached'}</div>${current.doctor_specialty || current.doctor_reg_no ? `<div class="si-drawer-sub">${current.doctor_specialty ? MF.esc(current.doctor_specialty) : ''}${current.doctor_specialty && current.doctor_reg_no ? ' · ' : ''}${current.doctor_reg_no ? 'Reg. No: ' + MF.esc(current.doctor_reg_no) : ''}</div>` : ''}<div class="si-drawer-sub"><i class="bi bi-paperclip"></i> ${rxDetails(extras, current)}</div></div></section>
+          ${current.channel === 'wholesale' ? `<section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Prescription &amp; doctor</h3><div class="si-drawer-sub">Not required for wholesale invoices.</div>${current.doctor_name ? `<div class="si-drawer-sub">Recorded doctor: ${MF.esc(current.doctor_name)}</div>` : ''}${extras.prescription ? `<div class="si-drawer-sub"><i class="bi bi-paperclip"></i> ${rxDetails(extras,current)}</div>` : ''}</div></section>` : `<section class="si-drawer-section"><div class="si-drawer-section-inner"><h3 class="si-drawer-kicker">Prescription &amp; doctor</h3><div class="si-reference-value">${current.doctor_name ? 'Attached doctor: ' + MF.esc(current.doctor_name) : 'No doctor attached'}</div>${current.doctor_specialty || current.doctor_reg_no ? `<div class="si-drawer-sub">${current.doctor_specialty ? MF.esc(current.doctor_specialty) : ''}${current.doctor_specialty && current.doctor_reg_no ? ' · ' : ''}${current.doctor_reg_no ? 'Reg. No: ' + MF.esc(current.doctor_reg_no) : ''}</div>` : ''}<div class="si-drawer-sub"><i class="bi bi-paperclip"></i> ${rxDetails(extras, current)}</div></div></section>`}
           <section class="si-drawer-section"><div class="si-drawer-section-inner">
             <div class="si-reference-block"><h3 class="si-drawer-kicker">Payment receipt</h3><div class="si-receipt-pill ${due > .009 ? 'is-pending' : ''}"><i class="bi ${due > .009 ? 'bi-clock' : 'bi-check-circle-fill'}"></i><span>${due > .009 ? 'PAYMENT RECORDED' : 'FULLY PAID'} — ${MF.fmt(current.amount_paid, 2)} · Balance due: ${MF.fmt(due, 2)}</span></div></div>
             <div class="si-reference-block"><h3 class="si-drawer-kicker">Invoice activity &amp; audit trail</h3><div class="si-drawer-kicker">Audit trail &amp; history</div><div class="si-audit-line"><span class="si-audit-dot"></span><span class="si-audit-time">${current.sale_date ? MF.esc(MF.fmtDate(current.sale_date)) : '—'}${current.sale_time ? ' · ' + MF.esc(current.sale_time) : ''}</span><span>Invoice recorded</span></div>${extras.events.length ? extras.events.map(e => `<div class="si-audit-line"><span class="si-audit-dot"></span><span class="si-audit-time">${MF.esc(auditStamp(e.created_at))}</span><span><b>${MF.esc(String(e.event || '').replace(/_/g,' '))}</b>${e.detail ? ' · ' + MF.esc(e.detail) : ''}</span></div>`).join('') : `<div class="si-drawer-sub">${extras.auditAvailable ? 'No additional recorded audit events.' : 'Additional audit history unavailable.'}</div>`}</div>
@@ -787,6 +809,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       }
 
       async function attachDoctor(row, inv) {
+        if (row.channel === 'wholesale') { MF.toast('Doctor attachment is not required for wholesale invoices.', 'info'); return; }
         siDocInv = String(inv || row.invoice_no || '');
         $('#siDocSub').textContent = siDocInv + (row.customer_name ? ' · ' + row.customer_name : '');
         const list = $('#siDocList');

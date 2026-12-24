@@ -57,10 +57,11 @@ try {
             Json::error('Doctor not found.', 422);
         }
     }
-    $row = Manufacturer::query('SELECT id FROM sales WHERE invoice_no = :n LIMIT 1', ['n' => $invoiceNo]);
+    $row = Manufacturer::query('SELECT id, channel FROM sales WHERE invoice_no = :n LIMIT 1', ['n' => $invoiceNo]);
     if (!$row) {
         Json::error('Invoice not found.', 404);
     }
+    if (strtolower(trim((string) ($row[0]['channel'] ?? ''))) === 'wholesale') Json::error('Doctor attachment is not required for wholesale invoices.', 422);
     if ($doctorId > 0) {
         Manufacturer::query('UPDATE sales SET doctor_id = :d WHERE invoice_no = :n', ['d' => $doctorId, 'n' => $invoiceNo]);
     }

@@ -76,6 +76,12 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .ws-action-park { background:#fff5da; border-color:#f0d79e; color:#986b28; }.ws-action-reset { background:#fff0f0; border-color:#efc0c0; color:#bd3b40; }.ws-action-save { grid-column:1/-1; min-height:48px; flex-direction:row; gap:8px; padding:9px 45px 9px 12px; background:#167e6d; color:#fff; border-color:#167e6d; font-size:.82rem; }.ws-action-save .ws-action-key { color:#e7fff7; background:rgba(255,255,255,.16); border-color:rgba(255,255,255,.32); top:50%; transform:translateY(-50%); }.ws-held-count { display:inline-block; border-radius:999px; background:#dfeaf2; padding:1px 5px; font-size:.63rem; }
     .ws-last-invoice { width:100%; display:flex; align-items:center; gap:10px; text-align:left; border:1px solid #d3e9e2; border-radius:12px; background:#f5fcf9; color:#315f55; padding:10px 12px; margin:0 0 12px; }.ws-last-invoice:disabled { cursor:not-allowed; opacity:.75; }.ws-last-invoice:not(:disabled):hover { border-color:#79bdaa; box-shadow:0 4px 12px rgba(29,116,94,.1); }.ws-last-invoice:focus-visible { outline:3px solid #8bbff1; outline-offset:2px; }.ws-last-icon { display:flex; flex:0 0 34px; height:34px; justify-content:center; align-items:center; border-radius:10px; background:#dcf6ec; color:#198873; }.ws-last-copy { flex:1; min-width:0; display:flex; flex-direction:column; line-height:1.25; }.ws-last-label { color:#789a90; letter-spacing:.08em; font-size:.57rem; font-weight:800; }.ws-last-copy b { font-size:.75rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.ws-last-copy > span:last-child { color:#758b83; font-size:.64rem; }.ws-last-print { color:#1b8270; font-weight:750; font-size:.7rem; white-space:nowrap; }.ws-last-print kbd { display:inline-block; background:#e1f5ee; color:#387b6d; padding:2px 4px; border-radius:4px; font-size:.57rem; }
     @media(max-width:450px) { .ws-pay-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }.ws-last-print kbd { display:none; } }
+    /* Compact payment tiles: icon and label share one row. */
+    .ws-pay-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .ws-pay-option label { min-height:55px; flex-direction:row; justify-content:flex-start; gap:8px; padding:8px 34px 8px 9px; }
+    .ws-pay-icon { flex:0 0 30px; width:30px; height:30px; font-size:.96rem; }
+    .ws-pay-active { display:none !important; }
+    @media(max-width:330px) { .ws-pay-grid { grid-template-columns:1fr; } }
   </style>
 </head>
 <body data-page="wholesale-billing">

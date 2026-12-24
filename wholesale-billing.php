@@ -117,7 +117,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                     <select id="wsCustomer" class="visually-hidden" tabindex="-1" aria-hidden="true"></select>
                     <div class="ws-hint" id="wsTypeHint"></div><div class="ws-lastbox" id="wsLastBox" hidden></div>
                   </div>
-                  <div class="ws-party-field"><label class="form-label" for="wsPartyState">Place of Supply (State)</label><div class="ws-input-icon"><i class="bi bi-geo-alt" aria-hidden="true"></i><input id="wsPartyState" class="form-control" readonly placeholder="Select dealer" aria-describedby="wsStateInfo"></div><div class="ws-field-note" id="wsStateInfo">Derived from dealer GSTIN; verify the actual place of supply.</div></div>
+                  <div class="ws-party-field"><label class="form-label" for="wsPartyState">Place of Supply (State)</label><div class="ws-input-icon"><i class="bi bi-geo-alt" aria-hidden="true"></i><input id="wsPartyState" class="form-control" readonly placeholder="Select dealer" aria-describedby="wsStateInfo"></div><div class="ws-field-note" id="wsStateInfo">From the customer’s saved place of supply; verify it before billing.</div></div>
                   <div class="ws-party-field"><label class="form-label" for="wsPartyTerms">Payment Terms</label><div class="ws-input-icon"><i class="bi bi-calendar2-week" aria-hidden="true"></i><select id="wsPartyTerms" class="form-control" aria-describedby="wsDuePreview"><option value="">Select payment terms</option><option value="0">COD · Due on invoice date</option><option value="7">Net 7 Days</option><option value="15">Net 15 Days</option><option value="30">Net 30 Days</option><option value="45">Net 45 Days</option><option value="60">Net 60 Days</option><option value="90">Net 90 Days</option></select></div><div class="ws-field-note" id="wsDuePreview">Due date applies to any unpaid balance.</div></div>
                   <div class="ws-party-field"><label class="form-label" for="wsGstin">GSTIN</label><div class="ws-input-icon ws-icon-end"><input class="form-control" id="wsGstin" readonly placeholder="Auto-filled"><i class="bi bi-lock" aria-hidden="true"></i></div></div>
                   <div class="ws-party-field"><label class="form-label" for="wsDl">Drug License No.</label><input class="form-control" id="wsDl" readonly placeholder="Auto-filled"></div>
@@ -184,8 +184,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                   </div>
                 </div>
                 <div class="form-check form-switch mb-3">
-                  <input class="form-check-input" type="checkbox" id="wsInterstate">
-                  <label class="form-check-label small" for="wsInterstate">Interstate supply (charge IGST instead of CGST+SGST)</label>
+                  <input class="form-check-input" type="checkbox" id="wsInterstate" disabled>
+                  <label class="form-check-label small" for="wsInterstate">Interstate supply (automatically determined from saved states)</label>
                 </div>
                 <div class="divider-dashed mb-2"></div>
                 <div id="wsSummary"></div>
@@ -311,7 +311,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       const MF = window.MF, D = window.MF_DATA;
       const $ = (s) => document.querySelector(s);
       let rows = [], seq = 0;
-      let interstateTouched = false;
+      let interstateTouched = false, wsTaxContext = null;
       let shopGstin = null;
       let termsTouched = false, termsDealerId = null;
       let billId = (crypto.randomUUID ? crypto.randomUUID() : 'ws-' + Date.now() + '-' + Math.random().toString(16).slice(2));
@@ -391,8 +391,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           select.value = value;
           updateDuePreview();
         }
-        const code = c ? gstState(String(c.gstin || '').toUpperCase()) : '';
-        $('#wsPartyState').value = code ? ((gstStateNames[code] || 'State code') + ' (' + code + ')') : '';
+        if (!c) $('#wsPartyState').value = '';
       }
 
       function fillDatalist() {
@@ -411,14 +410,21 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       const gstState = (g) => (/^[0-9]{2}[A-Z0-9]{13}$/.test(g || '') ? String(g).slice(0, 2) : '');
 
       async function autoDetectInterstate() {
-        if (interstateTouched) return;
-        const selectedId = $('#wsCustomer').value;
-        const c = MF.cust(selectedId);
-        const supState = c ? gstState(String(c.gstin || '').toUpperCase()) : '';
-        const shopState = gstState(await fetchShopGstin());
-        if (interstateTouched || $('#wsCustomer').value !== selectedId) return;
-        $('#wsInterstate').checked = !!(supState && shopState && supState !== shopState);
-        render();
+        const selectedId = String($('#wsCustomer').value || ''); wsTaxContext = null; $('#wsInterstate').checked = false;
+        $('#wsPartyState').value = selectedId ? 'Checking saved place of supply…' : '';
+        if (!selectedId) { render(); return false; }
+        try {
+          const res=await MF.Api.get('wholesale-tax-context.php?customer_id='+encodeURIComponent(selectedId));
+          if (String($('#wsCustomer').value || '') !== selectedId) return false;
+          const x=res && res.data; if (!x || typeof x.interstate !== 'boolean' || !gstStateNames[x.origin] || !gstStateNames[x.supply]) throw new Error('Invalid tax state response.');
+          wsTaxContext={...x,customerId:selectedId}; $('#wsInterstate').checked=x.interstate;
+          $('#wsPartyState').value=(gstStateNames[x.supply] || 'State')+' ('+x.supply+')';
+          $('#wsStateInfo').textContent='Saved place of supply. Store: '+(gstStateNames[x.origin] || x.origin)+' · '+(x.interstate ? 'IGST' : 'CGST + SGST')+'. Verify before billing.';
+          render(); return true;
+        } catch(e) {
+          if (String($('#wsCustomer').value || '') !== selectedId) return false;
+          $('#wsPartyState').value='State unavailable'; $('#wsStateInfo').textContent=e.message || 'Check store and customer states before billing.'; render(); return false;
+        }
       }
 
       /* Stock hint per medicine: packs available across saleable (unexpired) batches. */
@@ -1164,10 +1170,11 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       async function postBill(extra = {}) {
         const valid = rows.filter((r) => r.medId && r.qty > 0);
         const c = MF.cust($('#wsCustomer').value);
+        if (!c || !wsTaxContext || String(c.id) !== wsTaxContext.customerId) throw new Error('Dealer or GST state changed; review the bill before saving.');
         const pay = document.querySelector('input[name="wsPay"]:checked').value;
         return MF.Api.post('wholesale.php', {
           customerId: c.id,
-          interstate: $('#wsInterstate').checked,
+          interstate: $('#wsInterstate').checked, taxOrigin: wsTaxContext.origin, taxSupply: wsTaxContext.supply,
           schemeDiscPct: parseFloat($('#wsSchemeDisc').value) || 0,
           overallDiscPct: parseFloat($('#wsOverallDisc').value) || 0,
           paymentMode: pay.toLowerCase(),
@@ -1184,6 +1191,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (!valid.length) { MF.toast('Add at least one item line before saving.', 'warn', 'Empty bill'); return; }
         const c = MF.cust($('#wsCustomer').value);
         if (!c) { MF.toast('Select a dealer / customer.', 'warn', 'Dealer'); return; }
+        if (!(await autoDetectInterstate()) || !wsTaxContext || String(wsTaxContext.customerId) !== String(c.id)) { MF.toast('Verify the store state and the customer place of supply before billing.', 'warn', 'GST'); return; }
         const t = totals();
         const pay = document.querySelector('input[name="wsPay"]:checked').value;
         if (pay === 'Split' && !updateSplit().valid) { MF.toast('Split amounts must exactly equal the invoice total.', 'warn', 'Split payment'); return; }

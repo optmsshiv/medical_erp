@@ -7,6 +7,7 @@ require dirname(__DIR__, 2) . '/models/Customer.php';
 require dirname(__DIR__, 2) . '/models/Medicine.php';
 require dirname(__DIR__, 2) . '/models/Sale.php';
 require dirname(__DIR__, 2) . '/models/SaleItem.php';
+require_once dirname(__DIR__, 2) . '/core/WholesaleTax.php';
 
 if (!Auth::check()) {
     Json::error('Not authenticated.', 401);
@@ -53,7 +54,7 @@ $pdo = Tenant::db();
 try {
     $columns = $pdo->query('SHOW COLUMNS FROM sales')->fetchAll(PDO::FETCH_ASSOC);
     $fields = array_column($columns, 'Field');
-    foreach (['cash_amount', 'upi_amount', 'bank_amount', 'credit_days_applied', 'due_date'] as $col) {
+    foreach (['cash_amount', 'upi_amount', 'bank_amount', 'credit_days_applied', 'due_date', 'tax_origin_state', 'tax_supply_state'] as $col) {
         if (!in_array($col, $fields, true)) {
             Json::error('Wholesale payment migration is required before billing. Missing sales.' . $col, 503);
         }
@@ -143,6 +144,10 @@ try {
         throw new RuntimeException('Select a valid customer.');
     }
 
+    $taxContext = WholesaleTax::context($pdo, $customerId);
+    if (!array_key_exists('interstate', $input) || !is_bool($input['interstate']) || $input['interstate'] !== $taxContext['interstate'] || (string)($input['taxOrigin'] ?? '') !== $taxContext['origin'] || (string)($input['taxSupply'] ?? '') !== $taxContext['supply']) throw new RuntimeException('Tax state changed. Refresh the dealer and verify GST before billing.');
+    $interstate = $taxContext['interstate'];
+
     // ---------- Resolve lines → batch allocations (FEFO, expiry-safe, multi-batch). ----------
     $lines = [];
     $subtotal = 0.0;
@@ -227,6 +232,7 @@ try {
             'medId' => $medId, 'name' => $medicine['name'], 'hsn' => (string) ($medicine['hsn'] ?? ''),
             'qty' => $qty, 'freeQty' => $freeQty, 'rate' => $rate, 'discPct' => $discPct,
             'gstPct' => $gstPct, 'amount' => $lineAmount, 'totalQty' => $qty + $freeQty, 'takes' => $takes,
+            'packQty' => isset($medicine['pack_qty']) && (int)$medicine['pack_qty'] > 0 ? (int)$medicine['pack_qty'] : null,
         ];
     }
 
@@ -344,6 +350,9 @@ try {
         'balance_due'  => $balanceDue,
     ]);
 
+    $taxSnapshot = $pdo->prepare('UPDATE sales SET tax_origin_state=?, tax_supply_state=? WHERE id=?');
+    $taxSnapshot->execute([$taxContext['origin'], $taxContext['supply'], $saleId]);
+
     // Bill-level payments are stored on the sale; do NOT insert into payments,
     // which this application's ledger treats as separate account-level receipts.
     $partsUpdate = $pdo->prepare('UPDATE sales SET cash_amount = :cash, upi_amount = :upi, bank_amount = :bank, credit_days_applied = :days, due_date = :due WHERE id = :id');
@@ -382,6 +391,8 @@ try {
                 'disc_pct'    => $line['discPct'],
                 'gst_pct'     => $line['gstPct'],
                 'amount'      => $amt,
+                'unit_sold'   => 'pack',
+                'pack_qty_at_sale' => $line['packQty'],
             ]);
 
             $stmt = $pdo->prepare(
