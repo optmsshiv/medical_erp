@@ -257,10 +257,10 @@ function medicineValues(array $input): array
         'unit' => sqlStr($unit !== '' ? $unit : 'Strip'),
         'pack_size' => sqlNull($packSize),
         'mrp' => sqlDecOrNull(pick($input, ['mrp'])) === 'NULL' ? '0.00' : sqlDecOrNull(pick($input, ['mrp'])),
-        'purchase_rate' => sqlDecOrNull(pick($input, ['purchaseRate', 'purchase_rate'])),
-        'wholesale_rate' => sqlDecOrNull(pick($input, ['wholesaleRate', 'wholesale_rate'])),
-        'min_stock' => sqlIntOrNull(pick($input, ['minStock', 'min_stock'])),
-        'reorder_level' => sqlIntOrNull(pick($input, ['reorderLevel', 'reorder_level'])),
+        'purchase_rate' => blank(pick($input, ['purchaseRate', 'purchase_rate'])) ? '0.00' : sqlDecOrNull(pick($input, ['purchaseRate', 'purchase_rate'])),
+        'wholesale_rate' => blank(pick($input, ['wholesaleRate', 'wholesale_rate'])) ? '0.00' : sqlDecOrNull(pick($input, ['wholesaleRate', 'wholesale_rate'])),
+        'min_stock' => blank(pick($input, ['minStock', 'min_stock'])) ? '0' : sqlIntOrNull(pick($input, ['minStock', 'min_stock'])),
+        'reorder_level' => blank(pick($input, ['reorderLevel', 'reorder_level'])) ? '0' : sqlIntOrNull(pick($input, ['reorderLevel', 'reorder_level'])),
         'schedule_class' => sqlNull($schedule),
         'rx_required' => (string) flag(pick($input, ['rxRequired', 'rx_required'], 0)),
         'status' => sqlStr(dbStatus(pick($input, ['status'], 'Active'))),
@@ -546,11 +546,12 @@ if ($method === 'POST' || $method === 'PUT') {
     }
     $retail=pick($input,['retailRate','retail_rate'],'');
     if (!blank($retail) && (float)$retail>(float)$mrpRaw) Json::error('Retail rate cannot be above MRP.',422);
-    $gst=pick($input,['gst','gst_rate'],''); if (!blank($gst) && (float)$gst>100) Json::error('GST cannot exceed 100%.',422);
+    $gst=pick($input,['gst','gst_rate'],''); if (blank($gst)) Json::error('Select the GST rate. Select 0% only when it is appropriate for this medicine.',422); if ((float)$gst>100) Json::error('GST cannot exceed 100%.',422);
     $disc=pick($input,['defaultDiscount','default_discount'],''); if (!blank($disc) && discType(pick($input,['discountType','discount_type'],'percent'))==='percent' && (float)$disc>100) Json::error('Percentage discount cannot exceed 100%.',422);
     foreach ([['openingQty','opening_qty'],['minStock','min_stock'],['reorderLevel','reorder_level'],['boxQty','box_qty'],['expiryAlertDays','expiry_alert_days']] as $keys) {
         $v=pick($input,$keys,''); if (!blank($v) && (!ctype_digit((string)$v) || (float)$v>2147483647)) Json::error('Stock and quantity values must be non-negative whole numbers.',422);
     }
+    $alert=pick($input,['expiryAlertDays','expiry_alert_days'],''); if (!blank($alert) && (int)$alert>65535) Json::error('Expiry alert days cannot exceed 65,535.',422);
     if ($isNew) {
         $batchNo=trim((string)pick($input,['batchNo','batch_no'],'')); $qty=pick($input,['openingQty','opening_qty'],''); $date=trim((string)pick($input,['expiry','expiry_date'],''));
         $hasBatch = $batchNo !== '' || (!blank($qty) && (int)$qty>0) || $date !== '';
@@ -565,9 +566,9 @@ if ($method === 'POST' || $method === 'PUT') {
     }
     $barcode = clip((string) pick($input, ['barcode']), 64);
     $expiryText = dateText(pick($input, ['expiry', 'expiry_date'], ''));
-    $hasBatchInput = !blank(pick($input, ['batchNo', 'batch_no'], ''))
-        || (!blank(pick($input, ['openingQty', 'opening_qty'], '')) && is_numeric(pick($input, ['openingQty', 'opening_qty'], '')))
-        || $expiryText !== '';
+    $hasBatchInput = $isNew && (!blank(pick($input, ['batchNo', 'batch_no'], ''))
+        || (!blank(pick($input, ['openingQty', 'opening_qty'], '')) && is_numeric(pick($input, ['openingQty', 'opening_qty'], '')) && (float)pick($input, ['openingQty', 'opening_qty'], '') > 0)
+        || $expiryText !== '');
     $expCols = columnsOf('batches');
     if ($hasBatchInput && $expiryText === '' && $expCols && isset($expCols['expiry_date']) && strtoupper((string) ($expCols['expiry_date']['IS_NULLABLE'] ?? '')) !== 'YES') {
         Json::error('Could not save the batch without an expiry. Run database/migrations/2026_09_30_medicine_form_fields.sql, then save again.', 500);
@@ -583,6 +584,11 @@ if ($method === 'POST' || $method === 'PUT') {
         $st=$pdo->prepare('SELECT TABLE_NAME, ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('.implode(',',array_fill(0,count($tables),'?')).')'); $st->execute($tables); $engines=[];
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $entry) $engines[strtolower((string)$entry['TABLE_NAME'])]=strtoupper((string)$entry['ENGINE']);
         foreach ($tables as $table) if (($engines[$table] ?? '') !== 'INNODB') throw new DomainException('Cannot safely save: table '.$table.' must exist and use InnoDB. Check the migration and database setup.');
+        // A pre-check alone races; require a single-column unique barcode index.
+        $indexRows=$pdo->query('SHOW INDEX FROM medicines')->fetchAll(PDO::FETCH_ASSOC); $unique=[];
+        foreach ($indexRows as $ix) if ((int)$ix['Non_unique']===0) $unique[(string)$ix['Key_name']][]=(string)$ix['Column_name'];
+        $barcodeUnique=false; foreach ($unique as $cols) if (count($cols)===1 && $cols[0]==='barcode') $barcodeUnique=true;
+        if (!$barcodeUnique) throw new DomainException('Barcode uniqueness is not enforced by the database. Have the administrator check duplicates and apply the barcode-index migration.');
         $pdo->beginTransaction();
         if (!$isNew) {
             $st=$pdo->prepare('SELECT id, pack_qty, unit, sub_unit, allow_loose_sale FROM medicines WHERE id=? FOR UPDATE'); $st->execute([$id]); $locked=$st->fetch(PDO::FETCH_ASSOC);

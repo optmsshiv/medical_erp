@@ -877,12 +877,12 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           <div class="row g-3 align-items-start mm-align">
             <div class="col-12">
               <div class="mm-price-row">
-                <div><label class="form-label" for="fGst"><i class="bi bi-percent"></i>GST %</label>
+                <div><label class="form-label" for="fGst"><i class="bi bi-percent"></i>GST % <span class="req">*</span></label>
                   <select class="form-select" id="fGst"><option value="">Select GST</option><option>0</option><option>3</option><option>5</option><option>12</option><option>18</option><option>28</option></select></div>
                 <div><label class="form-label" for="fMrp"><i class="bi bi-tag"></i>MRP (₹) <span class="req">*</span></label><input type="number" step="0.01" class="form-control" id="fMrp" placeholder="e.g. 120.00"></div>
-                <div><label class="form-label" for="fPtr"><i class="bi bi-cart-plus"></i>Purchase Rate (₹)</label><input type="number" step="0.01" class="form-control" id="fPtr" placeholder="e.g. 80.00"></div>
+                <div><label class="form-label" for="fPtr"><i class="bi bi-cart-plus"></i>Purchase Rate (₹)</label><input type="number" step="0.01" class="form-control" id="fPtr" placeholder="e.g. 80.00"><div class="mm-hint">Blank is stored as 0.</div></div>
                 <div><label class="form-label" for="fRetail"><i class="bi bi-shop"></i>Retail Rate (₹)</label><input type="number" step="0.01" class="form-control" id="fRetail" placeholder="e.g. 100.00"><div class="mm-field-hint mm-mrp-warn" id="fRetailWarn" hidden></div></div>
-                <div><label class="form-label" for="fWholesale"><i class="bi bi-boxes"></i>Wholesale Rate (₹)</label><input type="number" step="0.01" class="form-control" id="fWholesale" placeholder="e.g. 90.00"></div>
+                <div><label class="form-label" for="fWholesale"><i class="bi bi-boxes"></i>Wholesale Rate (₹)</label><input type="number" step="0.01" class="form-control" id="fWholesale" placeholder="e.g. 90.00"><div class="mm-hint">Blank is stored as 0.</div></div>
               </div>
             </div>
             <div class="col-md-3 col-6">
@@ -1958,6 +1958,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (!$('#fName').value.trim()) { MF.toast('Medicine name is required.', 'err', 'Validation'); return; }
         if (!$('#fUnit').value) { MF.toast('Select a form.', 'err', 'Validation'); return; }
         if (!$('#fMrp').value) { MF.toast('MRP is required.', 'err', 'Validation'); return; }
+        if ($('#fGst').value === '') { MF.toast('Select the applicable GST rate; choose 0% only if appropriate.', 'err', 'Validation'); $('#fGst').focus(); return; }
         const pack=$('#fPackQty').value.trim(), mrp=Number($('#fMrp').value), rt=$('#fRetail').value.trim();
         if (!/^\d+$/.test(pack) || Number(pack)<1 || Number(pack)>1000000) { MF.toast('Enter a valid whole pack size.', 'err', 'Validation'); $('#fPackQty').focus(); return; }
         if (!Number.isFinite(mrp) || mrp<0) { MF.toast('Enter a valid non-negative MRP.', 'err', 'Validation'); return; }
@@ -2478,6 +2479,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           if (!name) errs.push('name missing');
           if (!form) errs.push(`unknown form "${get(r, 'form')}"`);
           if (mrp === '' || mrp <= 0) errs.push('MRP missing/invalid');
+          if (bulkNum(get(r, 'gst')) === '') errs.push('GST rate missing');
           if (schIn && !sched) errs.push(`unknown schedule "${schIn}"`);
           if (expIn && !expiry) errs.push(`bad expiry "${expIn}"`);
           const key = name.toLowerCase();
