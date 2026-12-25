@@ -19,13 +19,14 @@ if (!Auth::check()) {
 
 function queryRows(string $sql): array
 {
-    $rows = Manufacturer::query($sql);
-    return is_array($rows) ? $rows : [];
+    $stmt = Tenant::db()->prepare($sql);
+    $stmt->execute();
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
 function sqlStr(string $value): string
 {
-    return "'" . str_replace(["\\", "'"], ["\\\\", "\\'"], $value) . "'";
+    return Tenant::db()->quote($value);
 }
 
 function sqlNull(string $value): string
@@ -212,7 +213,7 @@ function assertBarcodeFree(string $barcode, int $excludeId): void
         . ' LIMIT 1'
     );
     if ($rows) {
-        Json::error('That barcode is already used by another medicine.', 409);
+        throw new DomainException('That barcode is already used by another medicine.');
     }
 }
 
@@ -311,10 +312,6 @@ function writeMedicine(int $id, array $values): int
     queryRows('INSERT INTO medicines (' . implode(', ', $names) . ') VALUES (' . implode(', ', $vals) . ')');
     $found = queryRows('SELECT LAST_INSERT_ID() AS id');
     $newId = (int) ($found[0]['id'] ?? 0);
-    if (!$newId) {
-        $found = queryRows('SELECT id FROM medicines WHERE name = ' . $values['name'] . ' ORDER BY id DESC LIMIT 1');
-        $newId = (int) ($found[0]['id'] ?? 0);
-    }
     return $newId;
 }
 
@@ -459,6 +456,7 @@ function saveOpeningBatch(int $medId, array $input, ?array $previous, bool $isNe
     $hasQty = !blank($qtyRaw) && is_numeric($qtyRaw);
     $expiry = dateText(pick($input, ['expiry', 'expiry_date'], ''));
     $oldNo = clip((string) ($previous['batch_no'] ?? ''), 50);
+    if ($isNew && $batchNo === '' && (!$hasQty || (int)$qtyRaw === 0) && $expiry === '') return null;
     if ($batchNo === '' && !$hasQty && $expiry === '' && $oldNo === '') {
         return null;
     }
@@ -538,6 +536,26 @@ if ($method === 'POST' || $method === 'PUT') {
     if ($missing) {
         Json::error('Medicine table is missing ' . implode(', ', $missing) . '. Run database/migrations/2026_09_30_medicine_form_fields.sql, then save again.', 500);
     }
+    $form = trim((string)pick($input,['form','dosage_form'],''));
+    $mrpRaw = pick($input,['mrp'],'');
+    $packRaw = pick($input,['packQty','pack_qty'],'');
+    if ($form === '' || blank($mrpRaw) || !is_numeric($mrpRaw) || !is_finite((float)$mrpRaw) || (float)$mrpRaw < 0 || (float)$mrpRaw > 99999999.99) Json::error('Enter a form and a valid non-negative MRP.',422);
+    if (blank($packRaw) || !ctype_digit((string)$packRaw) || (int)$packRaw < 1 || (int)$packRaw > 1000000) Json::error('Enter a whole pack size between 1 and 1,000,000.',422);
+    foreach ([['retailRate','retail_rate'],['purchaseRate','purchase_rate'],['wholesaleRate','wholesale_rate'],['defaultDiscount','default_discount'],['gst','gst_rate']] as $keys) {
+        $v=pick($input,$keys,''); if (!blank($v) && (!is_numeric($v) || !is_finite((float)$v) || (float)$v<0 || (float)$v>99999999.99)) Json::error('Enter valid non-negative price, tax and discount values.',422);
+    }
+    $retail=pick($input,['retailRate','retail_rate'],'');
+    if (!blank($retail) && (float)$retail>(float)$mrpRaw) Json::error('Retail rate cannot be above MRP.',422);
+    $gst=pick($input,['gst','gst_rate'],''); if (!blank($gst) && (float)$gst>100) Json::error('GST cannot exceed 100%.',422);
+    $disc=pick($input,['defaultDiscount','default_discount'],''); if (!blank($disc) && discType(pick($input,['discountType','discount_type'],'percent'))==='percent' && (float)$disc>100) Json::error('Percentage discount cannot exceed 100%.',422);
+    foreach ([['openingQty','opening_qty'],['minStock','min_stock'],['reorderLevel','reorder_level'],['boxQty','box_qty'],['expiryAlertDays','expiry_alert_days']] as $keys) {
+        $v=pick($input,$keys,''); if (!blank($v) && (!ctype_digit((string)$v) || (float)$v>2147483647)) Json::error('Stock and quantity values must be non-negative whole numbers.',422);
+    }
+    if ($isNew) {
+        $batchNo=trim((string)pick($input,['batchNo','batch_no'],'')); $qty=pick($input,['openingQty','opening_qty'],''); $date=trim((string)pick($input,['expiry','expiry_date'],''));
+        $hasBatch = $batchNo !== '' || (!blank($qty) && (int)$qty>0) || $date !== '';
+        if ($hasBatch) { $d=DateTime::createFromFormat('!Y-m-d',$date); if ($batchNo==='' || blank($qty) || !$d || $d->format('Y-m-d')!==$date) Json::error('Opening stock requires its actual batch number, quantity and valid expiry.',422); }
+    }
     $previous = null;
     if (!$isNew) {
         $previous = loadMedicine($id);
@@ -546,7 +564,6 @@ if ($method === 'POST' || $method === 'PUT') {
         }
     }
     $barcode = clip((string) pick($input, ['barcode']), 64);
-    assertBarcodeFree($barcode, $isNew ? 0 : $id);
     $expiryText = dateText(pick($input, ['expiry', 'expiry_date'], ''));
     $hasBatchInput = !blank(pick($input, ['batchNo', 'batch_no'], ''))
         || (!blank(pick($input, ['openingQty', 'opening_qty'], '')) && is_numeric(pick($input, ['openingQty', 'opening_qty'], '')))
@@ -555,21 +572,54 @@ if ($method === 'POST' || $method === 'PUT') {
     if ($hasBatchInput && $expiryText === '' && $expCols && isset($expCols['expiry_date']) && strtoupper((string) ($expCols['expiry_date']['IS_NULLABLE'] ?? '')) !== 'YES') {
         Json::error('Could not save the batch without an expiry. Run database/migrations/2026_09_30_medicine_form_fields.sql, then save again.', 500);
     }
+    $pdo = Tenant::db(); $requestKey = (string)($input['request_key'] ?? ''); unset($input['request_key']);
+    if ($requestKey !== '' && (!$isNew || !preg_match('/^[a-f0-9]{64}$/',$requestKey))) Json::error('Invalid save request.',422);
     try {
-        $values = medicineValues($input);
-        $savedId = writeMedicine($isNew ? 0 : $id, $values);
-        if (!$savedId) {
-            Json::error('Could not save the medicine.', 500);
+        $tables = ['medicines','batches'];
+        if (trim((string)pick($input,['category','category_name'],'')) !== '') $tables[]='categories';
+        if (trim((string)pick($input,['manufacturer','manufacturer_name'],'')) !== '') $tables[]='manufacturers';
+        if (trim((string)pick($input,['genericGroup','generic_group','substitutes'],'')) !== '' && columnsOf('generic_groups')) $tables[]='generic_groups';
+        if ($requestKey !== '') $tables[]='medicine_create_requests';
+        $st=$pdo->prepare('SELECT TABLE_NAME, ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('.implode(',',array_fill(0,count($tables),'?')).')'); $st->execute($tables); $engines=[];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $entry) $engines[strtolower((string)$entry['TABLE_NAME'])]=strtoupper((string)$entry['ENGINE']);
+        foreach ($tables as $table) if (($engines[$table] ?? '') !== 'INNODB') throw new DomainException('Cannot safely save: table '.$table.' must exist and use InnoDB. Check the migration and database setup.');
+        $pdo->beginTransaction();
+        if (!$isNew) {
+            $st=$pdo->prepare('SELECT id, pack_qty, unit, sub_unit, allow_loose_sale FROM medicines WHERE id=? FOR UPDATE'); $st->execute([$id]); $locked=$st->fetch(PDO::FETCH_ASSOC);
+            if (!$locked) throw new RuntimeException('Medicine no longer exists.');
+            $changed=(int)$locked['pack_qty'] !== (int)$packRaw || (string)($locked['unit']??'') !== (string)pick($input,['unit'],'') || (string)($locked['sub_unit']??'') !== (string)pick($input,['subUnit','sub_unit'],'') || (int)$locked['allow_loose_sale'] !== flag(pick($input,['allowLoose','allow_loose_sale'],0));
+            if ($changed) { $st=$pdo->prepare('SELECT quantity,reserved,loose_qty FROM batches WHERE medicine_id=? FOR UPDATE'); $st->execute([$id]); foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $batchRow) if ((int)$batchRow['quantity']!==0 || (int)$batchRow['reserved']!==0 || (int)$batchRow['loose_qty']!==0) throw new DomainException('Packaging or loose-sale settings cannot change while stock or reservations exist. Resolve stock through the proper workflow first.'); }
         }
-        $batch = saveOpeningBatch($savedId, $input, $previous, $isNew);
-        $row = loadMedicine($savedId);
+        $priorId=0;
+        if ($requestKey !== '') {
+            $fingerprint=hash('sha256',json_encode($input,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
+            $st=$pdo->prepare('INSERT INTO medicine_create_requests (request_key,request_fingerprint) VALUES (?,?) ON DUPLICATE KEY UPDATE request_key=request_key'); $st->execute([$requestKey,$fingerprint]);
+            $st=$pdo->prepare('SELECT request_fingerprint,medicine_id FROM medicine_create_requests WHERE request_key=? FOR UPDATE'); $st->execute([$requestKey]); $request=$st->fetch(PDO::FETCH_ASSOC);
+            if (!$request || !hash_equals((string)$request['request_fingerprint'],$fingerprint)) throw new DomainException('This save request was already submitted with different details. Check the medicine list before retrying.');
+            $priorId=(int)($request['medicine_id']??0);
+        }
+        if ($priorId) { $savedId=$priorId; $batch=null; }
+        else {
+            assertBarcodeFree($barcode, $isNew ? 0 : $id);
+            $values = medicineValues($input);
+            if (!$isNew) { unset($values['batch_no'],$values['opening_qty'],$values['expiry_date']); }
+            $savedId = writeMedicine($isNew ? 0 : $id, $values);
+            if (!$savedId) throw new RuntimeException('Medicine insert did not return an ID.');
+            // Never edit existing batch facts from the master form.
+            $batch = $isNew ? saveOpeningBatch($savedId,$input,null,true) : null;
+            if ($requestKey !== '') { $st=$pdo->prepare('UPDATE medicine_create_requests SET medicine_id=? WHERE request_key=?'); $st->execute([$savedId,$requestKey]); }
+        }
+        $row=loadMedicine($savedId); if (!$row) throw new RuntimeException('Saved medicine could not be read.');
+        $pdo->commit();
+    } catch (DomainException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack(); Json::error($e->getMessage(),422);
     } catch (Throwable $e) {
-        saveError($e);
+        if ($pdo->inTransaction()) $pdo->rollBack(); error_log('[medicines] '.$e->getMessage()); saveError($e);
     }
     if (!$row) {
         Json::error('Could not save the medicine.', 500);
     }
-    if (class_exists('Audit')) {
+    if (!$priorId && class_exists('Audit')) {
         Audit::log($isNew ? 'MEDICINE_CREATE' : 'MEDICINE_UPDATE', $name);
     }
     $medicine = shapeMedicine($row);

@@ -878,7 +878,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div class="col-12">
               <div class="mm-price-row">
                 <div><label class="form-label" for="fGst"><i class="bi bi-percent"></i>GST %</label>
-                  <select class="form-select" id="fGst"><option value="">Select GST</option><option>5</option><option>12</option><option>18</option></select></div>
+                  <select class="form-select" id="fGst"><option value="">Select GST</option><option>0</option><option>3</option><option>5</option><option>12</option><option>18</option><option>28</option></select></div>
                 <div><label class="form-label" for="fMrp"><i class="bi bi-tag"></i>MRP (₹) <span class="req">*</span></label><input type="number" step="0.01" class="form-control" id="fMrp" placeholder="e.g. 120.00"></div>
                 <div><label class="form-label" for="fPtr"><i class="bi bi-cart-plus"></i>Purchase Rate (₹)</label><input type="number" step="0.01" class="form-control" id="fPtr" placeholder="e.g. 80.00"></div>
                 <div><label class="form-label" for="fRetail"><i class="bi bi-shop"></i>Retail Rate (₹)</label><input type="number" step="0.01" class="form-control" id="fRetail" placeholder="e.g. 100.00"><div class="mm-field-hint mm-mrp-warn" id="fRetailWarn" hidden></div></div>
@@ -914,7 +914,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div>
               <label class="form-label" for="fBatchNo"><i class="bi bi-upc-scan"></i>Batch no</label>
               <input class="form-control" id="fBatchNo" placeholder="e.g. B24091" autocomplete="off">
-              <button type="button" class="mm-autogen" id="fBatchAuto"><i class="bi bi-arrow-repeat"></i>Auto-generate</button>
+              <div class="mm-hint">Enter the batch number printed on the pack.</div>
             </div>
             <div>
               <label class="form-label" for="fExpiry"><i class="bi bi-calendar2-week"></i>Expiry (month)</label>
@@ -1389,8 +1389,11 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         MF.toast(`Batch ${inp.value} generated`, 'success');
       }
 
+      let createRequestKey = '', editPackaging = null;
       function openForm(m) {
         editingId = m ? m.id : null;
+        createRequestKey = '';
+        editPackaging = m ? { form:formFromMed(m), unit:m.unit || '', subUnit:m.subUnit || '', allowLoose:!!m.allowLoose } : null;
         $('#mmFormTitle').textContent = m ? 'Edit Medicine — ' + m.name : 'Add Medicine';
         $('#fName').value = m?.name || ''; $('#fGeneric').value = m?.generic || ''; $('#fComp').value = m?.composition || ''; $('#fBrand').value = m?.brandRef || '';
         $('#fCategory').value = m?.category || ''; $('#fMfg').value = m?.manufacturer || '';
@@ -1400,7 +1403,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#fBarcode').value = m?.barcode || '';
         $('#fPackQty').value = m?.packQty ?? ''; $('#fAllowLoose').checked = !!m?.allowLoose;
         $('#fBatchNo').value = m?.batchNo || (m ? (MF.batchesOf(m.id)[0]?.batchNo || '') : '');
-        if (!m && !$('#fBatchNo').value) $('#fBatchNo').value = nextAutoBatch(); // prefill on add-new; user can overwrite
+        $('#fBatchNo').readOnly = !!m; $('#fExpiry').readOnly = !!m;
+        $('#fBatchNo').title = $('#fExpiry').title = m ? 'Batch details must be changed through the batch workflow.' : '';
         $('#fStockQty').value = m ? stockQtyForForm(m) : '';
         $('#fStockQty').readOnly = !!m;
         $('#fStockQty').title = m ? 'On-hand stock — add stock from New Purchase, correct it from Stock Adjustment.' : '';
@@ -1415,7 +1419,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           } else { stockFootTxt.textContent = ''; stockFoot.hidden = true; }
         }
         $('#fBoxQty').value = m?.boxQty ?? ''; $('#fBoxUnit').value = m?.boxUnit || '';
-        $('#fGst').value = m && m.gst != null && m.gst !== '' ? String(m.gst) : ''; setSchedule(m?.schedule || 'OTC');
+        const gstVal = m && m.gst != null && m.gst !== '' ? String(m.gst) : '';
+        if (gstVal && !Array.from($('#fGst').options).some(o => Number(o.value) === Number(gstVal) && o.value !== '')) { const option=document.createElement('option'); option.value=gstVal; option.textContent=gstVal + ' (existing)'; $('#fGst').appendChild(option); }
+        const gstOpt=Array.from($('#fGst').options).find(o => o.value !== '' && gstVal !== '' && Number(o.value) === Number(gstVal)); $('#fGst').value=gstOpt ? gstOpt.value : ''; setSchedule(m?.schedule || 'OTC');
         $('#fMrp').value = m?.mrp ?? ''; $('#fPtr').value = m?.purchaseRate ?? ''; $('#fRetail').value = m?.retailRate ?? m?.mrp ?? '';
         $('#fWholesale').value = m?.wholesaleRate ?? ''; $('#fDisc').value = m?.defaultDiscount ?? ''; setDiscType(m?.discountType === 'rupee' ? 'rupee' : 'percent', false); $('#fMin').value = m?.minStock ?? ''; $('#fReorder').value = m?.reorderLevel ?? ''; $('#fRack').value = m?.rack || '';
         $('#fExpiry').value = expiryToField(m?.expiry || (m ? (MF.batchesOf(m.id)[0]?.expiry || '') : ''));
@@ -1516,7 +1522,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (!match) return '';
         const month = +match[1];
         if (month < 1 || month > 12) return '';
-        return match[2] + '-' + match[1] + '-01';
+        const year=+match[2]; if (year < 1900 || year > 9999) return '';
+        const day=new Date(Date.UTC(year,month,0)).getUTCDate();
+        return match[2] + '-' + match[1] + '-' + String(day).padStart(2,'0');
       }
       function expiryHint(text) {
         const match = /^(\d{2})-(\d{4})$/.exec(String(text || '').trim());
@@ -1950,18 +1958,30 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (!$('#fName').value.trim()) { MF.toast('Medicine name is required.', 'err', 'Validation'); return; }
         if (!$('#fUnit').value) { MF.toast('Select a form.', 'err', 'Validation'); return; }
         if (!$('#fMrp').value) { MF.toast('MRP is required.', 'err', 'Validation'); return; }
+        const pack=$('#fPackQty').value.trim(), mrp=Number($('#fMrp').value), rt=$('#fRetail').value.trim();
+        if (!/^\d+$/.test(pack) || Number(pack)<1 || Number(pack)>1000000) { MF.toast('Enter a valid whole pack size.', 'err', 'Validation'); $('#fPackQty').focus(); return; }
+        if (!Number.isFinite(mrp) || mrp<0) { MF.toast('Enter a valid non-negative MRP.', 'err', 'Validation'); return; }
+        if (rt && (!Number.isFinite(Number(rt)) || Number(rt)<0 || Number(rt)>mrp)) { MF.toast('Retail rate must be non-negative and not above MRP.', 'err', 'Validation'); return; }
+        if (!editingId) { const qty=$('#fStockQty').value.trim(), batch=$('#fBatchNo').value.trim(), rawExpiry=$('#fExpiry').value.trim();
+          if (qty && !/^\d+$/.test(qty)) { MF.toast('Opening quantity must be a whole number.', 'err', 'Validation'); return; }
+          if ((batch || Number(qty)>0 || rawExpiry) && (!batch || qty==='' || !fieldToExpiry(rawExpiry))) { MF.toast('Opening stock needs the actual batch number, quantity and a valid expiry month.', 'err', 'Validation'); return; }
+        }
+        if (!(MF.Api && MF.Api.live) || (MF.isOffline && MF.isOffline())) { MF.toast('Connect to the server to save a medicine. Nothing was saved.', 'warn', 'Offline'); return; }
+        if (!editingId && !createRequestKey) { if (!window.crypto || !crypto.getRandomValues) { MF.toast('Secure save is unavailable in this browser.', 'err', 'Save'); return; } createRequestKey=Array.from(crypto.getRandomValues(new Uint8Array(32)), n=>n.toString(16).padStart(2,'0')).join(''); }
+
         const busy = addAnother ? $('#mmFormSaveAnother') : $('#mmFormSave');
         saving = true;
         if (busy) busy.classList.add('is-busy');
         const spec = packSpec($('#fUnit').value);
         const payload = {
+          request_key: editingId ? '' : createRequestKey,
           name: $('#fName').value.trim(), generic: $('#fGeneric').value, brandRef: $('#fBrand').value.trim(), composition: $('#fComp').value,
           category: $('#fCategory').value, manufacturer: $('#fMfg').value, hsn: $('#fHsn').value,
           genericGroup: $('#fGenericGroup').value.trim(),
           substitutes: $('#fGenericGroup').value.trim(),
           barcode: $('#fBarcode').value.trim(),
-          form: $('#fUnit').value, unit: spec.unit, packSize: '', gst: $('#fGst').value === '' ? '' : +$('#fGst').value, schedule: $('#fSchedule').value,
-          packQty: (+$('#fPackQty').value || 1), subUnit: spec.sub, allowLoose: spec.loose && $('#fAllowLoose').checked,
+          form: $('#fUnit').value, unit: editPackaging && editPackaging.form === $('#fUnit').value ? editPackaging.unit : spec.unit, packSize: '', gst: $('#fGst').value === '' ? '' : +$('#fGst').value, schedule: $('#fSchedule').value,
+          packQty: (+$('#fPackQty').value || 1), subUnit: editPackaging && editPackaging.form === $('#fUnit').value ? editPackaging.subUnit : spec.sub, allowLoose: spec.loose ? $('#fAllowLoose').checked : (editPackaging && editPackaging.form === $('#fUnit').value ? editPackaging.allowLoose : false),
           batchNo: $('#fBatchNo').value.trim(),
           // On edit the read-only field shows TOTAL on-hand stock, so never send that
           // to the batch writer — echo the stored opening qty instead. The API only
@@ -1969,7 +1989,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           openingQty: editingId ? (((MF.med(editingId) || {}).openingQty) ?? '') : ($('#fStockQty').value === '' ? '' : +$('#fStockQty').value),
           boxQty: $('#fBoxQty').value, boxUnit: $('#fBoxUnit').value.trim(),
           expiry: fieldToExpiry($('#fExpiry').value),
-          mrp: +$('#fMrp').value, retailRate: +$('#fRetail').value || +$('#fMrp').value, purchaseRate: $('#fPtr').value === '' ? '' : +$('#fPtr').value,
+          mrp: +$('#fMrp').value, retailRate: $('#fRetail').value === '' ? +$('#fMrp').value : +$('#fRetail').value, purchaseRate: $('#fPtr').value === '' ? '' : +$('#fPtr').value,
           defaultDiscount: $('#fDisc').value === '' ? '' : +$('#fDisc').value, discountType: $('#fDiscType').value || 'percent',
           wholesaleRate: $('#fWholesale').value === '' ? '' : +$('#fWholesale').value, minStock: $('#fMin').value === '' ? '' : +$('#fMin').value,
           reorderLevel: $('#fReorder').value === '' ? '' : +$('#fReorder').value, rack: $('#fRack').value.trim(), rxRequired: schedSaveRx(), expiryAlertDays: $('#fExpiryAlert').value,
@@ -1983,7 +2003,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             saved = editingId
               ? await MF.Api.put('medicines.php', { id: editingId, ...payload })
               : await MF.Api.post('medicines.php', payload);
-            await MF.rehydrate();
+            let refreshFailed = false;
+            try { await MF.rehydrate(); } catch (refreshError) { refreshFailed = true; console.warn('Medicine saved; refresh failed', refreshError); }
+            if (refreshFailed) MF.toast('Medicine saved, but the list could not refresh. Refresh before starting another save.', 'warn', 'Saved');
             const med = saved && (saved.medicine || (saved.data && !Array.isArray(saved.data) ? saved.data : null));
             if (med && med.id != null) {
               const local = MF.med(med.id);
@@ -2021,7 +2043,6 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (busy) busy.classList.remove('is-busy');
       }
       $('#mmFormSave').addEventListener('click', () => saveMedicine(false));
-      $('#fBatchAuto').addEventListener('click', onBatchAuto);
       $('#mmFormSaveAnother').addEventListener('click', () => saveMedicine(true));
       document.addEventListener('keydown', (e) => {
         if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 's') return;
@@ -2414,18 +2435,15 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (v === 'NDPS') return bulkSchedule('X'); // legacy CSV alias when no NDPS row exists in the master
         return ''; // unknown to the Schedule / Class master — the validator reports it
       }
-      function bulkExpiry(text) { // 12-2027 · 12-27 · 2027-09-05 · Dec 2027 · Dec-2028 · Dec-27
-        const t = String(text || '').trim(); if (!t) return '';
-        const yy = (y) => (String(y).length === 2 ? (Number(y) >= 70 ? '19' : '20') + y : String(y)); // YY→YYYY pivot
-        let m = /^(\d{1,2})[-/](\d{2,4})$/.exec(t);                       // MM-YYYY · MM/YYYY · MM-YY
-        if (m) return `${yy(m[2])}-${m[1].padStart(2, '0')}-01`;
-        m = /^(\d{4})-(\d{2})/.exec(t);                                    // YYYY-MM(-DD)
-        if (m) return `${m[1]}-${m[2]}-01`;
-        const nm = /^([A-Za-z]+)\.?[-\s,/.]+(\d{2,4})$/.exec(t);           // "Dec 2027" · "Dec,2027" · "Dec-2027" · "Dec-27"
-        if (nm) {
-          const mi = EXPIRY_MONTHS.findIndex((x) => x.toLowerCase() === nm[1].slice(0, 3).toLowerCase());
-          if (mi >= 0) return `${yy(nm[2])}-${String(mi + 1).padStart(2, '0')}-01`;
-        }
+      function bulkExpiry(text) {
+        const t=String(text || '').trim(); if (!t) return '';
+        const year = y => String(y).length===2 ? ((Number(y)>=70?'19':'20')+y) : String(y);
+        const monthEnd=(m,y)=>fieldToExpiry(String(m).padStart(2,'0')+'-'+year(y));
+        let m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+        if (m) { const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3])); return d.getUTCFullYear()===+m[1] && d.getUTCMonth()+1===+m[2] && d.getUTCDate()===+m[3] ? t : ''; }
+        m=/^(\d{1,2})[-/](\d{2}|\d{4})$/.exec(t); if(m) return monthEnd(m[1],m[2]);
+        m=/^(\d{4})-(\d{2})$/.exec(t); if(m) return monthEnd(m[2],m[1]);
+        m=/^([A-Za-z]+)\.?[-\s,/.]+(\d{2}|\d{4})$/.exec(t); if(m) {const i=EXPIRY_MONTHS.findIndex(x=>x.toLowerCase()===m[1].slice(0,3).toLowerCase()); return i>=0 ? monthEnd(i+1,m[2]) : '';}
         return '';
       }
       function bulkValidate() {

@@ -947,26 +947,10 @@
     return t.length >= 3 ? t : '';
   }
   function subsOf(med) {
-    const my = saltsOf(med);
-    if (!my.length) return [];
-    const myRoots = my.map(saltRoot).filter(Boolean);
-    const myKey = my.slice().sort().join('|');
-    const price = Number(med.retailRate ?? med.mrp) || 0;
-    const out = [];
-    (D.medicines || []).forEach((c) => {
-      if (String(c.id) === String(med.id)) return;
-      if (fefoState(c).tablets <= 0) return;               // no sellable stock → not a usable substitute
-      const cs = saltsOf(c);
-      if (!cs.length) return;
-      const cRoots = cs.map(saltRoot).filter(Boolean);
-      const shared = my.filter((s, i) => cs.includes(s) || (myRoots[i] && cRoots.includes(myRoots[i]))).length;
-      if (!shared) return;
-      const sameGroup = cs.slice().sort().join('|') === myKey;
-      const score = (sameGroup ? 100 : 0) + shared * 10 - Math.abs((Number(c.retailRate ?? c.mrp) || 0) - price) / 1000;
-      out.push({ med: c, score });
-    });
-    out.sort((a, b) => b.score - a.score);
-    return out.map((x) => x.med);
+    // Disabled pending validated strength, form and complete-composition matching
+    // and a pharmacist-reviewed substitution workflow. Shared ingredient roots
+    // alone cannot establish clinical equivalence.
+    return [];
   }
 
   /* Small in-stock substitute pills shown right on an out-of-stock card. */
@@ -1103,7 +1087,7 @@
     const input = $('#posSearch');
     if (input) input.value = '';
     searchMeds('');
-    if (!subsOf(med).length) MF.toast('No in-stock substitute for ' + med.name + ' with the same composition', 'info', 'Substitutes');
+    if (!subsOf(med).length) MF.toast('Automatic substitute suggestions are paused; consult the pharmacist.', 'info', 'Substitutes');
   }
 
   /* "2 Strips · 20 Tabs" (or just tablets, for a loose line) — recomputed from the stepper qty. */
