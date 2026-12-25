@@ -947,26 +947,10 @@
     return t.length >= 3 ? t : '';
   }
   function subsOf(med) {
-    const my = saltsOf(med);
-    if (!my.length) return [];
-    const myRoots = my.map(saltRoot).filter(Boolean);
-    const myKey = my.slice().sort().join('|');
-    const price = Number(med.retailRate ?? med.mrp) || 0;
-    const out = [];
-    (D.medicines || []).forEach((c) => {
-      if (String(c.id) === String(med.id)) return;
-      if (fefoState(c).tablets <= 0) return;               // no sellable stock → not a usable substitute
-      const cs = saltsOf(c);
-      if (!cs.length) return;
-      const cRoots = cs.map(saltRoot).filter(Boolean);
-      const shared = my.filter((s, i) => cs.includes(s) || (myRoots[i] && cRoots.includes(myRoots[i]))).length;
-      if (!shared) return;
-      const sameGroup = cs.slice().sort().join('|') === myKey;
-      const score = (sameGroup ? 100 : 0) + shared * 10 - Math.abs((Number(c.retailRate ?? c.mrp) || 0) - price) / 1000;
-      out.push({ med: c, score });
-    });
-    out.sort((a, b) => b.score - a.score);
-    return out.map((x) => x.med);
+    // Disabled pending validated strength, form and complete-composition matching
+    // and a pharmacist-reviewed substitution workflow. Shared ingredient roots
+    // alone cannot establish clinical equivalence.
+    return [];
   }
 
   /* Small in-stock substitute pills shown right on an out-of-stock card. */
@@ -1103,14 +1087,18 @@
     const input = $('#posSearch');
     if (input) input.value = '';
     searchMeds('');
-    if (!subsOf(med).length) MF.toast('No in-stock substitute for ' + med.name + ' with the same composition', 'info', 'Substitutes');
+    if (!subsOf(med).length) MF.toast('Automatic substitute suggestions are paused; consult the pharmacist.', 'info', 'Substitutes');
   }
 
   /* "2 Strips · 20 Tabs" (or just tablets, for a loose line) — recomputed from the stepper qty. */
   function lineMeasure(l, med) {
-    if (l.unit === 'loose') return `${MF.num(l.qty)} ${MF.esc(withCount(l.qty, pieceLabel(med)))}`;
-    const tabs = l.qty * packSize(med);
-    return `${MF.num(l.qty)} ${MF.esc(withCount(l.qty, unitLabel(med)))} · ${MF.num(tabs)} ${MF.esc(withCount(tabs, pieceLabel(med)))}`;
+    const normalize = value => /^tabs?$/i.test(String(value || '').trim()) ? 'Tablet' : String(value || '').trim();
+    const qty=Number(l.qty) || 0, packName=normalize(med && med.unit), pieceName=normalize(med && med.subUnit);
+    if (l.unit === 'loose') return `Loose ${MF.num(qty)}${pieceName ? ' ' + MF.esc(withCount(qty, pieceName)) : ' pieces'}`;
+    let result = `${MF.num(qty)} ${MF.esc(withCount(qty, packName || 'unit'))}`;
+    const size=Number(med && med.packQty);
+    if (Number.isInteger(size) && size > 1) { const pieces=qty*size; result += ` · ${MF.num(pieces)} ${MF.esc(withCount(pieces, pieceName || 'piece'))}`; }
+    return result;
   }
 
   function calcLine(l) {
@@ -1183,7 +1171,6 @@
               <td style="min-width:170px">
                 <div class="td-title">${MF.esc(med.name)}${rxSchedule(med) ? `<span class="pos-sch ${rxSchedule(med).toLowerCase()}" title="Schedule ${MF.esc(rxSchedule(med))}">${MF.esc(rxSchedule(med))}</span>` : ''}</div>
                 <div class="td-sub num">B: ${b.batchNo} · Exp ${MF.fmtMonthYear(b.expiry)} · GST ${med.gst}%${l.unit === 'loose' ? ` · Loose` : ''}${l.kind === 'wholesale' ? '<span class="pos-ws">WS</span>' : ''}</div>
-                <div class="td-sub num">${lineMeasure(l, med)}</div>
               </td>
               <td class="text-center">
                 <div class="qty-stepper">
@@ -1191,6 +1178,7 @@
                   <input value="${l.qty}" data-a="qty" data-i="${i}" inputmode="numeric">
                   <button data-a="inc" data-i="${i}" type="button">+</button>
                 </div>
+                <div class="td-sub num pos-qty-measure">${lineMeasure(l, med)}</div>
               </td>
               <td class="text-end num">${MF.fmt(l.rate, 2)}</td>
               <td class="text-center">

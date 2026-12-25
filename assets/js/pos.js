@@ -590,13 +590,13 @@
   /* Attach click → addToCart for BOTH search results and the "Fast moving" shortcuts */
   function bindResultClicks(box) {
     box.querySelectorAll('.pos-result:not([disabled])').forEach((btn) =>
-      btn.addEventListener('click', () => addToCart(btn.dataset.med)));
+      btn.addEventListener('click', () => btn.dataset.subSource ? addApprovedSub(btn.dataset.subSource, btn.dataset.med) : addToCart(btn.dataset.med)));
     box.querySelectorAll('.pos-loose-add').forEach((btn) =>
-      btn.addEventListener('click', (e) => { e.stopPropagation(); addToCart(btn.dataset.med, 'loose'); }));
+      btn.addEventListener('click', (e) => { e.stopPropagation(); const card=btn.closest('.pos-result'); if(card && card.dataset.subSource) addApprovedSub(card.dataset.subSource, btn.dataset.med, 'loose'); else addToCart(btn.dataset.med, 'loose'); }));
     box.querySelectorAll('.pos-order-sub').forEach((btn) =>
       btn.addEventListener('click', (e) => { e.stopPropagation(); openOrderOrSub(btn.dataset.med); }));
     box.querySelectorAll('.pos-subadd').forEach((btn) =>
-      btn.addEventListener('click', (e) => { e.stopPropagation(); addToCart(btn.dataset.med); }));
+      btn.addEventListener('click', (e) => { e.stopPropagation(); addApprovedSub(btn.dataset.subSource, btn.dataset.med); }));
   }
 
   /* Left-column MRP line: shown as its own row right under the batch/expiry pills. */
@@ -671,7 +671,7 @@
     const noPack = live.strips <= 0;
     const out = live.tablets <= 0;
     return `
-      <div class="pos-result${out ? ' is-out' : ''}${rxSchedule(m) === 'H1' ? ' has-rx-h1' : ''}" role="button" tabindex="0" data-med="${m.id}" ${noPack ? 'disabled' : ''}>
+      <div class="pos-result${out ? ' is-out' : ''}${rxSchedule(m) === 'H1' ? ' has-rx-h1' : ''}" role="button" tabindex="0" data-med="${m.id}" ${cmp ? `data-sub-source="${MF.esc(cmp.id)}"` : ''} ${noPack ? 'disabled' : ''}>
         ${rxSchedule(m) === 'H1' ? '<span class="pos-rx-corner" aria-label="Prescription required for Schedule H1">Rx</span>' : ''}
         <div class="kpi-icon ${out ? 'pos-ico-out' : 'tone-primary'}" style="width:38px;height:38px;flex-basis:38px;font-size:1rem"><i class="bi bi-capsule"></i></div>
         <div class="flex-grow-1 text-start">
@@ -754,7 +754,7 @@
       const card = cards[state.selIdx] || cards[0];
       if (!card) return;
       if (card.hasAttribute('disabled')) { MF.toast('That medicine is out of stock — try Order / substitute.', 'warn', 'Stock'); return; }
-      addToCart(card.dataset.med);
+      if (card.dataset.subSource) addApprovedSub(card.dataset.subSource, card.dataset.med); else addToCart(card.dataset.med);
       paintSel();
     }
   }
@@ -803,8 +803,8 @@
     if (state.pick === 'subs') {
       const rows = substituteMeds();
       const seed = state.subSeed ? MF.med(state.subSeed) : null;
-      if (!rows.length) return `<div class="empty-state"><i class="bi bi-arrow-left-right"></i>${seed ? `No in-stock substitute for ${MF.esc(seed.name)} with the same composition.` : 'No in-stock substitutes for the current cart.'}</div>`;
-      return `${rows.map((row) => `<div class="pos-sub-for">Instead of ${MF.esc(row.from.name)} · ${MF.fmt(row.from.retailRate ?? row.from.mrp, 2)}</div>${resultCard(row.med, row.from)}`).join('')}<p class="text-2 small mt-3 mb-0"><i class="bi bi-arrow-left-right me-1"></i>In stock, same composition or generic group — the price difference is shown against your item.</p>`;
+      if (!rows.length) return `<div class="empty-state"><i class="bi bi-arrow-left-right"></i>${seed ? `No approved in-stock substitute for ${MF.esc(seed.name)} (or approvals are unavailable).` : 'No in-stock substitutes for the current cart.'}</div>`;
+      return `${rows.map((row) => `<div class="pos-sub-for">Instead of ${MF.esc(row.from.name)} · ${MF.fmt(row.from.retailRate ?? row.from.mrp, 2)}</div>${resultCard(row.med, row.from)}`).join('')}<p class="text-2 small mt-3 mb-0"><i class="bi bi-arrow-left-right me-1"></i>Pharmacist-approved alternatives with stock. Review the prescription and confirm each substitution.</p>`;
     }
     const picks = (D.medicines || []).slice(0, 5);
     if (!picks.length) return `<div class="empty-state"><i class="bi bi-capsule"></i>No medicines yet — add some in Medicine Master.</div>`;
@@ -853,7 +853,7 @@
   }
   const DISC_CAP_STAFF = 10;                    // % — cashier ceiling, admin is unlimited
 
-  function addToCart(medId, unit = 'pack') {
+  function addToCart(medId, unit = 'pack', substitute = null) {
     const med = MF.med(medId);
     if (!med) return;
     const pack = unit !== 'loose';
@@ -872,14 +872,14 @@
     const px = sellPriceOf(med, slot.batch || slot);
     const sell = px.rate;
     const rate = pack ? sell : sell / packSize(med);
-    const line = state.cart.find((l) => l.batchId == slot.id && (pack ? l.unit !== 'loose' : l.unit === 'loose'));
+    const line = state.cart.find((l) => !substitute && !l.substitute && l.batchId == slot.id && (pack ? l.unit !== 'loose' : l.unit === 'loose'));
     if (line) line.qty++;
     else {
       const rawDisc = Number(med.defaultDiscount) || 0;
       const discPct = med.discountType === 'rupee'
         ? (rate > 0 ? Math.min(100, (rawDisc / rate) * 100) : 0)
         : Math.min(100, rawDisc);
-      state.cart.push({ medId, batchId: slot.id, qty: 1, rate, mrp: med.mrp, discPct, unit: pack ? 'pack' : 'loose', kind: px.kind });
+      state.cart.push({ medId, batchId: slot.id, qty: 1, rate, mrp: med.mrp, discPct, unit: pack ? 'pack' : 'loose', kind: px.kind, substitute });
     }
     // Qty-first entry ("3*amox") — top up the line we just touched, clamped to batch room.
     if (state.pendingQty > 0) {
@@ -933,31 +933,58 @@
     return ids.map((id) => MF.med(id)).filter(Boolean).slice(0, 8);
   }
 
-  /* ---- Rich substitute matching -------------------------------------------------
-     Salts come from BOTH the Generic/composition group field (one chip per salt)
-     and the composition text. Two items are substitutes when they share a salt
-     (exact salt, or same salt root with a different strength). Only items with
-     sellable stock right now (FEFO) qualify; ranked by shared salts then price. */
-  function saltsOf(m) {
-    const raw = String((m && m.genericGroup) || '') + ';' + String((m && (m.composition || m.generic)) || '');
-    return [...new Set(raw.split(/[,;+]|\s+\/\s+/).map((s) => s.trim().toLowerCase()).filter((s) => s.length >= 3))];
+  /* Approved directed links only: no ingredient-root inference. */
+  const approvedCache = new Map(), approvedLoading = new Set();
+  async function refreshApproved(source) {
+    try { const res=await MF.Api.get('approved-substitutes.php?action=list&source='+encodeURIComponent(source));
+      approvedCache.set(String(source),{at:Date.now(),ids:((res.data && res.data.links)||[]).filter(x=>x.valid).map(x=>String(x.medicine.id))}); return true;
+    } catch(e) { approvedCache.delete(String(source)); MF.toast('Could not load substitute approvals. Try again.', 'warn', 'Substitutes'); return false; }
   }
-  function saltRoot(s) {
-    const t = String(s || '').toLowerCase().replace(/[^a-z ]/g, ' ').trim().split(/\s+/)[0] || '';
-    return t.length >= 3 ? t : '';
+  function loadApproved(source, force=false) {
+    const id=String(source || ''); if(!id || approvedLoading.has(id)) return;
+    const cached=approvedCache.get(id); if(!force && cached && Date.now()-cached.at < 15000) return;
+    approvedLoading.add(id);
+    MF.Api.get('approved-substitutes.php?action=list&source='+encodeURIComponent(id)).then(res=>{
+      const rows=(res.data && res.data.links)||[];
+      approvedCache.set(id,{at:Date.now(),ids:rows.filter(x=>x.valid).map(x=>String(x.medicine.id))});
+    }).catch(()=>approvedCache.set(id,{at:Date.now(),ids:[]})).finally(()=>{
+      approvedLoading.delete(id);
+      if(state.pick==='subs' && (!state.subSeed || String(state.subSeed)===id)) searchMeds($('#posSearch') ? $('#posSearch').value : '');
+    });
   }
   function subsOf(med) {
-    // Disabled pending validated strength, form and complete-composition matching
-    // and a pharmacist-reviewed substitution workflow. Shared ingredient roots
-    // alone cannot establish clinical equivalence.
-    return [];
+    if(!med) return []; const id=String(med.id); const cached=approvedCache.get(id);
+    if(!cached || Date.now()-cached.at >= 15000) loadApproved(id);
+    if(!cached || Date.now()-cached.at >= 15000) return [];
+    return cached.ids.map(x=>MF.med(x)).filter(m=>m && fefoState(m).tablets>0);
+  }
+  let subConfirmBusy=false;
+  async function addApprovedSub(source,target,unit='pack') {
+    if(!source || !target || subConfirmBusy) return; subConfirmBusy=true;
+    try {
+      const res=await MF.Api.get(`approved-substitutes.php?action=pair&source=${encodeURIComponent(source)}&target=${encodeURIComponent(target)}`);
+      const d=res.data; if(!d || !d.pharmacist) { MF.toast('A pharmacist must sign in and confirm the substitution.', 'warn', 'Substitutes'); return; }
+      const desc=m=>`${m.name}; composition: ${m.composition || 'not recorded'}; form: ${m.form || 'not recorded'}; schedule: ${m.schedule || 'none recorded'}`;
+      const context=()=>({customer:Number($('#posCustomer')?.value||0),doctor:Number($('#posDoctor')?.value||0),prescription:Number($('#posRx')?.value||0)});
+      const selected=id=>{const e=$(id); return e && e.selectedOptions && e.selectedOptions.length ? e.selectedOptions[0].textContent.trim() : 'Not selected';};
+      const ctx=context(); if(!ctx.customer) {MF.toast('Select the customer before confirming.', 'warn', 'Substitutes');return;}
+      const ok=await MF.confirm({title:'Confirm substitution',message:`Instead of ${desc(d.source)}. Alternative: ${desc(d.target)}. Customer: ${selected('#posCustomer')}; doctor: ${selected('#posDoctor')}; prescription: ${selected('#posRx')}. Have you checked the prescription, patient and complete formulation, strength, dosage form, route and release?`,confirmText:'Confirm and add',tone:'warning'});
+      if(!ok) return;
+      if(JSON.stringify(ctx)!==JSON.stringify(context())) throw new Error('Customer, doctor or prescription changed. Review the substitution again.');
+      const med=MF.med(target), available=med && fefoState(med);
+      if(!available || (unit==='loose' ? available.tablets<=0 : available.strips<=0)) {MF.toast('This item is no longer available in that unit.', 'warn', 'Stock');return;}
+      const confirmed=await MF.Api.post('approved-substitutes.php',{action:'confirm',csrf:d.csrf,source:Number(source),target:Number(target),source_hash:d.source.fingerprint,target_hash:d.target.fingerprint,unit,...ctx,acknowledged:true});
+      if(!confirmed.data || !confirmed.data.event_id) throw new Error('Confirmation could not be recorded.');
+      addToCart(target,unit,{sourceId:Number(source),eventId:Number(confirmed.data.event_id)});
+    } catch(e) { approvedCache.delete(String(source)); MF.toast(e.message || 'Approval could not be verified. Nothing was added.', 'err', 'Substitutes'); }
+    finally { subConfirmBusy=false; }
   }
 
   /* Small in-stock substitute pills shown right on an out-of-stock card. */
   function subPill(s, src) {
     const d = (Number(s.retailRate ?? s.mrp) || 0) - (Number(src.retailRate ?? src.mrp) || 0);
     const diff = Math.abs(d) < 0.005 ? 'same price' : (d < 0 ? '−' + MF.fmt(Math.abs(d), 2) : '+' + MF.fmt(d, 2));
-    return `<button type="button" class="pos-subadd" data-med="${s.id}" title="Add ${MF.esc(s.name)} instead — ${diff}"><i class="bi bi-arrow-left-right"></i>${MF.esc(s.name)} <b>${diff}</b></button>`;
+    return `<button type="button" class="pos-subadd" data-sub-source="${MF.esc(src.id)}" data-med="${s.id}" title="Add ${MF.esc(s.name)} instead — ${diff}"><i class="bi bi-arrow-left-right"></i>${MF.esc(s.name)} <b>${diff}</b></button>`;
   }
   function outSubsStrip(m) {
     const subs = subsOf(m).slice(0, 3);
@@ -1059,7 +1086,8 @@
   }
 
   /* "Order / substitute" tile on an out-of-stock card → chooser (or straight to the pad). */
-  function openOrderOrSub(medId) {
+  async function openOrderOrSub(medId) {
+    if (!await refreshApproved(medId)) return;
     const med = MF.med(medId);
     if (!med) return;
     const subs = subsOf(med);
@@ -1087,7 +1115,7 @@
     const input = $('#posSearch');
     if (input) input.value = '';
     searchMeds('');
-    if (!subsOf(med).length) MF.toast('Automatic substitute suggestions are paused; consult the pharmacist.', 'info', 'Substitutes');
+    loadApproved(medId,true);
   }
 
   /* "2 Strips · 20 Tabs" (or just tablets, for a loose line) — recomputed from the stepper qty. */
@@ -1170,6 +1198,7 @@
             return `<tr data-ki="${i}" tabindex="-1" title="Click to select line for keyboard editing">
               <td style="min-width:170px">
                 <div class="td-title">${MF.esc(med.name)}${rxSchedule(med) ? `<span class="pos-sch ${rxSchedule(med).toLowerCase()}" title="Schedule ${MF.esc(rxSchedule(med))}">${MF.esc(rxSchedule(med))}</span>` : ''}</div>
+                ${l.substitute ? `<div class="td-sub" style="color:#a15c00">Substitute for ${MF.esc((MF.med(l.substitute.sourceId) || {}).name || 'medicine #'+l.substitute.sourceId)} · pharmacist confirmed</div>` : ''}
                 <div class="td-sub num">B: ${b.batchNo} · Exp ${MF.fmtMonthYear(b.expiry)} · GST ${med.gst}%${l.unit === 'loose' ? ` · Loose` : ''}${l.kind === 'wholesale' ? '<span class="pos-ws">WS</span>' : ''}</div>
               </td>
               <td class="text-center">
@@ -3087,6 +3116,7 @@
     setPhase('Saving sale\u2026');
     let saleOk = false;
     try {
+      if (state.cart.some(l => l.substitute) && (!MF.Api.live || (typeof MF.isOffline === 'function' && MF.isOffline()))) throw new Error('Substitutions require an online connection for approval recheck.');
       const res = await MF.Api.post('sales.php', {
         customerId: $('#posCustomer').value,
         doctorId: $('#posDoctor') && $('#posDoctor').value ? Number($('#posDoctor').value) : null,
@@ -3099,7 +3129,7 @@
         cashReceived: tender.cashReceived,
         changeReturned: tender.changeReturned,
         _meta: { grandTotal: Number(t.grand) || 0, due: state.payment === 'credit' ? (Number(t.grand) || 0) : 0 },
-        items: state.cart.map((l) => ({ medId: l.medId, batchId: l.batchId, qty: l.qty, rate: l.rate, discPct: l.discPct, unit: l.unit || 'pack' })),
+        items: state.cart.map((l) => ({ medId: l.medId, batchId: l.batchId, qty: l.qty, rate: l.rate, discPct: l.discPct, unit: l.unit || 'pack', substitute: l.substitute || null })),
       });
       saleOk = true;
       // All work before the reset is post-commit: even a printer or audit UI

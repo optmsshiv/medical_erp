@@ -16,6 +16,32 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     Json::error('Method not allowed.', 405);
 }
 
+// Only cart lines explicitly marked as substitutions carry this evidence. Ordinary sales
+// remain ordinary sales; this cannot identify an unlabelled substitution by a modified client.
+function saleSubHash(array $m): string {
+    $fields=['id','name','brand_ref','brand_name','generic_name','composition','generic_group','generic_group_id','dosage_form','unit','pack_size','pack_qty','sub_unit','allow_loose_sale','schedule_class','schedule_id','class_id','rx_required','status','substitute_revision']; $data=[];
+    foreach ($fields as $f) $data[$f]=(string)($m[$f]??'');
+    return hash('sha256',json_encode($data,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
+}
+function saleSubValidate(PDO $pdo, array $item, int $target, int $customer, int $doctor, int $prescription): int {
+    $sub=$item['substitute'] ?? null; if ($sub===null) return 0;
+    if (!is_array($sub)) throw new RuntimeException('Invalid substitution details.');
+    $source=(int)($sub['sourceId']??0); $event=(int)($sub['eventId']??0); $user=Auth::user() ?: []; $actor=(int)($user['id']??0);
+    if (!$source || !$event || !$actor || $source===$target) throw new RuntimeException('Invalid substitution confirmation.');
+    $ust=$pdo->prepare('SELECT role,status FROM users WHERE id=?'); $ust->execute([$actor]); $u=$ust->fetch(PDO::FETCH_ASSOC);
+    if (!$u || strtolower((string)$u['status'])!=='active') throw new RuntimeException('The pharmacist account is no longer active.');
+    require_once dirname(__DIR__,2).'/core/MenuGate.php';
+    if (MenuGate::roleSlug((string)$u['role'])!=='pharmacist') throw new RuntimeException('A pharmacist must confirm and complete the substituted sale.');
+    $st=$pdo->prepare('SELECT id,name,brand_ref,brand_name,generic_name,composition,generic_group,generic_group_id,dosage_form,unit,pack_size,pack_qty,sub_unit,allow_loose_sale,schedule_class,schedule_id,class_id,rx_required,status,substitute_revision FROM medicines WHERE id IN (?,?) ORDER BY id FOR UPDATE');
+    $st->execute([min($source,$target),max($source,$target)]); $meds=[]; foreach($st->fetchAll(PDO::FETCH_ASSOC) as $m) $meds[(int)$m['id']]=$m;
+    if (!isset($meds[$source],$meds[$target]) || strtolower((string)$meds[$source]['status'])!=='active' || strtolower((string)$meds[$target]['status'])!=='active') throw new RuntimeException('A substituted medicine is no longer active.');
+    $ah=saleSubHash($meds[$source]); $bh=saleSubHash($meds[$target]);
+    $st=$pdo->prepare('SELECT * FROM medicine_substitute_links WHERE source_id=? AND target_id=? FOR UPDATE'); $st->execute([$source,$target]); $link=$st->fetch(PDO::FETCH_ASSOC);
+    $st=$pdo->prepare("SELECT * FROM medicine_substitute_events WHERE id=? AND event='confirmed' FOR UPDATE"); $st->execute([$event]); $ev=$st->fetch(PDO::FETCH_ASSOC);
+    if (!$link || !$ev || (int)$ev['source_id']!==$source || (int)$ev['target_id']!==$target || (int)$ev['actor_id']!==$actor || $ev['sale_id']!==null || (int)$ev['customer_id']!==$customer || (int)$ev['doctor_id']!==$doctor || (int)$ev['prescription_id']!==$prescription || (int)$ev['link_event_id']!==(int)$link['approval_event_id'] || !hash_equals((string)$link['source_hash'],$ah) || !hash_equals((string)$link['target_hash'],$bh) || !hash_equals((string)$ev['source_hash'],$ah) || !hash_equals((string)$ev['target_hash'],$bh)) throw new RuntimeException('Substitute approval or confirmation changed. Remove this cart line and ask the pharmacist to review it again.');
+    return $event;
+}
+
 $input = json_decode(file_get_contents('php://input'), true) ?? [];
 
 $customerId    = (int) ($input['customerId'] ?? 0);
@@ -65,7 +91,7 @@ try {
         if (strtolower(trim((string) ($rx['status'] ?? ''))) === 'dispensed') throw new RuntimeException('This prescription has already been dispensed.');
     }
 
-    $lines = [];
+    $lines = []; $substitutionEvents = [];
     $subtotal = 0.0;
     $discount = 0.0;
     $gstAmount = 0.0;
@@ -94,6 +120,9 @@ try {
             }
         }
 
+        $subEvent=saleSubValidate($pdo,$item,$medId,$customerId,$doctorId,$prescriptionId);
+        if ($subEvent) { if (isset($substitutionEvents[$subEvent])) throw new RuntimeException('Substitution confirmation cannot be reused.'); $substitutionEvents[$subEvent]=true; }
+
         // Lock the batch row so two simultaneous sales can't both oversell it.
         $stmt = $pdo->prepare('SELECT * FROM batches WHERE id = :id AND medicine_id = :medId FOR UPDATE');
         $stmt->execute(['id' => $batchId, 'medId' => $medId]);
@@ -102,6 +131,8 @@ try {
         if (!$batch) {
             throw new RuntimeException("Batch not found for {$medicine['name']}.");
         }
+
+        if ($subEvent && (empty($batch['expiry_date']) || (string)$batch['expiry_date'] < date('Y-m-d'))) throw new RuntimeException('The substitute batch is expired or has no expiry.');
 
         $unit = ($item['unit'] ?? 'pack') === 'loose' ? 'loose' : 'pack';
         $packQty = max(1, (int) $medicine['pack_qty']);
@@ -221,6 +252,7 @@ try {
 
     $invoiceNo = 'INV-' . date('y') . '-' . str_pad((string) $saleId, 4, '0', STR_PAD_LEFT);
     Sale::update($saleId, ['invoice_no' => $invoiceNo]);
+    foreach (array_keys($substitutionEvents) as $eventId) { $st=$pdo->prepare('UPDATE medicine_substitute_events SET sale_id=? WHERE id=? AND sale_id IS NULL'); $st->execute([$saleId,$eventId]); if ($st->rowCount()!==1) throw new RuntimeException('Substitution confirmation has already been used.'); }
     if ($capturePending) {
         if (!$queueItems) throw new RuntimeException('No prescription-controlled item found for capture-later.');
         $actor = Auth::user(); $actor = is_array($actor) ? $actor : [];

@@ -1,0 +1,23 @@
+const fs=require('fs'), vm=require('vm'), assert=require('assert'), crypto=require('crypto');
+const root=__dirname+'/..';
+const pos=fs.readFileSync(root+'/assets/js/pos.js','utf8'), api=fs.readFileSync(root+'/api/v1/approved-substitutes.php','utf8'), sales=fs.readFileSync(root+'/api/v1/sales.php','utf8');
+const a=api.match(/\$fields=\[([^\]]+)\]/)[1], b=sales.match(/\$fields=\[([^\]]+)\]/)[1]; assert.strictEqual(a,b,'fingerprint field sets must match');
+assert(pos.includes("btn.dataset.subSource ? addApprovedSub")); assert(pos.includes("if (card.dataset.subSource) addApprovedSub")); assert(pos.includes("addApprovedSub(card.dataset.subSource, btn.dataset.med, 'loose')"));
+assert(pos.includes('substitute: l.substitute || null')); assert(sales.includes('saleSubValidate($pdo,$item,$medId,$customerId,$doctorId,$prescriptionId)'));
+const branch=fs.readFileSync(root+'/api/v1/branch.php'), page=fs.readFileSync(root+'/branch.php','utf8');
+assert(page.includes('$BRX_FEED_SIZE = '+branch.length+';')); assert(page.includes(crypto.createHash('md5').update(branch).digest('hex'))); assert(branch.toString().includes("MenuGate::requireLabel('Branches')"));
+const segment=pos.slice(pos.indexOf('  let subConfirmBusy=false;'),pos.indexOf('  /* Small in-stock substitute pills'));
+let calls=[], allow=true, pharmacist=true, goodStock=true, failPost=false, customer=1, doctor=2, rx=3;
+const elements={'#posCustomer':{get value(){return customer},selectedOptions:[{textContent:'Jane'}]},'#posDoctor':{get value(){return doctor},selectedOptions:[{textContent:'Dr X'}]},'#posRx':{get value(){return rx},selectedOptions:[{textContent:'Rx A'}]}};
+const pair={source:{id:1,name:'A',fingerprint:'a'},target:{id:2,name:'B',fingerprint:'b'}};
+const sandbox={console,approvedCache:new Map(),$:s=>elements[s],fefoState:()=>goodStock?{strips:1,tablets:10}:{strips:0,tablets:0},addToCart:(...args)=>calls.push(['add',...args]),MF:{med:()=>({}),toast:(...x)=>calls.push(['toast',...x]),confirm:async()=>allow,Api:{get:async()=>({data:{...pair,pharmacist,csrf:'t'}}),post:async(p,v)=>{calls.push(['post',p,v]);if(failPost)throw Error('revoked');return {data:{event_id:7}}}}}};
+vm.createContext(sandbox);vm.runInContext(segment+'\nthis.run=addApprovedSub;',sandbox);
+(async()=>{
+ await sandbox.run(1,2); assert(calls.some(x=>x[0]==='add'&&x[3].eventId===7)); assert(calls.find(x=>x[0]==='post')[2].customer===1);
+ calls=[];allow=false;await sandbox.run(1,2);assert(!calls.some(x=>x[0]==='add'||x[0]==='post'));
+ calls=[];allow=true;pharmacist=false;await sandbox.run(1,2);assert(!calls.some(x=>x[0]==='add'));
+ calls=[];pharmacist=true;goodStock=false;await sandbox.run(1,2);assert(!calls.some(x=>x[0]==='add'||x[0]==='post'));
+ calls=[];goodStock=true;failPost=true;await sandbox.run(1,2);assert(!calls.some(x=>x[0]==='add'));
+ calls=[];failPost=false; sandbox.MF.confirm=async()=>{customer=9;return true};await sandbox.run(1,2);assert(!calls.some(x=>x[0]==='add'||x[0]==='post'));
+ console.log('PASS static route, hash parity, feed hash and mocked confirmation checks');
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -42,6 +42,8 @@ if (!class_exists('Json'))    { require_once $incRoot . '/core/Json.php'; }
 if (!Auth::check()) {
     Json::error('Not authenticated.', 401);
 }
+if (!class_exists('MenuGate')) { require_once $incRoot . '/core/MenuGate.php'; }
+MenuGate::requireLabel('Branches');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     Json::error('Method not allowed. This feed is read-only; transfers are written by their own endpoint.', 405);
 }
