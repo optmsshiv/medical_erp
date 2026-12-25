@@ -777,6 +777,14 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             </div>
           </div>
 
+          <div class="mm-section-title">Approved substitutes</div>
+          <div class="border rounded-3 p-3 mb-3" id="mmSubBox">
+            <p class="small text-muted mb-2">A signed-in pharmacist must review the complete composition, strength, form and prescription before approving. Approval is one-way and applies to the saved medicine details—not unsaved changes in this form.</p>
+            <div id="mmSubStatus" class="small text-muted mb-2"></div>
+            <div id="mmSubEdit" hidden><label class="form-label" for="mmSubSearch">Search saved medicines</label><input id="mmSubSearch" class="form-control mb-2" placeholder="Search name or composition" autocomplete="off"><select id="mmSubChoice" class="form-select mb-2" aria-label="Choose an alternative"><option value="">Select medicine</option></select><button type="button" id="mmSubPreview" class="btn btn-outline-primary btn-sm">Review alternative</button><div id="mmSubPair" class="small mt-2" hidden></div><button type="button" id="mmSubApprove" class="btn btn-primary btn-sm mt-2" hidden>Approve after review</button></div>
+            <div id="mmSubList" class="mt-2"></div><button type="button" id="mmSubHistoryBtn" class="btn btn-link btn-sm px-0" hidden>View recent approval history</button><div id="mmSubHistory" class="small"></div>
+          </div>
+
           <div class="mm-section-title">Packaging &amp; Identification</div>
           <div class="mm-pack">
             <div class="mm-pack-group">
@@ -1389,6 +1397,18 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         MF.toast(`Batch ${inp.value} generated`, 'success');
       }
 
+      let subState={source:0,csrf:'',pharmacist:false,pair:null};
+      function subOptions() { const q=$('#mmSubSearch').value.trim().toLowerCase(); const rows=(D.medicines||[]).filter(m=>String(m.id)!==String(subState.source) && (!q || [m.name,m.composition,m.generic].join(' ').toLowerCase().includes(q))).slice(0,100); $('#mmSubChoice').innerHTML='<option value="">Select medicine</option>'+rows.map(m=>`<option value="${MF.esc(m.id)}">${MF.esc(m.name || '—')} · ${MF.esc(m.composition || 'Composition not recorded')}</option>`).join(''); }
+      const subDescription = m => `${m.name || '—'} (${m.brand_name || m.brand_ref || 'brand not recorded'}) | Generic: ${m.generic || '—'} | Composition: ${m.composition || 'NOT RECORDED'} | Form: ${m.form || 'NOT RECORDED'} | Pack: ${m.pack_size || '—'} · ${m.pack_qty || '—'} ${m.sub_unit || ''} / ${m.unit || '—'} | Schedule: ${m.schedule || '—'}`;
+      function subOpen(m) { subState={source:m ? Number(m.id) : 0,csrf:'',pharmacist:false,pair:null}; $('#mmSubEdit').hidden=true; $('#mmSubPair').hidden=true; $('#mmSubApprove').hidden=true; $('#mmSubList').innerHTML=''; $('#mmSubHistory').innerHTML=''; $('#mmSubHistoryBtn').hidden=!m; $('#mmSubSearch').value=''; $('#mmSubStatus').textContent=m ? 'Loading approvals…' : 'Save this medicine first, then reopen Edit to approve substitutes.'; if (m) subLoad(); }
+      async function subLoad() { const source=subState.source; try { const res=await MF.Api.get('approved-substitutes.php?action=list&source='+encodeURIComponent(source)); if (subState.source!==source) return; const d=res.data||{}; subState.csrf=d.csrf||''; subState.pharmacist=!!d.pharmacist; $('#mmSubStatus').textContent=d.pharmacist ? 'Approvals are saved immediately and are separate from the medicine form.' : 'View only. A pharmacist must sign in to approve or remove links.'; $('#mmSubEdit').hidden=!d.pharmacist; subOptions(); const links=d.links||[]; $('#mmSubList').innerHTML=links.length ? links.map(x=>`<div class="border-top py-2"><strong>${MF.esc(x.medicine.name)}</strong> <span class="small ${x.valid?'text-success':'text-warning'}">${x.valid?'Approved':'Review required: medicine details changed or inactive'}</span><div class="small text-muted">${MF.esc(subDescription(x.medicine))} · Approved by ${MF.esc(x.approved_by)} · ${MF.esc(x.approved_at)}</div>${d.pharmacist ? `<button type="button" class="btn btn-sm btn-outline-danger mt-1" data-sub-revoke="${MF.esc(x.medicine.id)}">Remove approval</button>` : ''}</div>`).join('') : '<div class="small text-muted">No approved substitutes yet.</div>'; } catch(e) { if(subState.source===source) $('#mmSubStatus').textContent='Approvals unavailable. Check connection and migration; reopen to retry.'; } }
+      $('#mmSubHistoryBtn').addEventListener('click',async()=>{try {const r=await MF.Api.get('approved-substitutes.php?action=history&source='+encodeURIComponent(subState.source)); $('#mmSubHistory').innerHTML=(r.data||[]).map(x=>{let t={}; try{t=JSON.parse(x.target_snapshot||'{}');}catch(_){} return `<div class="border-top py-1">${MF.esc(x.created_at)} · ${MF.esc(x.event)} · ${MF.esc(t.name||'Medicine')} · ${MF.esc(x.actor_name)}</div>`;}).join('') || 'No history yet.';} catch(e){MF.toast(e.message||'History unavailable.','err');}});
+      $('#mmSubSearch').addEventListener('input',()=>{subState.pair=null; $('#mmSubPair').hidden=true; $('#mmSubApprove').hidden=true; subOptions();});
+      $('#mmSubChoice').addEventListener('change',()=>{subState.pair=null; $('#mmSubPair').hidden=true; $('#mmSubApprove').hidden=true;});
+      $('#mmSubPreview').addEventListener('click',async()=>{const target=$('#mmSubChoice').value, source=subState.source; if(!target || !source) return; try { const res=await MF.Api.get(`approved-substitutes.php?action=pair&source=${encodeURIComponent(source)}&target=${encodeURIComponent(target)}`); if(subState.source!==source) return; subState.pair=res.data; $('#mmSubPair').textContent='SOURCE: '+subDescription(res.data.source)+'\nALTERNATIVE: '+subDescription(res.data.target)+'\nVerify strength, complete formulation, dosage, route, release type and prescription. This software does not determine equivalence.'; $('#mmSubPair').style.whiteSpace='pre-wrap'; $('#mmSubPair').hidden=false; $('#mmSubApprove').hidden=!subState.pharmacist; } catch(e){MF.toast(e.message||'Review unavailable.','err');} });
+      $('#mmSubApprove').addEventListener('click',async()=>{const pair=subState.pair,source=subState.source; if(!pair || !subState.pharmacist) return; const ok=await MF.confirm({title:'Pharmacist approval',message:'Have you personally verified the prescription, complete composition, strength, dosage form, route and release characteristics for this one-way alternative? This does not authorise substitution in every patient.',confirmText:'Yes, approve',tone:'warning'}); if(!ok) return; const btn=$('#mmSubApprove'); btn.disabled=true; try {await MF.Api.post('approved-substitutes.php',{action:'approve',csrf:subState.csrf,source,target:pair.target.id,source_hash:pair.source.fingerprint,target_hash:pair.target.fingerprint,acknowledged:true}); subState.pair=null; $('#mmSubPair').hidden=true; btn.hidden=true; await subLoad(); MF.toast('One-way approval saved.','success');} catch(e){MF.toast(e.message||'Approval failed.','err');} finally {btn.disabled=false;} });
+      $('#mmSubList').addEventListener('click',async e=>{const b=e.target.closest('[data-sub-revoke]'); if(!b || !subState.pharmacist) return; const ok=await MF.confirm({title:'Remove approval?',message:'This one-way link will stop appearing as an approved substitute.',confirmText:'Remove',tone:'danger'}); if(!ok) return; b.disabled=true; try {await MF.Api.post('approved-substitutes.php',{action:'revoke',csrf:subState.csrf,source:subState.source,target:Number(b.dataset.subRevoke),acknowledged:true}); await subLoad();} catch(err){MF.toast(err.message||'Could not remove approval.','err'); b.disabled=false;} });
+
       let createRequestKey = '', editPackaging = null;
       function openForm(m) {
         editingId = m ? m.id : null;
@@ -1430,6 +1450,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#fActive').checked = m ? m.status === 'Active' : true;
         $('#fNameWarn').style.display = 'none'; $('#fBarcodeWarn').style.display = 'none';
         checkPrice();
+        subOpen(m);
         new bootstrap.Modal($('#mmFormModal')).show();
       }
 

@@ -1179,7 +1179,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         { group: 'Pharmacy',       items: ['Prescriptions', 'Doctors', 'Manufacturers', 'Medicine Categories', 'Schedule / Class', 'Compliance Register'] },
         { group: 'Accounts',       items: ['Payments', 'Expenses', 'Cash Book', 'GST'] },
         { group: 'Reports',        items: ['Sales Reports', 'Purchase Reports', 'Stock Reports', 'Expiry Reports', 'Profit Reports', 'GST Reports', 'Due Reports'] },
-        { group: 'Administration', items: ['Users', 'Roles & Permissions', 'WhatsApp', 'Offline Billing', 'Store Settings', 'Invoice Settings', 'Tax Settings', 'Audit Logs', 'My Subscription'] },
+        { group: 'Administration', items: ['Branches', 'Users', 'Roles & Permissions', 'WhatsApp', 'Offline Billing', 'Store Settings', 'Invoice Settings', 'Tax Settings', 'Audit Logs', 'My Subscription'] },
         /* R114: two new sidebar items. A role with these unticked loses the menu entry AND the page
            (core/MenuGate.php has the matching rows); the top-bar bell still counts, it just cannot open
            the full centre — the dropdown says so rather than failing. */
@@ -1200,7 +1200,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             html += `<tr data-g="${gi}"><td class="td-title">${mod}</td>` + MATRIX_ROLES.map((role) => {
               if (role === MATRIX_ROLES[0]) { return `<td class="text-center"><input type="checkbox" class="perm-check" checked disabled title="Owners always have full access"></td>`; }
               const entry = rolePerms.find((r) => String(r.role) === role && String(r.module) === mod);
-              const on = entry === undefined ? true : !!Number(entry.allowed);
+              const on = entry === undefined ? (mod === 'Branches' ? !rolePerms.some(r => String(r.role) === role) : true) : !!Number(entry.allowed);
               return `<td class="text-center"><input type="checkbox" class="perm-check" data-role="${role}" data-module="${mod}" ${on ? 'checked' : ''}></td>`;
             }).join('') + '</tr>';
           });

@@ -4,11 +4,12 @@ require dirname(__DIR__,2).'/middleware/tenant.php';
 require dirname(__DIR__,2).'/core/Auth.php';
 require dirname(__DIR__,2).'/core/Json.php';
 require_once dirname(__DIR__,2).'/core/MenuGate.php';
+require_once dirname(__DIR__,2).'/core/PharmacistAccess.php';
 if (!Auth::check()) Json::error('Not authenticated.',401);
 $pdo=Tenant::db(); $user=Auth::user() ?: []; $actor=(int)($user['id']??0); $actorName=''; $pharmacist=false;
 // Re-read the account, so a disabled or demoted session cannot approve medicines.
-try { $st=$pdo->prepare('SELECT id,name,email,role,status FROM users WHERE id=?'); $st->execute([$actor]); $current=$st->fetch(PDO::FETCH_ASSOC);
-    if ($current && strtolower((string)$current['status'])==='active') { $actorName=trim((string)($current['name']??'')); if($actorName==='') $actorName=trim((string)($current['email']??'')); $pharmacist=$actor>0 && $actorName!=='' && MenuGate::roleSlug((string)$current['role'])==='pharmacist'; }
+try { $st=$pdo->prepare('SELECT id,name,email,role,status,is_authorised_pharmacist,verified,license_no FROM users WHERE id=?'); $st->execute([$actor]); $current=$st->fetch(PDO::FETCH_ASSOC);
+    if ($current && strtolower((string)$current['status'])==='active') { $actorName=trim((string)($current['name']??'')); if($actorName==='') $actorName=trim((string)($current['email']??'')); $pharmacist=$actor>0 && $actorName!=='' && pharmacistMayApprove($current); }
 } catch(Throwable $e) { error_log('[approved-substitutes] account lookup failed'); Json::error('Account verification unavailable.',503); }
 MenuGate::requireLabel('Products / Medicines','Retail POS');
 if (empty($_SESSION['substitute_csrf'])) $_SESSION['substitute_csrf']=bin2hex(random_bytes(32));
@@ -47,6 +48,11 @@ try {
     $a=(int)($input['source']??0); $b=(int)($input['target']??0); if (!$a || !$b || $a===$b) Json::error('Choose two different saved medicines.',422);
     if (empty($input['acknowledged'])) Json::error('Confirm pharmacist review before proceeding.',422);
     $pdo->beginTransaction();
+    // Recheck the authorisation under a lock so revocation cannot race an approval.
+    $st=$pdo->prepare('SELECT id,name,email,role,status,is_authorised_pharmacist,verified,license_no FROM users WHERE id=? FOR UPDATE'); $st->execute([$actor]); $current=$st->fetch(PDO::FETCH_ASSOC);
+    if (!$current || !pharmacistMayApprove($current)) throw new DomainException('Pharmacist authorisation is no longer active.');
+    $actorName=trim((string)($current['name']??'')); if($actorName==='') $actorName=trim((string)($current['email']??''));
+    if ($actorName==='') throw new DomainException('Account name unavailable.');
     // Consistent lock order avoids reciprocal-approval deadlocks.
     $first=subMedicine($pdo,min($a,$b),true); $second=subMedicine($pdo,max($a,$b),true); $source=$a<$b?$first:$second; $target=$a<$b?$second:$first;
     if (!$source || !$target) throw new DomainException('Medicine no longer exists.');

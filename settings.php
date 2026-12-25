@@ -401,6 +401,17 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
               <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="stEditVerified">
                 <label class="form-check-label small" for="stEditVerified">Documents seen</label></div></div>
           </div>
+          <div class="border rounded-3 p-3 mt-3" id="stPharmSection" hidden>
+            <div class="fw-semibold">Authorised pharmacist</div>
+            <div class="small text-muted mb-2">Separate from the user's role. Grant only after verifying their own registration documents. Save their registration number and Documents seen first; both must remain present for the flag to work. A Pharmacist role already has substitute access even without this flag.</div>
+            <div class="small mb-2" id="stPharmCurrent"></div>
+            <div id="stPharmManage" hidden>
+              <label class="form-label" for="stPharmAction">Change authorisation</label><select id="stPharmAction" class="form-select mb-2"><option value="">Choose action</option><option value="grant">Grant authorisation</option><option value="revoke">Revoke authorisation</option></select>
+              <div class="form-check mb-2"><input type="checkbox" class="form-check-input" id="stPharmDocs"><label for="stPharmDocs" class="form-check-label small">I have checked this person's registration documents</label></div>
+              <label class="form-label" for="stPharmPassword">Your administrator password</label><input class="form-control mb-2" type="password" id="stPharmPassword" autocomplete="current-password">
+              <button type="button" class="btn btn-sm btn-outline-success" id="stPharmSave">Save authorisation separately</button>
+            </div>
+          </div>
           <div class="alert alert-light border small mt-3 mb-0 d-flex align-items-center justify-content-between gap-2 flex-wrap">
             <span id="stEditPassHint" class="me-2"><i class="bi bi-shield-lock me-1"></i>Password changes are OTP-verified for security.</span>
             <button class="btn btn-sm btn-outline-success text-nowrap" id="stEditPassBtn" type="button"><i class="bi bi-key me-1"></i><span id="stEditPassLbl">Change via OTP</span></button>
@@ -759,11 +770,34 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       }));
 
       /* Users */
+      let pharmAccess = null;
       async function loadUsers() {
         const res = await MF.Api.get('users.php');
         users = res.data ?? res;
+        pharmAccess = null;
+        try { const r=await MF.Api.get('pharmacist-authorisation.php'); pharmAccess=r.data || null; }
+        catch(e) { MF.toast('Pharmacist authorisation is unavailable; check the migration.', 'warn', 'Users'); }
         renderUsers();
       }
+      function pharmacistFlag(id) { const row=pharmAccess && (pharmAccess.users || []).find(x=>String(x.id)===String(id)); return row ? Number(row.is_authorised_pharmacist)===1 : false; }
+      function paintPharmacist(u) {
+        $('#stPharmSection').hidden=!pharmAccess; $('#stPharmManage').hidden=!(pharmAccess && pharmAccess.can_manage);
+        $('#stPharmCurrent').textContent='Separate authorisation flag: '+(pharmacistFlag(u.id) ? 'Granted' : 'Not granted')+'.';
+        $('#stPharmAction').value=''; $('#stPharmDocs').checked=false; $('#stPharmPassword').value='';
+      }
+      $('#stPharmSave').addEventListener('click',async()=>{
+        const u=userById(editingId), action=$('#stPharmAction').value, pw=$('#stPharmPassword').value;
+        if(!u || !pharmAccess || !pharmAccess.can_manage || !['grant','revoke'].includes(action) || !pw) { MF.toast('Choose an action and enter your administrator password.', 'warn', 'Users'); return; }
+        const desired=action==='grant', current=pharmacistFlag(u.id);
+        if(desired===current) { MF.toast('That flag is already '+(desired?'granted.':'not granted.'), 'warn', 'Users'); return; }
+        if(desired && !$('#stPharmDocs').checked) { MF.toast('Confirm that you checked the registration documents.', 'warn', 'Users'); return; }
+        const ok=await MF.confirm({title:desired?'Grant pharmacist authorisation?':'Revoke pharmacist authorisation?',message:desired?`Confirm you have verified ${u.name}'s professional registration. This will allow substitute approvals subject to page permissions.`:`Remove the separate flag for ${u.name}? A user with the Pharmacist role still has access under that role.`,confirmText:desired?'Grant':'Revoke',tone:desired?'warning':'danger'});
+        if(!ok) { $('#stPharmPassword').value=''; return; }
+        const btn=$('#stPharmSave'); btn.disabled=true;
+        try { await MF.Api.post('pharmacist-authorisation.php',{csrf:pharmAccess.csrf,user_id:Number(u.id),authorised:desired,expected:current,verified_documents:$('#stPharmDocs').checked,password:pw}); $('#stPharmPassword').value=''; await loadUsers(); const fresh=userById(u.id); if(fresh) paintPharmacist(fresh); MF.toast('Pharmacist authorisation updated.', 'success', 'Users'); }
+        catch(e) { $('#stPharmPassword').value=''; MF.toast(e.message||'Could not update authorisation.', 'danger', 'Users'); }
+        finally { btn.disabled=false; }
+      });
       function renderUsers() {
         $('#stUsersBody').innerHTML = users.map((u) => `
           <tr>
@@ -858,6 +892,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           row('phone', 'Mobile', u.mobile ? MF.esc(u.mobile) : '—') +
           row('envelope', 'Email', MF.esc(u.email || '—')) +
           row('patch-check', 'Verified', isVerified(u) ? 'Yes — documents seen' : 'Not yet') +
+          row('shield-check', 'Separate pharmacist authorisation', pharmAccess ? (pharmacistFlag(u.id) ? 'Granted' : 'Not granted') : 'Unavailable') +
           row('hash', 'Licence / Reg. No.', u.license_no ? MF.esc(u.license_no) : '—') +
           row('geo', 'Address', u.address ? MF.esc(u.address) : '—') +
           row('toggle2-on', 'Status', u.status === 'active' ? 'Active' : 'Disabled') +
@@ -874,6 +909,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#stEditAddress').value = u.address || '';
         $('#stEditLicense').value = u.license_no || '';
         $('#stEditVerified').checked = isVerified(u);
+        paintPharmacist(u);
         /* Two bugs in the old one-liner. (1) It defaulted to 'Pharmacist': a user whose role was
            blank/unknown was SHOWN as Pharmacist, and saving the form wrote Pharmacist back — a silent
            role change made while editing a phone number. (2) There was no 'staff' option, so editing a

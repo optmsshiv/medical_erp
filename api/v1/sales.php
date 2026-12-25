@@ -28,10 +28,11 @@ function saleSubValidate(PDO $pdo, array $item, int $target, int $customer, int 
     if (!is_array($sub)) throw new RuntimeException('Invalid substitution details.');
     $source=(int)($sub['sourceId']??0); $event=(int)($sub['eventId']??0); $user=Auth::user() ?: []; $actor=(int)($user['id']??0);
     if (!$source || !$event || !$actor || $source===$target) throw new RuntimeException('Invalid substitution confirmation.');
-    $ust=$pdo->prepare('SELECT role,status FROM users WHERE id=?'); $ust->execute([$actor]); $u=$ust->fetch(PDO::FETCH_ASSOC);
+    $ust=$pdo->prepare('SELECT role,status,is_authorised_pharmacist,verified,license_no FROM users WHERE id=? FOR UPDATE'); $ust->execute([$actor]); $u=$ust->fetch(PDO::FETCH_ASSOC);
     if (!$u || strtolower((string)$u['status'])!=='active') throw new RuntimeException('The pharmacist account is no longer active.');
     require_once dirname(__DIR__,2).'/core/MenuGate.php';
-    if (MenuGate::roleSlug((string)$u['role'])!=='pharmacist') throw new RuntimeException('A pharmacist must confirm and complete the substituted sale.');
+    require_once dirname(__DIR__,2).'/core/PharmacistAccess.php';
+    if (!pharmacistMayApprove($u)) throw new RuntimeException('An authorised pharmacist must confirm and complete the substituted sale.');
     $st=$pdo->prepare('SELECT id,name,brand_ref,brand_name,generic_name,composition,generic_group,generic_group_id,dosage_form,unit,pack_size,pack_qty,sub_unit,allow_loose_sale,schedule_class,schedule_id,class_id,rx_required,status,substitute_revision FROM medicines WHERE id IN (?,?) ORDER BY id FOR UPDATE');
     $st->execute([min($source,$target),max($source,$target)]); $meds=[]; foreach($st->fetchAll(PDO::FETCH_ASSOC) as $m) $meds[(int)$m['id']]=$m;
     if (!isset($meds[$source],$meds[$target]) || strtolower((string)$meds[$source]['status'])!=='active' || strtolower((string)$meds[$target]['status'])!=='active') throw new RuntimeException('A substituted medicine is no longer active.');
