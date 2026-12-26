@@ -608,7 +608,12 @@ if ($method === 'POST' || $method === 'PUT') {
         else {
             assertBarcodeFree($barcode, $isNew ? 0 : $id);
             $values = medicineValues($input);
-            if (!$isNew) { unset($values['batch_no'],$values['opening_qty'],$values['expiry_date']); }
+            if (!$isNew) {
+                unset($values['batch_no'],$values['opening_qty'],$values['expiry_date']);
+                // The current form does not edit the legacy pack_size description. An older
+                // client may explicitly send an empty string; never erase saved data for that.
+                if (trim((string)pick($input,['packSize','pack_size'],'')) === '') unset($values['pack_size']);
+            }
             $savedId = writeMedicine($isNew ? 0 : $id, $values);
             if (!$savedId) throw new RuntimeException('Medicine insert did not return an ID.');
             // Never edit existing batch facts from the master form.
