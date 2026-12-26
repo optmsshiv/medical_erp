@@ -32,7 +32,22 @@ try {
         $action=(string)($_GET['action']??'list'); $source=(int)($_GET['source']??0); $target=(int)($_GET['target']??0);
         if (!$source) Json::error('Select a saved source medicine.',422);
         $a=subMedicine($pdo,$source); if (!$a) Json::error('Source medicine not found.',404);
-        if ($action==='pair') { if (!$target || $source===$target) Json::error('Select a different medicine.',422); $b=subMedicine($pdo,$target); if(!$b) Json::error('Alternative not found.',404); Json::ok(['data'=>['source'=>subPresent($a),'target'=>subPresent($b),'pharmacist'=>$pharmacist,'csrf'=>$_SESSION['substitute_csrf']]]); }
+        if ($action==='pair') {
+            if (!$target || $source===$target) Json::error('Select a different medicine.',422);
+            $b=subMedicine($pdo,$target); if(!$b) Json::error('Alternative not found.',404);
+            $sourceInfo=subPresent($a); $targetInfo=subPresent($b);
+            // Tenant-wide snapshot, including all locations and unassigned batches. It is not
+            // branch-scoped and does not reserve stock. Missing/failed query is not zero stock.
+            $sourceInfo['stock']=null; $targetInfo['stock']=null;
+            try {
+                $st=$pdo->prepare('SELECT medicine_id, COALESCE(SUM(GREATEST(quantity-reserved,0)),0) AS packs, COALESCE(SUM(GREATEST(loose_qty,0)),0) AS loose FROM batches WHERE medicine_id IN (?,?) AND expiry_date>=CURDATE() GROUP BY medicine_id');
+                $st->execute([$source,$target]);
+                $stocks=[$source=>['packs'=>0,'loose'=>0],$target=>['packs'=>0,'loose'=>0]];
+                foreach($st->fetchAll(PDO::FETCH_ASSOC) as $row) { $id=(int)$row['medicine_id']; if(isset($stocks[$id])) $stocks[$id]=['packs'=>max(0,(int)$row['packs']),'loose'=>max(0,(int)$row['loose'])]; }
+                $sourceInfo['stock']=$stocks[$source]; $targetInfo['stock']=$stocks[$target];
+            } catch (Throwable $e) { error_log('[approved-substitutes] stock snapshot unavailable: '.$e->getMessage()); }
+            Json::ok(['data'=>['source'=>$sourceInfo,'target'=>$targetInfo,'pharmacist'=>$pharmacist,'csrf'=>$_SESSION['substitute_csrf']]]);
+        }
         if ($action==='history') { MenuGate::requireLabel('Products / Medicines'); $st=$pdo->prepare('SELECT event,actor_name,created_at,source_snapshot,target_snapshot FROM medicine_substitute_events WHERE source_id=? ORDER BY id DESC LIMIT 100'); $st->execute([$source]); Json::ok(['data'=>$st->fetchAll(PDO::FETCH_ASSOC)]); }
         if ($action!=='list') Json::error('Unknown request.',422);
         $st=$pdo->prepare('SELECT * FROM medicine_substitute_links WHERE source_id=? ORDER BY target_id LIMIT 501'); $st->execute([$source]); $links=$st->fetchAll(PDO::FETCH_ASSOC); if(count($links)>500) Json::error('Too many approvals; contact administrator.',503); $out=[];

@@ -594,7 +594,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .mm-sub-name { font-size:.95rem; font-weight:750; color:#1d2939; }
     .mm-sub-schedule { display:inline-flex; align-items:center; padding:3px 7px; border-radius:6px; background:#eee5f7; color:#7b479e; font-size:.67rem; font-weight:750; }
     .mm-sub-schedule.missing { background:#edf0f3; color:#617184; }
-    .mm-sub-details { font-size:.78rem; color:#526274; line-height:1.6; margin-top:7px; white-space:pre-wrap; }
+    .mm-sub-details { font-size:.78rem; color:#526274; line-height:1.6; margin-top:7px; }
+    .mm-sub-details strong { color:#27394c; font-weight:700; }
+    .mm-sub-details div { overflow-wrap:anywhere; }
     .mm-sub-compare-note { padding:11px 13px; border-radius:8px; background:#f3f0fa; border:1px solid #ded7f0; font-size:.8rem; color:#435169; }
     .mm-sub-review-check { margin-top:12px; padding:12px 14px; background:#f5f2fb; border:1px solid #e0d9f0; border-radius:8px; font-size:.83rem; }
     #mmSubReviewModal .modal-footer { border-top:1px solid #edf0f4; gap:8px; padding:14px 20px; }
@@ -1046,7 +1048,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div class="mm-sub-card target"><div class="mm-sub-card-head"><span class="mm-sub-card-label">PROPOSED ALTERNATIVE</span><span class="mm-sub-status" id="mmSubReviewTargetStatus"></span></div><div class="mm-sub-name-row"><span class="mm-sub-name" id="mmSubReviewTargetName"></span><span class="mm-sub-schedule" id="mmSubReviewTargetSchedule"></span></div><div class="mm-sub-details" id="mmSubReviewTargetInfo"></div><span id="mmSubPriceDiff" class="mm-sub-price-diff" hidden></span></div>
             <span class="mm-sub-between" aria-hidden="true"><i class="bi bi-arrow-left-right"></i></span>
           </div>
-          <div class="mm-sub-compare-note mt-3"><i class="bi bi-info-circle me-1"></i>One-way approval for the saved medicine details. Rates are saved master retail rates per sale unit, not a batch-specific bill price. This is not a patient-specific dispensing confirmation. Verify strength, dosage, route and release using reliable product information; missing details are not assumed.</div>
+          <div class="mm-sub-compare-note mt-3"><i class="bi bi-info-circle me-1"></i>One-way approval for the saved medicine details. Rates are saved master retail rates per sale unit, not batch-specific bill prices. Stock is a current tenant-wide snapshot across all locations, including unassigned stock; it excludes expired batches and subtracts sealed-pack reservations. This is not a patient-specific dispensing confirmation. Verify strength, dosage, route and release using reliable product information; missing details are not assumed.</div>
           <div class="mm-sub-review-check"><div class="form-check"><input class="form-check-input" type="checkbox" id="mmSubReviewCheck"><label class="form-check-label" for="mmSubReviewCheck">I am an authorised pharmacist and have checked the complete composition, strength, dosage form, route and release characteristics for this alternative.</label></div></div>
           <div class="small text-danger mt-2" id="mmSubReviewError" role="alert" hidden></div>
         </div>
@@ -1500,7 +1502,19 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       document.addEventListener('click',e=>{if(!e.target.closest('.mm-sub-search'))subCloseOptions();});
       const subPrice=m=>{const n=Number(m.retail_rate);return m.retail_rate!==null && m.retail_rate!==undefined && Number.isFinite(n) && n>0 ? n : null;};
       const subMoney=n=>'₹'+Number(n).toFixed(2);
-      const reviewInfo=m=>`Composition: ${m.composition || 'NOT RECORDED'}\nGeneric: ${m.generic || 'Not recorded'}\nForm: ${m.form || 'NOT RECORDED'} · Master retail rate: ${subPrice(m)===null ? 'Not available' : subMoney(subPrice(m))+' / '+(m.unit || 'unit')}\nPack: ${subPackLabel(m)}`;
+      function subStockLabel(m) {
+        const stock=m.stock; if(!stock || !Number.isSafeInteger(stock.packs) || stock.packs<0 || !Number.isSafeInteger(stock.loose) || stock.loose<0) return 'Unavailable';
+        const unit=String(m.unit||'').trim() || 'pack'; const piece=String(m.sub_unit||'').trim() || 'unit';
+        const plural=(word,n)=>n===1 ? word : (/s$/i.test(word) ? word : word+'s');
+        let value=stock.packs+' '+plural(unit,stock.packs);
+        if(stock.loose>0) value+=' · '+stock.loose+' loose '+plural(piece,stock.loose);
+        return value;
+      }
+      function reviewInfo(m) {
+        const val=x=>`<strong>${MF.esc(String(x))}</strong>`;
+        const rate=subPrice(m)===null?'Not available':subMoney(subPrice(m))+' / '+(m.unit||'unit');
+        return `<div>Composition: ${val(m.composition||'NOT RECORDED')}</div><div>Generic: ${val(m.generic||'Not recorded')}</div><div>Form: ${val(m.form||'NOT RECORDED')} · Master retail rate: ${val(rate)}</div><div>Pack: ${val(subPackLabel(m))} · Stock: ${val(subStockLabel(m))}</div>`;
+      }
       function paintPriceDiff(source,target) {
         const badge=$('#mmSubPriceDiff'), a=subPrice(source), b=subPrice(target), unit=String(source.unit||'').trim(), other=String(target.unit||'').trim();
         badge.hidden=true; badge.textContent=''; badge.classList.remove('higher','same');
@@ -1534,7 +1548,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         try { const res=await MF.Api.get(`approved-substitutes.php?action=pair&source=${encodeURIComponent(source)}&target=${encodeURIComponent(target)}`);
           if(subState.source!==source || subState.selected!==target)return;
           const d=res.data; if(!d || !d.pharmacist || !d.source || !d.target) throw new Error('An authorised pharmacist must sign in to approve.');
-          subState.pair=d; subState.csrf=d.csrf || ''; $('#mmSubReviewSourceName').textContent=d.source.name || '—'; $('#mmSubReviewTargetName').textContent=d.target.name || '—'; paintReviewBadges('Source',d.source); paintReviewBadges('Target',d.target); paintPriceDiff(d.source,d.target); $('#mmSubReviewSourceInfo').textContent=reviewInfo(d.source); $('#mmSubReviewTargetInfo').textContent=reviewInfo(d.target); $('#mmSubReviewCheck').checked=false; $('#mmSubApprove').disabled=true; $('#mmSubReviewError').hidden=true; bootstrap.Modal.getOrCreateInstance(reviewEl).show();
+          subState.pair=d; subState.csrf=d.csrf || ''; $('#mmSubReviewSourceName').textContent=d.source.name || '—'; $('#mmSubReviewTargetName').textContent=d.target.name || '—'; paintReviewBadges('Source',d.source); paintReviewBadges('Target',d.target); paintPriceDiff(d.source,d.target); $('#mmSubReviewSourceInfo').innerHTML=reviewInfo(d.source); $('#mmSubReviewTargetInfo').innerHTML=reviewInfo(d.target); $('#mmSubReviewCheck').checked=false; $('#mmSubApprove').disabled=true; $('#mmSubReviewError').hidden=true; bootstrap.Modal.getOrCreateInstance(reviewEl).show();
         } catch(e){MF.toast(e.message||'Review unavailable.','err');} finally {subState.reviewing=false;btn.disabled=false;}
       });
       $('#mmSubApprove').addEventListener('click',async()=>{
