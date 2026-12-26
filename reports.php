@@ -15,6 +15,16 @@ require __DIR__ . '/middleware/auth.php';
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="assets/css/style.css" rel="stylesheet">
+  <style>
+    .rp-page-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:15px; border-top:1px solid #eaf0ed; }
+    .rp-page-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .rp-page-btn { min-width:34px; height:34px; border:1px solid #dce7e3; border-radius:8px; background:#fff; color:#49615a; font-size:12px; font-weight:650; }
+    .rp-page-btn:hover:not(:disabled) { background:#eef8f4; color:#087e68; }
+    .rp-page-btn[aria-current="page"] { background:#118b73; color:#fff; border-color:#118b73; }
+    .rp-page-btn:disabled { opacity:.45; cursor:not-allowed; }
+    .rp-page-ellipsis { color:#85928e; padding:0 3px; }
+    .rp-per-page { width:auto; min-width:75px; border-color:#dce7e3; font-size:12px; }
+  </style>
 </head>
 <body data-page="reports">
   <div class="mf-layout">
@@ -41,7 +51,7 @@ require __DIR__ . '/middleware/auth.php';
             <input type="date" class="form-control form-control-sm" id="rpTo" style="width:150px">
             <button class="btn btn-sm btn-light-mf" id="rpApply"><i class="bi bi-funnel me-1"></i>Apply</button>
             <button class="btn btn-sm btn-mf" id="rpExport"><i class="bi bi-download me-1"></i>Export CSV</button>
-            <button class="btn btn-sm btn-light-mf" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
+            <button type="button" class="btn btn-sm btn-light-mf" id="rpPrint"><i class="bi bi-printer me-1"></i>Print</button>
           </div>
         </div>
 
@@ -72,6 +82,7 @@ require __DIR__ . '/middleware/auth.php';
                   <tfoot id="rpSalesFoot"></tfoot>
                 </table>
               </div>
+              <div class="rp-page-footer" id="rpSalesPager"><span class="text-2 small" data-page-info></span><div class="rp-page-controls"><label class="small text-2" for="rpSalesPer">Rows per page</label><select id="rpSalesPer" class="form-select form-select-sm rp-per-page" data-per><option value="15">15</option><option value="30">30</option><option value="50">50</option><option value="100">100</option></select><nav class="d-flex align-items-center gap-1" aria-label="Sales report pages"><button type="button" class="rp-page-btn" data-prev aria-label="Previous page"><i class="bi bi-chevron-left"></i></button><span data-pages class="d-flex align-items-center gap-1"></span><button type="button" class="rp-page-btn" data-next aria-label="Next page"><i class="bi bi-chevron-right"></i></button></nav></div></div>
             </div>
           </div>
 
@@ -85,6 +96,7 @@ require __DIR__ . '/middleware/auth.php';
                   <tfoot id="rpPurchaseFoot"></tfoot>
                 </table>
               </div>
+              <div class="rp-page-footer" id="rpPurchasePager"><span class="text-2 small" data-page-info></span><div class="rp-page-controls"><label class="small text-2" for="rpPurchasePer">Rows per page</label><select id="rpPurchasePer" class="form-select form-select-sm rp-per-page" data-per><option value="15">15</option><option value="30">30</option><option value="50">50</option><option value="100">100</option></select><nav class="d-flex align-items-center gap-1" aria-label="Purchase report pages"><button type="button" class="rp-page-btn" data-prev aria-label="Previous page"><i class="bi bi-chevron-left"></i></button><span data-pages class="d-flex align-items-center gap-1"></span><button type="button" class="rp-page-btn" data-next aria-label="Next page"><i class="bi bi-chevron-right"></i></button></nav></div></div>
             </div>
           </div>
 
@@ -98,6 +110,7 @@ require __DIR__ . '/middleware/auth.php';
                   <tfoot id="rpStockFoot"></tfoot>
                 </table>
               </div>
+              <div class="rp-page-footer" id="rpStockPager"><span class="text-2 small" data-page-info></span><div class="rp-page-controls"><label class="small text-2" for="rpStockPer">Rows per page</label><select id="rpStockPer" class="form-select form-select-sm rp-per-page" data-per><option value="15">15</option><option value="30">30</option><option value="50">50</option><option value="100">100</option></select><nav class="d-flex align-items-center gap-1" aria-label="Stock report pages"><button type="button" class="rp-page-btn" data-prev aria-label="Previous page"><i class="bi bi-chevron-left"></i></button><span data-pages class="d-flex align-items-center gap-1"></span><button type="button" class="rp-page-btn" data-next aria-label="Next page"><i class="bi bi-chevron-right"></i></button></nav></div></div>
             </div>
           </div>
 
@@ -111,6 +124,7 @@ require __DIR__ . '/middleware/auth.php';
                   <tfoot id="rpExpiryFoot"></tfoot>
                 </table>
               </div>
+              <div class="rp-page-footer" id="rpExpiryPager"><span class="text-2 small" data-page-info></span><div class="rp-page-controls"><label class="small text-2" for="rpExpiryPer">Rows per page</label><select id="rpExpiryPer" class="form-select form-select-sm rp-per-page" data-per><option value="15">15</option><option value="30">30</option><option value="50">50</option><option value="100">100</option></select><nav class="d-flex align-items-center gap-1" aria-label="Expiry report pages"><button type="button" class="rp-page-btn" data-prev aria-label="Previous page"><i class="bi bi-chevron-left"></i></button><span data-pages class="d-flex align-items-center gap-1"></span><button type="button" class="rp-page-btn" data-next aria-label="Next page"><i class="bi bi-chevron-right"></i></button></nav></div></div>
             </div>
           </div>
 
@@ -208,6 +222,24 @@ require __DIR__ . '/middleware/auth.php';
       const $ = (s) => document.querySelector(s);
       let activeTab = 'sales';
       let data = null; // last response from reports.php
+      const pagination = Object.fromEntries(['sales','purchase','stock','expiry'].map(k => [k, {page:1, per:15}]));
+      let printAll = false;
+      function pageItems(page, pages) { const selected = [...new Set([1,2,pages,page-1,page,page+1].filter(n=>n>=1 && n<=pages))].sort((a,b)=>a-b); const result=[]; selected.forEach((n,i)=>{if(i && n-selected[i-1]>1)result.push(null);result.push(n);});return result; }
+      function pageRows(key, rows) {
+        const state=pagination[key], pages=Math.max(1,Math.ceil(rows.length/state.per)); state.page=Math.max(1,Math.min(state.page,pages));
+        if(printAll) return rows;
+        const start=(state.page-1)*state.per, footer=$('#rp'+key[0].toUpperCase()+key.slice(1)+'Pager');
+        footer.querySelector('[data-page-info]').textContent=`Showing ${rows.length?start+1:0}–${Math.min(start+state.per,rows.length)} of ${rows.length} rows`;
+        footer.querySelector('[data-pages]').innerHTML=pageItems(state.page,pages).map(n=>n===null?'<span class="rp-page-ellipsis">…</span>':`<button type="button" class="rp-page-btn" data-page="${n}" aria-label="Page ${n}" ${n===state.page?'aria-current="page"':''}>${n}</button>`).join('');
+        footer.querySelector('[data-prev]').disabled=state.page===1; footer.querySelector('[data-next]').disabled=state.page===pages;
+        return rows.slice(start,start+state.per);
+      }
+      const renderers = {sales:renderSales,purchase:renderPurchase,stock:renderStock,expiry:renderExpiry};
+      Object.keys(pagination).forEach(key=>{
+        const footer=$('#rp'+key[0].toUpperCase()+key.slice(1)+'Pager'), state=pagination[key];
+        footer.addEventListener('click', e=>{if(!data)return; const n=e.target.closest('[data-page]'), prev=e.target.closest('[data-prev]'), next=e.target.closest('[data-next]'); if(n)state.page=Number(n.dataset.page);else if(prev && !prev.disabled)state.page--;else if(next && !next.disabled)state.page++;else return;renderers[key]();});
+        footer.querySelector('[data-per]').addEventListener('change',e=>{const n=Number(e.target.value);if(![15,30,50,100].includes(n))return;state.per=n;state.page=1;if(data)renderers[key]();});
+      });
 
       const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
       const now = new Date();
@@ -235,6 +267,7 @@ require __DIR__ . '/middleware/auth.php';
           return;
         }
         if (!data || !data.sales) { MF.toast('Reports need the live backend (api/v1/reports.php).', 'warn'); return; }
+        Object.values(pagination).forEach(p => { p.page = 1; });
         // Sections that failed on the server are listed here; the other tabs still work.
         const errs = data.errors || {};
         const bad = Object.keys(errs);
@@ -248,63 +281,63 @@ require __DIR__ . '/middleware/auth.php';
       function renderSales() {
         const rows = data.sales;
         $('#rpSalesCount').textContent = `${rows.length} invoice(s) · ${MF.fmtDate(data.range.from)} – ${MF.fmtDate(data.range.to)}`;
-        $('#rpSalesBody').innerHTML = rows.map((i) => `
+        $('#rpSalesBody').innerHTML = pageRows('sales', rows).map((i) => `
           <tr>
             <td class="num">${MF.fmtDate(i.date)}</td>
-            <td class="num td-title">${i.no}</td>
+            <td class="num td-title">${MF.esc(i.no)}</td>
             <td>${MF.esc(i.customer)}</td>
             <td>${i.channel === 'retail' ? MF.badge('Retail', 'primary') : MF.badge('Wholesale', 'warning')}</td>
             <td class="text-end num fw-semibold">${MF.fmt(i.amount)}</td>
             <td class="text-end num">${MF.fmt(i.tax)}</td>
             <td class="text-end num text-danger">${i.discount ? '−' + MF.fmt(i.discount) : '—'}</td>
             <td class="text-end num ${i.profit >= 0 ? 'text-success' : 'text-danger'}">${MF.fmt(i.profit)}</td>
-            <td>${i.payment}</td>
+            <td>${MF.esc(i.payment)}</td>
           </tr>`).join('') || `<tr><td colspan="9"><div class="empty-state"><i class="bi bi-receipt"></i>No sales in this period.</div></td></tr>`;
-        $('#rpSalesFoot').innerHTML = rows.length ? `<tr><td colspan="4">Total</td><td class="text-end num">${MF.fmt(rows.reduce((s, i) => s + i.amount, 0))}</td><td class="text-end num">${MF.fmt(rows.reduce((s, i) => s + i.tax, 0))}</td><td colspan="3"></td></tr>` : '';
+        $('#rpSalesFoot').innerHTML = rows.length ? `<tr><td colspan="4">Total (all rows)</td><td class="text-end num">${MF.fmt(rows.reduce((s, i) => s + i.amount, 0))}</td><td class="text-end num">${MF.fmt(rows.reduce((s, i) => s + i.tax, 0))}</td><td colspan="3"></td></tr>` : '';
       }
 
       function renderPurchase() {
         const rows = data.purchases;
-        $('#rpPurchaseBody').innerHTML = rows.map((p) => `
+        $('#rpPurchaseBody').innerHTML = pageRows('purchase', rows).map((p) => `
           <tr>
             <td class="num">${MF.fmtDate(p.date)}</td>
             <td>${MF.esc(p.supplier)}</td>
-            <td class="num td-title">${p.no}</td>
+            <td class="num td-title">${MF.esc(p.no)}</td>
             <td class="text-end num fw-semibold">${MF.fmt(p.amount)}</td>
             <td class="text-end num">${MF.fmt(p.tax)}</td>
-            <td>${p.payment}</td>
+            <td>${MF.esc(p.payment)}</td>
             <td>${MF.statusBadge(p.status)}</td>
           </tr>`).join('') || `<tr><td colspan="7"><div class="empty-state"><i class="bi bi-bag"></i>No purchases in this period.</div></td></tr>`;
-        $('#rpPurchaseFoot').innerHTML = rows.length ? `<tr><td colspan="3">Total</td><td class="text-end num">${MF.fmt(rows.reduce((s, p) => s + p.amount, 0))}</td><td class="text-end num">${MF.fmt(rows.reduce((s, p) => s + p.tax, 0))}</td><td colspan="2"></td></tr>` : '';
+        $('#rpPurchaseFoot').innerHTML = rows.length ? `<tr><td colspan="3">Total (all rows)</td><td class="text-end num">${MF.fmt(rows.reduce((s, p) => s + p.amount, 0))}</td><td class="text-end num">${MF.fmt(rows.reduce((s, p) => s + p.tax, 0))}</td><td colspan="2"></td></tr>` : '';
       }
 
       function renderStock() {
         const rows = data.stock.filter((b) => b.qty > 0 || b.looseQty > 0);
-        $('#rpStockBody').innerHTML = rows.map((b) => `
+        $('#rpStockBody').innerHTML = pageRows('stock', rows).map((b) => `
           <tr>
             <td class="td-title">${MF.esc(b.name)}${b.manufacturer ? `<div class="text-2 small">${MF.esc(b.manufacturer)}</div>` : ''}</td>
-            <td class="num">${b.batch}</td>
+            <td class="num">${MF.esc(b.batch)}</td>
             <td class="text-end num">${b.qty} ${MF.esc(b.unit || 'unit')}</td>
             <td class="text-end num">${b.looseQty ? MF.num(b.looseQty) + ' ' + MF.esc(b.subUnit || 'unit') + ' (loose)' : '—'}</td>
             <td class="text-end num">${MF.fmt(b.purchaseValue)}</td>
             <td class="text-end num">${MF.fmt(b.mrpValue)}</td>
             <td>${MF.statusBadge(b.status)}</td>
           </tr>`).join('') || `<tr><td colspan="7"><div class="empty-state"><i class="bi bi-box-seam"></i>No stock recorded.</div></td></tr>`;
-        $('#rpStockFoot').innerHTML = rows.length ? `<tr><td colspan="2">Total</td><td class="text-end num">${MF.num(rows.reduce((s, b) => s + b.qty, 0))}</td><td></td><td class="text-end num">${MF.fmt(rows.reduce((s, b) => s + b.purchaseValue, 0))}</td><td class="text-end num">${MF.fmt(rows.reduce((s, b) => s + b.mrpValue, 0))}</td><td></td></tr>` : '';
+        $('#rpStockFoot').innerHTML = rows.length ? `<tr><td colspan="2">Total (all rows)</td><td class="text-end num">${MF.num(rows.reduce((s, b) => s + b.qty, 0))}</td><td></td><td class="text-end num">${MF.fmt(rows.reduce((s, b) => s + b.purchaseValue, 0))}</td><td class="text-end num">${MF.fmt(rows.reduce((s, b) => s + b.mrpValue, 0))}</td><td></td></tr>` : '';
       }
 
       function renderExpiry() {
         const rows = data.expiry;
-        $('#rpExpiryBody').innerHTML = rows.map((b) => `
+        $('#rpExpiryBody').innerHTML = pageRows('expiry', rows).map((b) => `
           <tr>
             <td class="td-title">${MF.esc(b.name)}</td>
-            <td class="num">${b.batch}</td>
+            <td class="num">${MF.esc(b.batch)}</td>
             <td class="num">${MF.fmtMonthYear(b.expiry)}</td>
             <td class="text-end num ${b.days < 0 ? 'text-danger fw-semibold' : ''}">${b.days}</td>
             <td class="text-end num">${b.qty}</td>
             <td class="text-end num">${MF.fmt(b.value)}</td>
           </tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><i class="bi bi-calendar-check"></i>Nothing expiring soon.</div></td></tr>`;
-        $('#rpExpiryFoot').innerHTML = rows.length ? `<tr><td colspan="4">Total at-risk value</td><td class="text-end num">${MF.num(rows.reduce((s, b) => s + b.qty, 0))}</td><td class="text-end num">${MF.fmt(rows.reduce((s, b) => s + b.value, 0))}</td></tr>` : '';
+        $('#rpExpiryFoot').innerHTML = rows.length ? `<tr><td colspan="4">Total at-risk value (all rows)</td><td class="text-end num">${MF.num(rows.reduce((s, b) => s + b.qty, 0))}</td><td class="text-end num">${MF.fmt(rows.reduce((s, b) => s + b.value, 0))}</td></tr>` : '';
       }
 
       function renderProfit() {
@@ -343,8 +376,8 @@ require __DIR__ . '/middleware/auth.php';
           </div></div>`).join('');
         $('#rpGstBody').innerHTML = data.gstInvoices.map((i) => `
           <tr>
-            <td class="num td-title">${i.no}</td>
-            <td><div>${MF.esc(i.party)}</div><div class="td-sub num">${i.gstin}</div></td>
+            <td class="num td-title">${MF.esc(i.no)}</td>
+            <td><div>${MF.esc(i.party)}</div><div class="td-sub num">${MF.esc(i.gstin)}</div></td>
             <td class="text-end num">${MF.fmt(i.taxable)}</td>
             <td class="text-end num">${MF.fmt(i.cgst)}</td>
             <td class="text-end num">${MF.fmt(i.sgst)}</td>
@@ -382,6 +415,31 @@ require __DIR__ . '/middleware/auth.php';
           </tr>`).join('') || `<tr><td colspan="3"><div class="empty-state"><i class="bi bi-check-circle"></i>No supplier dues.</div></td></tr>`;
         $('#rpDueSupFoot').innerHTML = supRows.length ? `<tr><td>Total</td><td class="text-end num text-warning">${MF.fmt(supRows.reduce((s, x) => s + x.due, 0))}</td><td></td></tr>` : '';
       }
+
+      $('#rpPrint').addEventListener('click', async () => {
+        if (!data) { MF.toast('Load a report before printing.', 'warn'); return; }
+        const pane = $('#rp-' + activeTab); if (!pane) { MF.toast('Report is unavailable.', 'warn'); return; }
+        let copy;
+        try {
+          if (renderers[activeTab]) { printAll = true; renderers[activeTab](); }
+          copy = pane.cloneNode(true);
+          const originalCanvases = pane.querySelectorAll('canvas'), clonedCanvases = copy.querySelectorAll('canvas');
+          clonedCanvases.forEach((canvas,i) => { const img = document.createElement('img'); img.alt = 'Report chart'; img.style.cssText = 'display:block;max-width:100%;max-height:260px;object-fit:contain'; try { img.src = originalCanvases[i].toDataURL('image/png'); } catch (_) { img.alt = 'Chart unavailable for printing'; } canvas.replaceWith(img); });
+        } catch (e) { MF.toast('Could not prepare the report for printing.', 'err'); return; }
+        finally { printAll = false; if (renderers[activeTab]) renderers[activeTab](); }
+        copy.querySelectorAll('.rp-page-footer').forEach(el=>el.remove());
+        const frame = document.createElement('iframe'); frame.setAttribute('title','Print report'); frame.style.cssText = 'position:fixed;left:-12000px;top:0;width:1024px;height:768px;border:0'; document.body.appendChild(frame);
+        try {
+          const doc=frame.contentDocument, win=frame.contentWindow; if(!doc || !win) throw Error('Print frame unavailable');
+          doc.open(); doc.write('<!doctype html><html><head><meta charset="utf-8"><title>Report</title><style>@page{size:auto;margin:12mm}body{font-family:Arial,Helvetica,sans-serif;color:#17252b;margin:0;font-size:10px}h1{font-size:20px;margin:0 0 6px}h2{font-size:15px;margin:12px 0 8px}.meta{color:#52636c;margin:0 0 12px}.alert{padding:7px;border:1px solid #d8a32f;margin:8px 0}.table-scroll{overflow:visible!important;max-height:none!important}table{width:100%;border-collapse:collapse;margin:8px 0 16px;table-layout:auto}thead{display:table-header-group}tfoot{display:table-row-group}tr{break-inside:avoid}th,td{padding:6px 5px;border-bottom:1px solid #dce5e3;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#edf5f2}tfoot td{font-weight:bold}.text-end{text-align:right}.text-center{text-align:center}.text-danger{color:#ac2929}.text-success{color:#187c5a}.text-2,.td-sub,.small,.small-xs{color:#5d6c73;font-size:9px}.badge{display:inline-block;border:1px solid #b5c8c1;padding:2px 4px;border-radius:4px}.card-mf{margin-bottom:12px}.kpi-card{display:inline-block;padding:6px 14px 6px 0}.kpi-value{font-weight:bold}.kpi-label{color:#52636c}.chart-box{max-width:600px}.empty-state{padding:8px}.bi{display:none}.tab-pane{display:block!important;opacity:1!important}</style></head><body></body></html>'); doc.close();
+          const title=doc.createElement('h1'); title.textContent=activeTab.charAt(0).toUpperCase()+activeTab.slice(1)+' Report';doc.body.appendChild(title);
+          const meta=doc.createElement('p');meta.className='meta';meta.textContent=(activeTab==='stock'||activeTab==='expiry')?'Current stock snapshot; all loaded report rows.':`Period: ${(data.range||{}).from||'—'} to ${(data.range||{}).to||'—'}; all loaded report rows.`;doc.body.appendChild(meta);
+          const errors=Object.keys(data.errors||{});if(errors.length){const warning=doc.createElement('div');warning.className='alert';warning.textContent='Some report sections could not load: '+errors.join(', ')+'. Verify before relying on these figures.';doc.body.appendChild(warning);}
+          doc.body.appendChild(doc.importNode(copy,true));
+          const images=Array.from(doc.images); await Promise.race([Promise.all(images.map(img=>img.decode?img.decode().catch(()=>{}):Promise.resolve())),new Promise(resolve=>setTimeout(resolve,1200))]);
+          win.onafterprint=()=>frame.remove(); win.focus(); win.print(); setTimeout(()=>frame.remove(),300000);
+        } catch(e) { frame.remove(); MF.toast('Could not open print preview. Check your browser print settings.', 'err'); }
+      });
 
       $('#rpExport').addEventListener('click', () => {
         const map = {
