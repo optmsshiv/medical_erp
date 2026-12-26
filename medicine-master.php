@@ -581,7 +581,14 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .mm-sub-card-label { display:inline-block; font-size:.65rem; font-weight:800; letter-spacing:.04em; border-radius:5px; padding:4px 7px; margin-bottom:9px; }
     .mm-sub-card.source .mm-sub-card-label { background:#fce4e4; color:#994b4d; }
     .mm-sub-card.target .mm-sub-card-label { background:#daf4e7; color:#16765c; }
+    .mm-sub-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+    .mm-sub-status { display:inline-flex; align-items:center; padding:3px 8px; border-radius:999px; font-size:.68rem; font-weight:750; white-space:nowrap; background:#edf0f3; color:#59697a; }
+    .mm-sub-status.active { background:#d8f2e3; color:#187247; }
+    .mm-sub-status.inactive { background:#fce5df; color:#ae4833; }
+    .mm-sub-name-row { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
     .mm-sub-name { font-size:.95rem; font-weight:750; color:#1d2939; }
+    .mm-sub-schedule { display:inline-flex; align-items:center; padding:3px 7px; border-radius:6px; background:#eee5f7; color:#7b479e; font-size:.67rem; font-weight:750; }
+    .mm-sub-schedule.missing { background:#edf0f3; color:#617184; }
     .mm-sub-details { font-size:.78rem; color:#526274; line-height:1.6; margin-top:7px; white-space:pre-wrap; }
     .mm-sub-compare-note { padding:11px 13px; border-radius:8px; background:#f3f0fa; border:1px solid #ded7f0; font-size:.8rem; color:#435169; }
     .mm-sub-review-check { margin-top:12px; padding:12px 14px; background:#f5f2fb; border:1px solid #e0d9f0; border-radius:8px; font-size:.83rem; }
@@ -1030,8 +1037,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         </div>
         <div class="modal-body">
           <div class="mm-sub-pair">
-            <div class="mm-sub-card source"><span class="mm-sub-card-label">ORIGINAL MEDICINE</span><div class="mm-sub-name" id="mmSubReviewSourceName"></div><div class="mm-sub-details" id="mmSubReviewSourceInfo"></div></div>
-            <div class="mm-sub-card target"><span class="mm-sub-card-label">PROPOSED ALTERNATIVE</span><div class="mm-sub-name" id="mmSubReviewTargetName"></div><div class="mm-sub-details" id="mmSubReviewTargetInfo"></div></div>
+            <div class="mm-sub-card source"><div class="mm-sub-card-head"><span class="mm-sub-card-label">ORIGINAL MEDICINE</span><span class="mm-sub-status" id="mmSubReviewSourceStatus"></span></div><div class="mm-sub-name-row"><span class="mm-sub-name" id="mmSubReviewSourceName"></span><span class="mm-sub-schedule" id="mmSubReviewSourceSchedule"></span></div><div class="mm-sub-details" id="mmSubReviewSourceInfo"></div></div>
+            <div class="mm-sub-card target"><div class="mm-sub-card-head"><span class="mm-sub-card-label">PROPOSED ALTERNATIVE</span><span class="mm-sub-status" id="mmSubReviewTargetStatus"></span></div><div class="mm-sub-name-row"><span class="mm-sub-name" id="mmSubReviewTargetName"></span><span class="mm-sub-schedule" id="mmSubReviewTargetSchedule"></span></div><div class="mm-sub-details" id="mmSubReviewTargetInfo"></div></div>
           </div>
           <div class="mm-sub-compare-note mt-3"><i class="bi bi-info-circle me-1"></i>One-way approval for the saved medicine details. This is not a patient-specific dispensing confirmation. Verify strength, dosage, route and release using reliable product information; missing details are not assumed.</div>
           <div class="mm-sub-review-check"><div class="form-check"><input class="form-check-input" type="checkbox" id="mmSubReviewCheck"><label class="form-check-label" for="mmSubReviewCheck">I am an authorised pharmacist and have checked the complete composition, strength, dosage form, route and release characteristics for this alternative.</label></div></div>
@@ -1484,7 +1491,17 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         else if(e.key==='Enter' && !$('#mmSubResults').hidden && subState.index>=0){e.preventDefault();subChoose(subState.index);}
       });
       document.addEventListener('click',e=>{if(!e.target.closest('.mm-sub-search'))subCloseOptions();});
-      const reviewInfo=m=>`Composition: ${m.composition || 'NOT RECORDED'}\nGeneric: ${m.generic || 'Not recorded'}\nForm: ${m.form || 'NOT RECORDED'}\nPack: ${m.pack_size || 'Not recorded'} · ${m.pack_qty || '—'} ${m.sub_unit || ''} / ${m.unit || '—'}\nSchedule: ${m.schedule || 'Not recorded'}\nStatus: ${m.status || 'Not recorded'}`;
+      const reviewInfo=m=>`Composition: ${m.composition || 'NOT RECORDED'}\nGeneric: ${m.generic || 'Not recorded'}\nForm: ${m.form || 'NOT RECORDED'}\nPack: ${m.pack_size || 'Not recorded'} · ${m.pack_qty || '—'} ${m.sub_unit || ''} / ${m.unit || '—'}`;
+      function paintReviewBadges(side,m) {
+        const schedule=$('#mmSubReview'+side+'Schedule'), status=$('#mmSubReview'+side+'Status');
+        const code=String(m.schedule || '').trim();
+        schedule.textContent=!code ? 'Schedule not recorded' : (/^schedule\b/i.test(code) || /^otc$/i.test(code) ? code : 'Schedule '+code);
+        schedule.classList.toggle('missing',!code);
+        const value=String(m.status || '').trim(), normalized=value.toLowerCase();
+        status.classList.remove('active','inactive');
+        if(normalized==='active' || normalized==='inactive') status.classList.add(normalized);
+        status.textContent=normalized==='active'?'Active':normalized==='inactive'?'Inactive':(value || 'Status not recorded');
+      }
       const reviewEl=$('#mmSubReviewModal');
       reviewEl.addEventListener('shown.bs.modal',()=>{const b=[...document.querySelectorAll('.modal-backdrop')].pop();if(b)b.classList.add('mm-sub-backdrop');$('#mmSubReviewCheck').focus();});
       reviewEl.addEventListener('hide.bs.modal',e=>{if(subState.busy)e.preventDefault();});
@@ -1497,7 +1514,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         try { const res=await MF.Api.get(`approved-substitutes.php?action=pair&source=${encodeURIComponent(source)}&target=${encodeURIComponent(target)}`);
           if(subState.source!==source || subState.selected!==target)return;
           const d=res.data; if(!d || !d.pharmacist || !d.source || !d.target) throw new Error('An authorised pharmacist must sign in to approve.');
-          subState.pair=d; subState.csrf=d.csrf || ''; $('#mmSubReviewSourceName').textContent=d.source.name || '—'; $('#mmSubReviewTargetName').textContent=d.target.name || '—'; $('#mmSubReviewSourceInfo').textContent=reviewInfo(d.source); $('#mmSubReviewTargetInfo').textContent=reviewInfo(d.target); $('#mmSubReviewCheck').checked=false; $('#mmSubApprove').disabled=true; $('#mmSubReviewError').hidden=true; bootstrap.Modal.getOrCreateInstance(reviewEl).show();
+          subState.pair=d; subState.csrf=d.csrf || ''; $('#mmSubReviewSourceName').textContent=d.source.name || '—'; $('#mmSubReviewTargetName').textContent=d.target.name || '—'; paintReviewBadges('Source',d.source); paintReviewBadges('Target',d.target); $('#mmSubReviewSourceInfo').textContent=reviewInfo(d.source); $('#mmSubReviewTargetInfo').textContent=reviewInfo(d.target); $('#mmSubReviewCheck').checked=false; $('#mmSubApprove').disabled=true; $('#mmSubReviewError').hidden=true; bootstrap.Modal.getOrCreateInstance(reviewEl).show();
         } catch(e){MF.toast(e.message||'Review unavailable.','err');} finally {subState.reviewing=false;btn.disabled=false;}
       });
       $('#mmSubApprove').addEventListener('click',async()=>{
