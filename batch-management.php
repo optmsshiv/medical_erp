@@ -15,6 +15,16 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="assets/css/style.css" rel="stylesheet">
+  <style>
+    .bm-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:15px; border-top:1px solid #eaf0ed; }
+    .bm-page-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .bm-page-btn { min-width:34px; height:34px; border:1px solid #dce7e3; border-radius:8px; background:#fff; color:#49615a; font-size:12px; font-weight:650; }
+    .bm-page-btn:hover:not(:disabled) { background:#eef8f4; color:#087e68; }
+    .bm-page-btn[aria-current="page"] { background:#118b73; color:#fff; border-color:#118b73; }
+    .bm-page-btn:disabled { opacity:.45; cursor:not-allowed; }
+    .bm-page-ellipsis { color:#85928e; padding:0 3px; }
+    .bm-per-page { width:auto; min-width:75px; border-color:#dce7e3; font-size:12px; }
+  </style>
 </head>
 <body data-page="batch-management">
   <div class="mf-layout">
@@ -75,9 +85,11 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
               <tbody id="bmBody"></tbody>
             </table>
           </div>
-          <div class="d-flex flex-wrap align-items-center gap-2 p-3 border-top">
+          <div class="bm-footer">
             <span class="text-2 small" id="bmPageInfo"></span>
-            <div class="ms-auto"><ul class="pagination pagination-sm mb-0" id="bmPager"></ul></div>
+            <div class="bm-page-controls"><label for="bmPerPage" class="small text-2">Rows per page</label><select id="bmPerPage" class="form-select form-select-sm bm-per-page"><option value="15">15</option><option value="30">30</option><option value="50">50</option><option value="100">100</option></select>
+              <nav class="d-flex align-items-center gap-1" aria-label="Batch ledger pages"><button type="button" class="bm-page-btn" id="bmPrev" aria-label="Previous page"><i class="bi bi-chevron-left"></i></button><span id="bmPager" class="d-flex align-items-center gap-1"></span><button type="button" class="bm-page-btn" id="bmNext" aria-label="Next page"><i class="bi bi-chevron-right"></i></button></nav>
+            </div>
           </div>
         </div>
 
@@ -109,7 +121,7 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
     (function () {
       const MF = window.MF, D = window.MF_DATA;
       const $ = (s) => document.querySelector(s);
-      const state = { search: '', mfg: '', status: '', expMonth: '', sort: 'expiry', page: 1, per: 12 };
+      const state = { search: '', mfg: '', status: '', expMonth: '', sort: 'expiry', page: 1, per: 15 };
 
       D.manufacturers.forEach((m) => $('#bmMfg').insertAdjacentHTML('beforeend', `<option>${m}</option>`));
 
@@ -146,17 +158,21 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
           </div></div>`).join('');
       }
 
+      function pageItems(page, pages) {
+        const selected = [...new Set([1, 2, pages, page - 1, page, page + 1].filter(n => n >= 1 && n <= pages))].sort((a, b) => a - b);
+        const result = []; selected.forEach((n, i) => { if (i && n - selected[i - 1] > 1) result.push(null); result.push(n); }); return result;
+      }
       function render() {
         const list = filtered();
         const pages = Math.max(1, Math.ceil(list.length / state.per));
         state.page = Math.min(state.page, pages);
         const slice = list.slice((state.page - 1) * state.per, state.page * state.per);
         $('#bmCount').textContent = `${D.batches.length} batches across ${D.medicines.length} medicines · FEFO selling enabled`;
-        $('#bmBody').innerHTML = slice.map((b) => {
+        $('#bmBody').innerHTML = slice.map((b, index) => {
           const m = MF.med(b.medId);
           return `<tr>
             <td><div class="td-title">${MF.esc(m.name)}</div><div class="td-sub">${MF.esc(m.composition)}</div></td>
-            <td class="num td-title">${b.batchNo}</td>
+            <td class="num td-title">${MF.esc(b.batchNo)}</td>
             <td>${MF.esc(m.manufacturer)}</td>
             <td class="num">${MF.fmtDate(b.purchaseDate)}</td>
             <td class="num">${MF.fmtMonthYear(b.expiry)}</td>
@@ -166,27 +182,32 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
             <td class="text-end num text-2">${b.reserved}</td>
             <td>${MF.statusBadge(statusOf(b))}</td>
             <td class="text-end row-actions">
-              <button class="btn btn-icon btn-light-mf" data-view="${b.id}" title="View"><i class="bi bi-eye"></i></button>
+              <button type="button" class="btn btn-icon btn-light-mf" data-batch-index="${index}" title="View batch details" aria-label="View batch details for ${MF.esc(b.batchNo)}"><i class="bi bi-eye"></i></button>
             </td>
           </tr>`;
         }).join('') || `<tr><td colspan="11"><div class="empty-state"><i class="bi bi-collection"></i>No batches match the filters.</div></td></tr>`;
 
         $('#bmPageInfo').textContent = `Showing ${slice.length ? (state.page - 1) * state.per + 1 : 0}–${(state.page - 1) * state.per + slice.length} of ${list.length} batches`;
-        $('#bmPager').innerHTML = Array.from({ length: pages }, (_, i) =>
-          `<li class="page-item ${i + 1 === state.page ? 'active' : ''}"><button class="page-link" data-pg="${i + 1}">${i + 1}</button></li>`).join('');
-        $('#bmPager').querySelectorAll('[data-pg]').forEach((b) => b.addEventListener('click', () => { state.page = +b.dataset.pg; render(); }));
-        $('#bmBody').querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => openDetail(b.dataset.view)));
+        $('#bmPager').innerHTML = pageItems(state.page, pages).map(n => n === null ? '<span class="bm-page-ellipsis">…</span>' : `<button type="button" class="bm-page-btn" data-pg="${n}" aria-label="Page ${n}" ${n === state.page ? 'aria-current="page"' : ''}>${n}</button>`).join('');
+        $('#bmPrev').disabled = state.page <= 1; $('#bmNext').disabled = state.page >= pages;
+        $('#bmBody').querySelectorAll('[data-batch-index]').forEach((button) => button.addEventListener('click', () => {
+          const batch = slice[Number(button.dataset.batchIndex)];
+          if (!batch) { MF.toast('Batch details are no longer available. Refresh the page.', 'err', 'Batch'); return; }
+          openDetail(batch);
+        }));
       }
 
       let detailBatch = null;
-      function openDetail(id) {
-        const b = D.batches.find((x) => x.id === id); detailBatch = b;
+      function openDetail(b) {
+        if (!b) { MF.toast('Batch details are no longer available. Refresh the page.', 'err', 'Batch'); return; }
+        detailBatch = b;
         const m = MF.med(b.medId);
+        if (!m) { MF.toast('The medicine for this batch is unavailable. Refresh the page.', 'err', 'Batch'); return; }
         $('#bmDetailBody').innerHTML = `
           <div class="d-flex align-items-center gap-3 mb-3">
             <div class="kpi-icon tone-primary"><i class="bi bi-collection"></i></div>
             <div>
-              <h6 class="fw-bold mb-0 num">${b.batchNo}</h6>
+              <h6 class="fw-bold mb-0 num">${MF.esc(b.batchNo)}</h6>
               <div class="text-2 small">${MF.esc(m.name)} · ${MF.esc(m.manufacturer)}</div>
             </div>
             <div class="ms-auto">${MF.statusBadge(statusOf(b))}</div>
@@ -194,16 +215,21 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
           <div class="row g-3">
             ${[['Purchase Date', MF.fmtDate(b.purchaseDate)], ['Expiry Date', MF.fmtMonthYear(b.expiry)],
                ['Days Remaining', MF.daysTo(b.expiry) < 0 ? 'Expired ' + Math.abs(MF.daysTo(b.expiry)) + ' days ago' : MF.daysTo(b.expiry) + ' days'],
-               ['Current Qty', b.qty + ' ' + m.unit], ['Reserved Qty', b.reserved], ['Purchase Rate', MF.fmt(b.purchaseRate, 2)],
+               ['Current Qty', MF.esc(String(b.qty ?? '—') + ' ' + String(m.unit || ''))], ['Reserved Qty', MF.esc(b.reserved ?? '—')], ['Purchase Rate', MF.fmt(b.purchaseRate, 2)],
                ['MRP', MF.fmt(b.mrp, 2)], ['Batch Value', MF.fmt(b.qty * b.purchaseRate)]].map(([k, v]) =>
               `<div class="col-6"><div class="kpi-label">${k}</div><div class="fw-semibold num">${v}</div></div>`).join('')}
           </div>`;
-        new bootstrap.Modal($('#bmDetailModal')).show();
+        bootstrap.Modal.getOrCreateInstance($('#bmDetailModal')).show();
       }
       $('#bmDetailReturn').addEventListener('click', () => {
         bootstrap.Modal.getInstance($('#bmDetailModal')).hide();
         window.location.href = 'purchase-return.php';
       });
+
+      $('#bmPager').addEventListener('click', (e) => { const button = e.target.closest('[data-pg]'); if (button) { state.page = Number(button.dataset.pg); render(); } });
+      $('#bmPrev').addEventListener('click', () => { if (state.page > 1) { state.page--; render(); } });
+      $('#bmNext').addEventListener('click', () => { if (!$('#bmNext').disabled) { state.page++; render(); } });
+      $('#bmPerPage').addEventListener('change', (e) => { const per = Number(e.target.value); if ([15, 30, 50, 100].includes(per)) { state.per = per; state.page = 1; render(); } });
 
       ['bmSearch', 'bmMfg', 'bmStatus', 'bmExpMonth', 'bmSort'].forEach((id) =>
         $('#' + id).addEventListener('input', () => {
