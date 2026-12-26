@@ -412,7 +412,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .mm-sch.otc { background:#176B5B; }
     .mm-sch.h { background:#0369A1; }
     .mm-sch.h1 { background:#6D28D9; }
-    .mm-sch.x { background:#B42318; }
+    .mm-sch.x, .mm-sch.ndps { background:#B42318; }
+    .mm-sch.other { background:#64748b; }
+    .mm-name-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+    .mm-name-line .mm-sch { margin-left:0; }
     .mm-exp-chip {
       display:inline-flex; align-items:center; margin-left:6px; padding:1px 7px; border-radius:999px;
       font-size:.68rem; font-weight:700; line-height:1.4; white-space:nowrap;
@@ -1291,10 +1294,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       }
       function expiringSoon(m) { return !!expiryTone(m); }
       function scheduleChip(code) {
-        const key = String(code || '').toUpperCase();
+        const key = String(code || '').trim().toUpperCase().replace(/^SCHEDULE\s+/, '');
         if (!key) return '';
-        const cls = key === 'H1' ? 'h1' : key === 'H' ? 'h' : key === 'X' ? 'x' : key === 'OTC' ? 'otc' : '';
-        if (!cls) return '';
+        const cls = key === 'H1' ? 'h1' : key === 'H' ? 'h' : key === 'X' ? 'x' : key === 'NDPS' ? 'ndps' : key === 'OTC' ? 'otc' : 'other';
         return `<span class="mm-sch ${cls}">${MF.esc(key)}</span>`;
       }
       function render() {
@@ -1310,7 +1312,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           const rx = SCHEDULES[m.schedule] ? SCHEDULES[m.schedule].rx : m.rxRequired;
           const batchNo = batch && (batch.batchNo || batch.batch_no) ? (batch.batchNo || batch.batch_no) : '';
           return `<tr>
-            <td><div class="td-title">${MF.esc(m.name)}</div><div class="td-sub">${MF.esc(m.composition)}${scheduleChip(m.schedule)}${rx ? ' <span class="rx-chip" style="font-size:.6rem">Rx</span>' : ''}</div></td>
+            <td><div class="td-title mm-name-line"><span>${MF.esc(m.name)}</span>${scheduleChip(m.schedule)}</div><div class="td-sub">${MF.esc(m.composition)}${rx ? ' <span class="rx-chip" style="font-size:.6rem">Rx</span>' : ''}</div></td>
             <td>${m.brandRef ? MF.esc(m.brandRef) : '<span class="text-2">—</span>'}</td>
             <td class="text-2"><span class="mm-cat" title="${MF.esc(m.category || '')}">${m.category ? MF.esc(m.category) : '—'}</span></td>
             <td>${MF.esc(m.manufacturer)}</td>

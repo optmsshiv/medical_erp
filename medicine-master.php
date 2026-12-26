@@ -605,6 +605,14 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     #mmSubReviewModal .modal-footer { border-top:1px solid #edf0f4; gap:8px; padding:14px 20px; }
     .mm-sub-foot { margin-right:auto; color:#718197; font-size:.72rem; }
     @media(max-width:575px) { .mm-sub-pair { grid-template-columns:1fr; gap:18px; } .mm-sub-between i { transform:rotate(90deg); } .mm-sub-foot { flex-basis:100%; } }
+    .mm-ledger-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:15px; border-top:1px solid #eaf0ed; }
+    .mm-page-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .mm-page-btn { min-width:34px; height:34px; border:1px solid #dce7e3; border-radius:8px; background:#fff; color:#49615a; font-size:12px; font-weight:650; }
+    .mm-page-btn:hover:not(:disabled) { background:#eef8f4; color:#087e68; }
+    .mm-page-btn[aria-current="page"] { background:#118b73; color:#fff; border-color:#118b73; }
+    .mm-page-btn:disabled { opacity:.45; cursor:not-allowed; }
+    .mm-page-ellipsis { color:#85928e; padding:0 3px; }
+    .mm-per-page { width:auto; min-width:75px; border-color:#dce7e3; font-size:12px; }
   </style>
 </head>
 <body data-page="medicine-master">
@@ -671,9 +679,11 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
               <tbody id="mmBody"></tbody>
             </table>
           </div>
-          <div class="d-flex flex-wrap align-items-center gap-2 p-3 border-top">
+          <div class="mm-ledger-footer">
             <span class="text-2 small" id="mmPageInfo"></span>
-            <div class="ms-auto"><ul class="pagination pagination-sm mb-0" id="mmPager"></ul></div>
+            <div class="mm-page-controls"><label for="mmPerPage" class="small text-2">Rows per page</label><select id="mmPerPage" class="form-select form-select-sm mm-per-page"><option value="15">15</option><option value="30">30</option><option value="50">50</option><option value="100">100</option></select>
+              <nav class="d-flex align-items-center gap-1" aria-label="Medicine ledger pages"><button type="button" class="mm-page-btn" id="mmPrev" aria-label="Previous page"><i class="bi bi-chevron-left"></i></button><span id="mmPager" class="d-flex align-items-center gap-1"></span><button type="button" class="mm-page-btn" id="mmNext" aria-label="Next page"><i class="bi bi-chevron-right"></i></button></nav>
+            </div>
           </div>
         </div>
 
@@ -1228,7 +1238,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     (function () {
       const MF = window.MF, D = window.MF_DATA;
       const $ = (s) => document.querySelector(s);
-      const state = { search: '', category: '', mfg: '', stock: '', schedule: '', page: 1, per: 8 };
+      const state = { search: '', category: '', mfg: '', stock: '', schedule: '', page: 1, per: 15 };
       let editingId = null;
 
       function buildLookups() {
@@ -1299,6 +1309,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         const cls = key === 'H1' ? 'h1' : key === 'H' ? 'h' : key === 'X' ? 'x' : key === 'NDPS' ? 'ndps' : key === 'OTC' ? 'otc' : 'other';
         return `<span class="mm-sch ${cls}">${MF.esc(key)}</span>`;
       }
+      function mmPageItems(page, pages) {
+        const selected = [...new Set([1, 2, pages, page - 1, page, page + 1].filter(n => n >= 1 && n <= pages))].sort((a, b) => a - b);
+        const result = []; selected.forEach((n, i) => { if (i && n - selected[i - 1] > 1) result.push(null); result.push(n); }); return result;
+      }
       function render() {
         const list = filtered();
         const pages = Math.max(1, Math.ceil(list.length / state.per));
@@ -1340,8 +1354,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         }).join('') || `<tr><td colspan="12"><div class="empty-state"><i class="bi bi-search"></i>No medicines match the current filters.</div></td></tr>`;
 
         $('#mmPageInfo').textContent = `Showing ${slice.length ? (state.page - 1) * state.per + 1 : 0}–${(state.page - 1) * state.per + slice.length} of ${list.length}`;
-        $('#mmPager').innerHTML = Array.from({ length: pages }, (_, i) =>
-          `<li class="page-item ${i + 1 === state.page ? 'active' : ''}"><button class="page-link" data-pg="${i + 1}">${i + 1}</button></li>`).join('');
+        $('#mmPager').innerHTML = mmPageItems(state.page, pages).map(n => n === null ? '<span class="mm-page-ellipsis">…</span>' : `<button type="button" class="mm-page-btn" data-pg="${n}" aria-label="Page ${n}" ${n === state.page ? 'aria-current="page"' : ''}>${n}</button>`).join('');
+        $('#mmPrev').disabled = state.page <= 1; $('#mmNext').disabled = state.page >= pages;
         $('#mmPager').querySelectorAll('[data-pg]').forEach((b) => b.addEventListener('click', () => { state.page = +b.dataset.pg; render(); }));
 
         $('#mmBody').querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => {
@@ -2517,6 +2531,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         MF.toast(m.name + ' removed from master.', 'success', 'Deleted');
         render();
       }
+
+      $('#mmPrev').addEventListener('click', () => { if (state.page > 1) { state.page--; render(); } });
+      $('#mmNext').addEventListener('click', () => { if (!$('#mmNext').disabled) { state.page++; render(); } });
+      $('#mmPerPage').addEventListener('change', (e) => { const per = Number(e.target.value); if ([15, 30, 50, 100].includes(per)) { state.per = per; state.page = 1; render(); } });
 
       ['mmSearch', 'mmCategory', 'mmMfg', 'mmStock', 'mmSchedule'].forEach((id) =>
         $('#' + id).addEventListener('input', () => {
