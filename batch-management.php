@@ -58,7 +58,7 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
             <div class="col-6 col-md-2">
               <select class="form-select" id="bmStatus">
                 <option value="">All Status</option>
-                <option>Active</option><option>Low Stock</option><option>Near Expiry</option><option>Expired</option>
+                <option>Active</option><option>Low Stock</option><option>Near Expiry</option><option>Expired</option><option>Expiry not recorded</option>
               </select>
             </div>
             <div class="col-6 col-md-2"><input type="month" class="form-control" id="bmExpMonth" title="Filter by expiry month"></div>
@@ -125,7 +125,18 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
 
       D.manufacturers.forEach((m) => $('#bmMfg').insertAdjacentHTML('beforeend', `<option>${m}</option>`));
 
-      function statusOf(b) { return MF.batchStatus(b); }
+      function expiryISO(value) {
+        const iso = typeof value === 'string' ? value.trim().slice(0, 10) : '';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+        const d = new Date(iso + 'T00:00:00Z');
+        return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : '';
+      }
+      function statusOf(b) { const iso = expiryISO(b.expiry); return iso ? MF.batchStatus({...b, expiry: iso}) : 'Expiry not recorded'; }
+      function daysRemaining(b) {
+        const iso = expiryISO(b.expiry); if (!iso) return 'Not recorded';
+        const days = MF.daysTo(iso); if (!Number.isFinite(days)) return 'Unavailable';
+        return days < 0 ? 'Expired ' + Math.abs(days) + ' days ago' : days + ' days';
+      }
 
       function filtered() {
         const q = state.search.toLowerCase();
@@ -134,10 +145,10 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
           if (q && !(m.name.toLowerCase().includes(q) || b.batchNo.toLowerCase().includes(q))) return false;
           if (state.mfg && m.manufacturer !== state.mfg) return false;
           if (state.status && statusOf(b) !== state.status) return false;
-          if (state.expMonth && !b.expiry.startsWith(state.expMonth)) return false;
+          if (state.expMonth && !expiryISO(b.expiry).startsWith(state.expMonth)) return false;
           return true;
         });
-        if (state.sort === 'expiry') list.sort((a, b) => a.expiry.localeCompare(b.expiry));
+        if (state.sort === 'expiry') list.sort((a, b) => { const x = expiryISO(a.expiry), y = expiryISO(b.expiry); return x && y ? x.localeCompare(y) : x ? -1 : y ? 1 : 0; });
         if (state.sort === 'qty') list.sort((a, b) => b.qty - a.qty);
         if (state.sort === 'value') list.sort((a, b) => b.qty * b.purchaseRate - a.qty * a.purchaseRate);
         return list;
@@ -145,7 +156,7 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
 
       function renderKpis() {
         const counts = { Active: 0, 'Low Stock': 0, 'Near Expiry': 0, Expired: 0 };
-        D.batches.forEach((b) => counts[statusOf(b)]++);
+        D.batches.forEach((b) => { const status = statusOf(b); if (Object.prototype.hasOwnProperty.call(counts, status)) counts[status]++; });
         $('#bmKpis').innerHTML = [
           ['Active', counts.Active, 'success', 'check-circle'],
           ['Low Stock', counts['Low Stock'], 'warning', 'exclamation-triangle'],
@@ -175,7 +186,7 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
             <td class="num td-title">${MF.esc(b.batchNo)}</td>
             <td>${MF.esc(m.manufacturer)}</td>
             <td class="num">${MF.fmtDate(b.purchaseDate)}</td>
-            <td class="num">${MF.fmtMonthYear(b.expiry)}</td>
+            <td class="num">${expiryISO(b.expiry) ? MF.fmtMonthYear(expiryISO(b.expiry)) : 'Not recorded'}</td>
             <td class="text-end num">${MF.fmt(b.purchaseRate, 2)}</td>
             <td class="text-end num">${MF.fmt(b.mrp, 2)}</td>
             <td class="text-end num fw-semibold">${b.qty}</td>
@@ -213,8 +224,8 @@ require __DIR__ . '/middleware/auth.php'; // redirects to /login.php if not logg
             <div class="ms-auto">${MF.statusBadge(statusOf(b))}</div>
           </div>
           <div class="row g-3">
-            ${[['Purchase Date', MF.fmtDate(b.purchaseDate)], ['Expiry Date', MF.fmtMonthYear(b.expiry)],
-               ['Days Remaining', MF.daysTo(b.expiry) < 0 ? 'Expired ' + Math.abs(MF.daysTo(b.expiry)) + ' days ago' : MF.daysTo(b.expiry) + ' days'],
+            ${[['Purchase Date', MF.fmtDate(b.purchaseDate)], ['Expiry Date', expiryISO(b.expiry) ? MF.fmtMonthYear(expiryISO(b.expiry)) : 'Not recorded'],
+               ['Days Remaining', daysRemaining(b)],
                ['Current Qty', MF.esc(String(b.qty ?? '—') + ' ' + String(m.unit || ''))], ['Reserved Qty', MF.esc(b.reserved ?? '—')], ['Purchase Rate', MF.fmt(b.purchaseRate, 2)],
                ['MRP', MF.fmt(b.mrp, 2)], ['Batch Value', MF.fmt(b.qty * b.purchaseRate)]].map(([k, v]) =>
               `<div class="col-6"><div class="kpi-label">${k}</div><div class="fw-semibold num">${v}</div></div>`).join('')}
