@@ -222,6 +222,6 @@ Json::ok(['data' => [
     'can_adjust' => MenuGate::allowed('Stock Adjustment'),
     'adjust_csrf' => MenuGate::allowed('Stock Adjustment') ? $_SESSION['stock_overview_csrf'] : null,
     'by_category' => $group('category_name'),
-    'by_manufacturer' => array_slice($group('manufacturer_name'), 0, 6),
+    'by_manufacturer' => $group('manufacturer_name'),
     'ledger' => $ledger,
 ]]);

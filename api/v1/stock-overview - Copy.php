@@ -4,6 +4,7 @@ require dirname(__DIR__, 2) . '/middleware/tenant.php';
 require dirname(__DIR__, 2) . '/core/Auth.php';
 require dirname(__DIR__, 2) . '/core/Json.php';
 require dirname(__DIR__, 2) . '/models/Manufacturer.php';
+require_once dirname(__DIR__, 2) . '/core/MenuGate.php';
 
 if (!Auth::check()) {
     Json::error('Not authenticated.', 401);
@@ -12,6 +13,19 @@ if (!Auth::check()) {
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     Json::error('Method not allowed.', 405);
 }
+
+MenuGate::requireLabel('Stock Overview');
+$pdo=Tenant::db();
+if (empty($_SESSION['stock_overview_csrf'])) $_SESSION['stock_overview_csrf']=bin2hex(random_bytes(32));
+if (($_GET['action']??'')==='batches') {
+    $id=(int)($_GET['medicine_id']??0); if($id<=0) Json::error('Choose a medicine.',422);
+    try {
+        $st=$pdo->prepare('SELECT id,medicine_id,batch_no,expiry_date,quantity,reserved,loose_qty,purchase_rate,mrp,location_id FROM batches WHERE medicine_id=? ORDER BY expiry_date,id'); $st->execute([$id]);
+        $data=[]; foreach($st->fetchAll(PDO::FETCH_ASSOC) as $r) $data[]=['id'=>(int)$r['id'],'batch_no'=>(string)$r['batch_no'],'expiry'=>(string)$r['expiry_date'],'quantity'=>(int)$r['quantity'],'reserved'=>(int)$r['reserved'],'loose'=>(int)$r['loose_qty'],'purchase_rate'=>(string)$r['purchase_rate'],'mrp'=>(string)$r['mrp'],'location_id'=>$r['location_id']===null?null:(int)$r['location_id']];
+        Json::ok(['data'=>$data,'today'=>date('Y-m-d')]);
+    } catch(Throwable $e) { error_log('[stock-overview batches] '.$e->getMessage()); Json::error('Batch details are unavailable.',503); }
+}
+if (isset($_GET['action']) && $_GET['action']!=='') Json::error('Unknown request.',422);
 
 /**
  * Stock position, not the stock report.
@@ -112,6 +126,16 @@ function position(array $row): string
     return 'In stock';
 }
 
+// Enrich the unchanged overview view with master details and unexpired batch stock.
+// All queries are tenant-wide; no claim of branch scoping is made.
+try {
+    $master=[];
+    $q=$pdo->query('SELECT id,generic_name,composition,schedule_class,rack,pack_qty,sub_unit,allow_loose_sale,status FROM medicines');
+    foreach($q->fetchAll(PDO::FETCH_ASSOC) as $m) $master[(int)$m['id']]=$m;
+    $available=[];
+    $q=$pdo->query('SELECT medicine_id, SUM(GREATEST(quantity-reserved,0)) AS packs, SUM(GREATEST(loose_qty,0)) AS loose FROM batches WHERE expiry_date>=CURDATE() GROUP BY medicine_id');
+    foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r) $available[(int)$r['medicine_id']]=['packs'=>(int)$r['packs'],'loose'=>(int)$r['loose']];
+} catch (Throwable $e) { error_log('[stock-overview enrichment] '.$e->getMessage()); Json::error('Stock details unavailable. Check schema and database connection.',503); }
 $rows = array_map(function (array $row) {
     $row['qty'] = (float) $row['qty'];
     $row['stock_value'] = (float) $row['stock_value'];
@@ -166,6 +190,16 @@ $group = function (string $field) use ($rows): array {
 $ledger = array_map(fn ($row) => [
     'medicine_id' => (int) $row['medicine_id'],
     'medicine_name' => $row['medicine_name'],
+    'generic_name' => (string)($master[(int)$row['medicine_id']]['generic_name'] ?? ''),
+    'composition' => (string)($master[(int)$row['medicine_id']]['composition'] ?? ''),
+    'schedule' => (string)($master[(int)$row['medicine_id']]['schedule_class'] ?? ''),
+    'rack' => (string)($master[(int)$row['medicine_id']]['rack'] ?? ''),
+    'pack_qty' => (int)($master[(int)$row['medicine_id']]['pack_qty'] ?? 0),
+    'sub_unit' => (string)($master[(int)$row['medicine_id']]['sub_unit'] ?? ''),
+    'allow_loose_sale' => !empty($master[(int)$row['medicine_id']]['allow_loose_sale']),
+    'medicine_status' => (string)($master[(int)$row['medicine_id']]['status'] ?? ''),
+    'sellable_packs' => (int)($available[(int)$row['medicine_id']]['packs'] ?? 0),
+    'sellable_loose' => !empty($master[(int)$row['medicine_id']]['allow_loose_sale']) ? (int)($available[(int)$row['medicine_id']]['loose'] ?? 0) : 0,
     'brand_name' => $row['brand_name'] ?? '',
     'category_name' => $row['category_name'],
     'unit' => $row['unit'],
@@ -178,11 +212,15 @@ $ledger = array_map(fn ($row) => [
     'next_expiry' => $row['next_expiry'] ?? null,
     'next_batch_no' => $row['next_batch_no'] ?? '',
     'stock_value' => $row['stock_value'],
+    'mrp_value' => $row['mrp_value'],
     'position' => $row['position'],
 ], $rows);
 
 Json::ok(['data' => [
     'summary' => $summary,
+    'today' => date('Y-m-d'),
+    'can_adjust' => MenuGate::allowed('Stock Adjustment'),
+    'adjust_csrf' => MenuGate::allowed('Stock Adjustment') ? $_SESSION['stock_overview_csrf'] : null,
     'by_category' => $group('category_name'),
     'by_manufacturer' => array_slice($group('manufacturer_name'), 0, 6),
     'ledger' => $ledger,

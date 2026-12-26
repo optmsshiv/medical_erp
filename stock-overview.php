@@ -36,6 +36,34 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .so-mfg-row { padding:9px 16px; border-bottom:1px solid #edf0f4; }
     .so-mfg-track { height:7px; border-radius:999px; background:#edf4f2; overflow:hidden; margin-top:5px; }
     .so-mfg-bar { height:100%; background:#2e9a7c; border-radius:999px; }
+    .so-medicine-detail { max-width:275px; white-space:normal; overflow-wrap:anywhere; }
+    .so-page-btn { min-width:34px; height:34px; border:1px solid #dce7e3; border-radius:8px; background:#fff; color:#49615a; font-size:12px; font-weight:650; }
+    .so-page-btn:hover:not(:disabled) { background:#eef8f4; color:#087e68; }
+    .so-page-btn[aria-current="page"] { background:#118b73; color:#fff; border-color:#118b73; }
+    .so-page-btn:disabled { opacity:.45; cursor:not-allowed; }
+    .so-page-ellipsis { color:#85928e; padding:0 3px; }
+    .so-size { width:auto; min-width:75px; border-color:#dce7e3; font-size:12px; }
+    .so-analytics { padding:18px; height:100%; }
+    .so-analytics-head { display:flex; justify-content:space-between; align-items:start; gap:8px; margin-bottom:16px; }
+    .so-analytics h3 { margin:0; font-size:.9rem; font-weight:750; color:#182535; }
+    .so-analytics .hint { font-size:.69rem; color:#7c8999; }
+    .so-stack { display:flex; height:23px; border-radius:5px; overflow:hidden; margin:0 0 13px; background:#edf0f3; }
+    .so-segment { display:flex; align-items:center; justify-content:center; overflow:hidden; color:white; font-size:10px; font-weight:700; border-right:1px solid #ffffff80; }
+    .so-cat-row { display:grid; grid-template-columns:minmax(165px, 28%) 1fr; align-items:center; gap:16px; padding:7px 0; }
+    .so-cat-name { display:flex; align-items:center; gap:9px; min-width:0; }
+    .so-icon { flex:0 0 31px; width:31px; height:31px; border-radius:7px; display:grid; place-items:center; font-size:14px; }
+    .so-title { font-size:.73rem; font-weight:700; color:#1d2939; overflow-wrap:anywhere; }
+    .so-share { display:inline-block; border-radius:5px; padding:2px 5px; font-size:.6rem; margin-left:3px; vertical-align:middle; }
+    .so-stat { color:#8491a0; font-size:.63rem; }
+    .so-chart-right { text-align:right; font-size:.72rem; font-weight:700; color:#202e3c; }
+    .so-track { height:8px; border-radius:10px; background:#e8ebef; overflow:hidden; margin-top:5px; }
+    .so-fill { height:100%; border-radius:10px; }
+    .so-donut-wrap { display:flex; justify-content:center; padding:2px 0 15px; }
+    .so-donut { width:166px; height:166px; border-radius:50%; display:grid; place-items:center; }
+    .so-donut-inner { width:112px; height:112px; border-radius:50%; background:white; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+    .so-mfg-list .so-cat-row { grid-template-columns:minmax(145px, 58%) 1fr; gap:8px; padding:6px 0; }
+    .so-insight { margin-top:10px; padding:10px 14px; background:#edf9f6; border:1px solid #ccece3; border-radius:7px; color:#41766d; font-size:.7rem; }
+    @media(max-width:600px) { .so-cat-row { grid-template-columns:minmax(120px, 42%) 1fr; gap:8px; } .so-pager { justify-content:center; } }
     #soAdjustModal .modal-dialog { max-width:530px; }
     #soBatchModal .modal-dialog { max-width:900px; }
     #soAdjustError[hidden] { display:none; }
@@ -62,24 +90,6 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         <div class="row g-3 mb-3" id="soKpis"></div>
 
         <div class="row g-3">
-          <div class="col-lg-7">
-            <div class="card-mf h-100">
-              <div class="card-head">
-                <strong>Stock value by category</strong>
-                <span class="text-2 small ms-auto">Purchase rate × on-hand qty</span>
-              </div>
-              <div id="soCats"></div>
-            </div>
-          </div>
-          <div class="col-lg-5">
-            <div class="card-mf h-100">
-              <div class="card-head">
-                <strong>By manufacturer</strong>
-                <span class="text-2 small ms-auto">Top value</span>
-              </div>
-              <div id="soMfgs"></div>
-            </div>
-          </div>
           <div class="col-12">
             <div class="card-mf">
               <div class="card-head">
@@ -105,10 +115,12 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                   <tbody id="soLedger"></tbody>
                 </table>
               </div>
-              <div class="so-pager"><span class="small text-2" id="soPageInfo">0 of 0</span><div class="d-flex align-items-center gap-2"><span class="small text-2">15 per page</span><button type="button" class="btn btn-light btn-sm" id="soPrev" aria-label="Previous page">Previous</button><span class="small" id="soPageNumber">1 / 1</span><button type="button" class="btn btn-light btn-sm" id="soNext" aria-label="Next page">Next</button></div></div>
+              <div class="so-pager"><span class="small text-2" id="soPageInfo">0 of 0</span><div class="d-flex align-items-center gap-2 flex-wrap"><label class="small text-2" for="soPerPage">Rows per page</label><select class="form-select form-select-sm so-size" id="soPerPage"><option value="15">15</option><option value="30">30</option><option value="50">50</option><option value="100">100</option></select><nav class="d-flex align-items-center gap-1" aria-label="Stock ledger pages"><button type="button" class="so-page-btn" id="soPrev" aria-label="Previous page"><i class="bi bi-chevron-left"></i></button><span id="soPages" class="d-flex align-items-center gap-1"></span><button type="button" class="so-page-btn" id="soNext" aria-label="Next page"><i class="bi bi-chevron-right"></i></button></nav></div></div>
               <div class="small text-2 px-3 pb-3">Available is unexpired, unreserved stock; tablet/capsule totals use current pack settings. Summary counts use existing on-hand rules and can include expired stock or omit loose stock; the position badge also considers current available quantities. Cost / MRP values cover recorded sealed packs on hand, including expired batches, but exclude loose stock. Actual sealed boxes are not tracked.</div>
             </div>
           </div>
+          <div class="col-lg-8"><section class="card-mf so-analytics"><div class="so-analytics-head"><div><h3>Stock Value by Category</h3><div class="hint">Purchase rate × on-hand qty · <span id="soCategoryTotal">Total: —</span></div></div><span class="hint">Value breakdown</span></div><div id="soCats"></div></section><div class="so-insight" id="soInsight" hidden></div></div>
+          <div class="col-lg-4"><section class="card-mf so-analytics"><div class="so-analytics-head"><div><h3>By Manufacturer</h3><div class="hint">Top contributors by inventory value</div></div><span class="hint">Top 6 Manufacturers</span></div><div id="soMfgs"></div></section></div>
         </div>
       </main>
     </div>
@@ -164,24 +176,41 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         else if(loose>0) second=` + ${count(loose,sub||'loose units')} loose`;
         return `<div class="fw-semibold num">${count(packs,r.unit)}${second}</div><div class="so-muted">Packs: Not tracked${String(r.medicine_status||'').toLowerCase()==='inactive'?' · Inactive medicine':''}</div>`;
       }
+      const palette=['#138b74','#269aa3','#2aab8d','#65cba2','#6057dc','#efbb36','#fa8b43','#e86b71','#9e56cc','#448fda','#a0a9b6'];
+      const chartValue=x=>Math.max(0,Number(x.stock_value)||0);
+      const share=(v,total)=>total>0?(v/total*100).toFixed(1)+'%':'0.0%';
       function cards(data){const a=data.summary||{},rows=[['Medicines',a.medicines,'capsule','primary'],['On hand',a.qty,'box-seam','info'],['Stock value',fmt(a.stock_value),'currency-rupee','success'],['MRP value',fmt(a.mrp_value),'tag','primary'],['Low',a.low,'exclamation-triangle','warning'],['Out',a.out,'x-circle','danger'],['Near expiry',a.near_expiry,'calendar2-x','warning'],['Expired',a.expired,'calendar-x','danger']];
-        $('#soKpis').innerHTML=rows.map(([name,value,icon,color])=>`<div class="col-6 col-md-3"><div class="card-mf kpi-card"><div class="kpi-icon tone-${color}"><i class="bi bi-${icon}"></i></div><div><div class="kpi-label">${name}</div><div class="kpi-value num">${typeof value==='number'?MF.num(value):value??'—'}</div></div></div></div>`).join('');
-        const bar=(rows,id,empty)=>{const max=Math.max(1,...rows.map(x=>Number(x.stock_value)||0));$(id).innerHTML=rows.length?rows.map(x=>{const v=Math.max(0,Number(x.stock_value)||0),percent=Math.min(100,Math.round(v/max*100));return `<div class="so-mfg-row"><div class="d-flex justify-content-between gap-2"><strong>${esc(x.name)}</strong><span class="num">${fmt(v)}</span></div><div class="so-mfg-track"><div class="so-mfg-bar" style="width:${percent}%"></div></div><div class="so-muted mt-1">${MF.num(x.medicines)} medicines</div></div>`;}).join(''):`<div class="empty-state">${empty}</div>`;};
-        bar(data.by_category||[],'#soCats','No category stock yet.');bar(data.by_manufacturer||[],'#soMfgs','No manufacturer stock yet.');
+        $('#soKpis').innerHTML=rows.map(([name,value,icon,color])=>`<div class="col-6 col-md-3"><div class="card-mf kpi-card"><div class="kpi-icon tone-${color}"><i class="bi bi-${color==='warning'?'exclamation-triangle':icon}"></i></div><div><div class="kpi-label">${name}</div><div class="kpi-value num">${typeof value==='number'?MF.num(value):value??'—'}</div></div></div></div>`).join('');
+        const categories=data.by_category||[],manufacturers=data.by_manufacturer||[];
+        const total=categories.reduce((n,x)=>n+chartValue(x),0), max=Math.max(0,...categories.map(chartValue));
+        $('#soCategoryTotal').textContent='Total: '+fmt(total);
+        const catRows=categories.map((x,i)=>{const v=chartValue(x),c=palette[i%palette.length];return `<div class="so-cat-row"><div class="so-cat-name"><span class="so-icon" style="background:${c}20;color:${c}"><i class="bi bi-capsule"></i></span><div><div class="so-title">${esc(x.name)} <span class="so-share" style="background:${c}20;color:${c}">${share(v,total)} share</span></div><div class="so-stat">${MF.num(x.medicines)} medicines · ${MF.num(x.qty)} on hand</div></div></div><div class="so-chart-right">${fmt(v)}<div class="so-track"><div class="so-fill" style="width:${max?v/max*100:0}%;background:${c}"></div></div></div></div>`;}).join('');
+        const stack=total>0?`<div class="so-stack" aria-label="Category shares">${categories.map((x,i)=>{const pct=chartValue(x)/total*100;return `<div class="so-segment" title="${esc(x.name)}: ${share(chartValue(x),total)}" style="width:${pct}%;background:${palette[i%palette.length]}">${pct>=5?share(chartValue(x),total):''}</div>`;}).join('')}</div>`:'';
+        $('#soCats').innerHTML=categories.length?stack+catRows:'<div class="empty-state">No category stock yet.</div>';
+        const allTotal=manufacturers.reduce((n,x)=>n+chartValue(x),0), top=manufacturers.slice(0,6), other=manufacturers.slice(6), list=top.map((x,i)=>({...x,color:palette[i]}));
+        if(other.length)list.push({name:'Other Manufacturers ('+other.length+')',medicines:other.reduce((n,x)=>n+(Number(x.medicines)||0),0),stock_value:other.reduce((n,x)=>n+chartValue(x),0),color:'#a0a9b6'});
+        let progress=0;const stops=list.map(x=>{const start=progress;progress+=allTotal?chartValue(x)/allTotal*100:0;return `${x.color} ${start}% ${progress}%`;}).join(',');
+        const topTotal=top.reduce((n,x)=>n+chartValue(x),0), maxM=Math.max(0,...list.map(chartValue));
+        const donut=`<div class="so-donut-wrap"><div class="so-donut" role="img" aria-label="Manufacturer shares by stock value" style="background:${allTotal?'conic-gradient('+stops+')':'#e8ebef'}"><div class="so-donut-inner"><strong>${fmt(topTotal)}</strong><span class="so-stat">Top 6 total</span>${top.length?`<span class="so-stat mt-2">Top: ${esc(top[0].name)}<br>(${share(chartValue(top[0]),allTotal)})</span>`:''}</div></div></div>`;
+        const mrows=list.map((x,i)=>{const v=chartValue(x);return `<div class="so-cat-row"><div class="so-cat-name"><span class="so-icon" style="background:${x.color}20;color:${x.color}">${i<6?'#'+(i+1):'•'}</span><div><div class="so-title">${esc(x.name)}</div><div class="so-stat">${MF.num(x.medicines)} medicines · ${share(v,allTotal)} share</div></div></div><div class="so-chart-right">${fmt(v)}<div class="so-track"><div class="so-fill" style="width:${maxM?v/maxM*100:0}%;background:${x.color}"></div></div></div></div>`;}).join('');
+        $('#soMfgs').innerHTML=manufacturers.length?donut+`<div class="so-mfg-list">${mrows}</div>`:'<div class="empty-state">No manufacturer stock yet.</div>';
+        if(total>0 && categories.length && allTotal>0 && top.length){$('#soInsight').hidden=false;$('#soInsight').innerHTML=`<i class="bi bi-lightbulb me-1"></i> <strong>Capital insights:</strong> ${esc(categories[0].name)} (${share(chartValue(categories[0]),total)}) and ${esc(top[0].name)} (${share(chartValue(top[0]),allTotal)}) have the highest recorded stock values in their groups.`;}else $('#soInsight').hidden=true;
       }
+      function pageItems(page,pages){const set=new Set([1,2,pages,page-1,page,page+1].filter(n=>n>=1&&n<=pages));const a=[...set].sort((x,y)=>x-y),result=[];a.forEach((n,i)=>{if(i && n-a[i-1]>1)result.push(null);result.push(n);});return result;}
       function renderRows(){
         if(!S.data)return;const all=S.data.ledger||[], pages=Math.max(1,Math.ceil(all.length/S.per));S.page=Math.min(Math.max(S.page,1),pages);const start=(S.page-1)*S.per,rows=all.slice(start,start+S.per);
-        $('#soLedger').innerHTML=rows.length?rows.map(r=>{const id=Number(r.medicine_id),pieces=[r.generic_name,r.composition].map(x=>String(x||'').trim()).filter((x,i,a)=>x && a.findIndex(y=>y.toLowerCase()===x.toLowerCase())===i);return `<tr>
-          <td><div class="so-main"><strong>${esc(r.medicine_name)}</strong>${schedule(r.schedule)}</div><div class="so-muted">${pieces.length?pieces.map(esc).join(' · '):'Salt / composition not recorded'}</div><div class="so-cat">${esc(r.category_name||'Unassigned')}</div></td>
+        $('#soLedger').innerHTML=rows.length?rows.map(r=>{const id=Number(r.medicine_id),detail=String(r.composition||'').trim()||String(r.generic_name||'').trim();return `<tr>
+          <td><div class="so-main"><strong>${esc(r.medicine_name)}</strong>${schedule(r.schedule)}</div><div class="so-muted so-medicine-detail">${detail?esc(detail):'Salt / composition not recorded'}</div><div class="so-cat">${esc(r.category_name||'Unassigned')}</div></td>
           <td>${r.rack?esc(r.rack):'<span class="so-muted">Not recorded</span>'}</td><td>${expiryCell(r)}</td><td class="text-end">${available(r)}</td>
           <td class="text-end num">${MF.num(r.reserved)}</td><td class="text-end num">${MF.num(r.damaged)}</td>
           <td class="text-end so-layers"><div>Cost: <strong>${fmt(r.purchase_rate)}</strong></div><div class="so-muted">MRP: ${fmt(r.mrp)}</div></td>
           <td class="text-end so-layers"><div>Cost: <strong>${fmt(r.stock_value)}</strong></div><div class="so-muted">MRP: ${fmt(r.mrp_value)}</div></td>
           <td><div class="d-flex align-items-center gap-1 flex-wrap">${MF.badge(esc(positionLabel(r)),tone(positionLabel(r)))}<button type="button" class="so-action" data-view="${id}" title="View batches" aria-label="View batches for ${esc(r.medicine_name)}"><i class="bi bi-eye"></i></button><button type="button" class="so-action" data-adjust="${id}" title="Adjust stock" aria-label="Adjust stock for ${esc(r.medicine_name)}" ${S.data.can_adjust?'':'disabled'}><i class="bi bi-sliders"></i></button></div></td></tr>`;}).join(''):'<tr><td colspan="9"><div class="empty-state">No stock records.</div></td></tr>';
-        $('#soPageInfo').textContent=all.length?`${start+1}–${Math.min(start+S.per,all.length)} of ${all.length} medicines`:'0 of 0 medicines';$('#soPageNumber').textContent=`${S.page} / ${pages}`;$('#soPrev').disabled=S.page===1;$('#soNext').disabled=S.page===pages;
+        $('#soPageInfo').textContent=all.length?`${start+1}–${Math.min(start+S.per,all.length)} of ${all.length} medicines`:'0 of 0 medicines';$('#soPages').innerHTML=pageItems(S.page,pages).map(n=>n===null?'<span class="so-page-ellipsis">…</span>':`<button type="button" class="so-page-btn" data-page-number="${n}" aria-label="Page ${n}" ${n===S.page?'aria-current="page"':''}>${n}</button>`).join('');$('#soPrev').disabled=S.page===1;$('#soNext').disabled=S.page===pages;
       }
       async function load(){const r=await MF.Api.get('stock-overview.php');if(!r.data || !Array.isArray(r.data.ledger))throw Error('Invalid stock response.');S.data=r.data;cards(S.data);renderRows();}
       $('#soPrev').addEventListener('click',()=>{S.page--;renderRows();});$('#soNext').addEventListener('click',()=>{S.page++;renderRows();});
+      $('#soPages').addEventListener('click',e=>{const b=e.target.closest('[data-page-number]');if(b){S.page=Number(b.dataset.pageNumber);renderRows();}});$('#soPerPage').addEventListener('change',e=>{S.per=Number(e.target.value)||15;S.page=1;renderRows();});
       async function getBatches(id){const r=await MF.Api.get('stock-overview.php?action=batches&medicine_id='+encodeURIComponent(id));if(!Array.isArray(r.data))throw Error('Invalid batch response.');return r.data;}
       async function openBatches(row){const seq=++S.viewSeq;$('#soBatchTitle').textContent='Batches · '+row.medicine_name;$('#soBatchContent').textContent='Loading…';bootstrap.Modal.getOrCreateInstance($('#soBatchModal')).show();try {const rows=await getBatches(row.medicine_id);if(seq!==S.viewSeq)return;$('#soBatchContent').innerHTML=rows.length?`<div class="table-responsive"><table class="table table-sm"><thead><tr><th>Batch</th><th>Expiry</th><th>On hand</th><th>Reserved</th><th>Loose</th><th>Cost</th><th>MRP</th><th>Location ID</th></tr></thead><tbody>${rows.map(b=>`<tr><td>${esc(b.batch_no)}</td><td>${esc(b.expiry||'—')}</td><td>${MF.num(b.quantity)}</td><td>${MF.num(b.reserved)}</td><td>${MF.num(b.loose)}</td><td>${fmt(b.purchase_rate)}</td><td>${fmt(b.mrp)}</td><td>${b.location_id===null?'Unassigned':esc(b.location_id)}</td></tr>`).join('')}</tbody></table></div>`:'No batches found.';}catch(e){if(seq===S.viewSeq)$('#soBatchContent').textContent=e.message||'Could not load batches.';}}
       function lockAdjust(on){$('#soAdjustFields').disabled=on;$('#soAdjustModal').querySelectorAll('[data-bs-dismiss="modal"]').forEach(x=>x.disabled=on);}
