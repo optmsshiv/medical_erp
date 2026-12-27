@@ -70,7 +70,17 @@
       .psc-foot { display:flex; align-items:center; justify-content:space-between; border-top:1px solid #edf0f3; padding:15px 23px; gap:12px; }
       .psc-confirm { background:#087b68; border:1px solid #087b68; color:#fff; border-radius:8px; padding:9px 15px; font-weight:700; }
       .psc-confirm:hover { background:#076353; color:#fff; } .psc-note { font-size:.67rem; color:#78899a; margin-top:9px; }
-      .pos-sub-confirmed { display:inline-flex; align-items:center; gap:4px; color:#806020; background:#fff7e2; border:1px solid #f1e3b9; border-radius:6px; padding:2px 6px; font-size:.65rem; font-weight:650; line-height:1.35; vertical-align:middle; overflow-wrap:anywhere; }
+      .pos-sub-footer td { padding:0 10px 10px!important; border-top:0!important; }
+      .pos-sub-footer-inner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 14px; background:#f3f8f6; border:1px solid #dcece5; border-radius:7px; padding:7px 10px; font-size:.7rem; color:#467267; }
+      .pos-sub-footer-label { display:inline-flex; align-items:center; gap:5px; min-width:0; overflow-wrap:anywhere; }
+      .pos-sub-details-btn { display:inline-flex; align-items:center; gap:5px; border:0; padding:2px 0; background:none; color:#087c66; font-size:.7rem; font-weight:750; text-align:left; }
+      .pos-sub-details-btn:hover { text-decoration:underline; }
+      .psc-detail-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+      .psc-detail-card { padding:14px; border:1px solid #e2eae7; background:#f8fbfa; border-radius:9px; overflow-wrap:anywhere; }
+      .psc-detail-card strong { display:block; color:#1f2937; margin:5px 0; }
+      .psc-detail-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:14px; margin-top:14px; border-radius:9px; background:#f2f5f7; font-size:.76rem; }
+      @media(max-width:620px) { .psc-detail-pair,.psc-detail-meta { grid-template-columns:1fr; } }
+
       .pos-cart-name-line { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
       @media(max-width:620px) { .psc-comparison { grid-template-columns:1fr; gap:16px; } .psc-arrow { top:50%; } .psc-context { grid-template-columns:1fr; gap:9px; } .psc-head,.psc-body,.psc-foot { padding-left:16px; padding-right:16px; } }
       .pos-held {
@@ -1014,17 +1024,33 @@
     const rate=subMasterRate(local), label=pair.unit ? MF.esc(pair.unit) : 'sale unit', rateText=rate===null?'Not recorded':MF.fmt(rate,2)+' / '+label;
     const sch=schedule ? `<span class="psc-sch">${MF.esc(/^schedule\s/i.test(schedule)?schedule:'Schedule '+schedule)}</span>` : '';
     const chip=isTarget?subPriceChip(otherLocal,local,otherPair,pair):'';
-    return `<section class="psc-card ${isTarget?'target':'source'}"><span class="psc-tag">${isTarget?'APPROVED SUBSTITUTE':'INSTEAD OF'}</span><div class="psc-name">${name}${sch}</div><div class="psc-compose">${composition}</div><div class="psc-meta">Form: <strong>${form}</strong><br>Master retail: <strong>${rateText}</strong><br>${stock} <span class="text-2">after cart</span></div>${chip}</section>`;
+    return `<section class="psc-card ${isTarget?'target':'source'}"><span class="psc-tag">${isTarget?'APPROVED SUBSTITUTE':'INSTEAD OF'}</span><div class="psc-name">${name}${sch}</div><div class="psc-compose">${composition}</div><div class="psc-meta">Form: <strong>${form}</strong> · Rate: <strong>${rateText}</strong><br>${stock} <span class="text-2">after cart</span></div>${chip}</section>`;
   }
   function showSubstitutionReview(d,contextLabels) {
     return new Promise((resolve) => {
       const source=MF.med(d.source.id),target=MF.med(d.target.id),el=document.createElement('div');el.className='modal fade';el.tabIndex=-1;el.setAttribute('aria-labelledby','posSubReviewTitle');el.setAttribute('aria-hidden','true');
-      el.innerHTML=`<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable psc-dialog"><div class="modal-content"><div class="psc-head"><span class="psc-icon"><i class="bi bi-arrow-left-right"></i></span><h5 class="psc-heading" id="posSubReviewTitle">Confirm Substitution</h5><span class="psc-verification">Pharmacist verification</span><button type="button" class="btn-close ms-auto" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body psc-body"><div class="psc-comparison">${subCompareCard(d.source,source,false,d.target,target)}<span class="psc-arrow" aria-hidden="true"><i class="bi bi-arrow-left-right"></i></span>${subCompareCard(d.target,target,true,d.source,source)}</div><div class="psc-note">Availability is a local snapshot after this cart. Master retail rates are indicative; the batch sale price may differ.</div><div class="psc-context"><div><strong>Customer</strong><span>${MF.esc(contextLabels.customer)}</span></div><div><strong>Doctor</strong><span>${MF.esc(contextLabels.doctor)}</span></div><div><strong>Prescription</strong><span>${MF.esc(contextLabels.prescription)}</span></div></div><div class="psc-warning"><i class="bi bi-shield-fill-exclamation"></i><div><strong>Before you continue</strong>Check the prescription, patient, formulation, strength, dosage form, route and release.</div></div></div><div class="psc-foot"><button type="button" class="btn btn-light-mf" data-bs-dismiss="modal">Cancel</button><button type="button" class="psc-confirm" data-psc-confirm>Confirm and add <i class="bi bi-arrow-up-right ms-1"></i></button></div></div></div>`;
+      el.innerHTML=`<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable psc-dialog"><div class="modal-content"><div class="psc-head"><span class="psc-icon"><i class="bi bi-arrow-left-right"></i></span><h5 class="psc-heading" id="posSubReviewTitle">Confirm Substitution</h5><span class="psc-verification">Pharmacist verification</span><button type="button" class="btn-close ms-auto" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body psc-body"><div class="psc-comparison">${subCompareCard(d.source,source,false,d.target,target)}<span class="psc-arrow" aria-hidden="true"><i class="bi bi-arrow-left-right"></i></span>${subCompareCard(d.target,target,true,d.source,source)}</div><div class="psc-note">Availability is a local snapshot after this cart. Rates and price comparison use indicative master retail prices; the batch sale price may differ.</div><div class="psc-context"><div><strong>Customer</strong><span>${MF.esc(contextLabels.customer)}</span></div><div><strong>Doctor</strong><span>${MF.esc(contextLabels.doctor)}</span></div><div><strong>Prescription</strong><span>${MF.esc(contextLabels.prescription)}</span></div></div><div class="psc-warning"><i class="bi bi-shield-fill-exclamation"></i><div><strong>Before you continue</strong>Check the prescription, patient, formulation, strength, dosage form, route and release.</div></div></div><div class="psc-foot"><button type="button" class="btn btn-light-mf" data-bs-dismiss="modal">Cancel</button><button type="button" class="psc-confirm" data-psc-confirm>Confirm and add <i class="bi bi-arrow-up-right ms-1"></i></button></div></div></div>`;
       document.body.appendChild(el);let accepted=false; const modal=bootstrap.Modal.getOrCreateInstance(el,{backdrop:'static',keyboard:true});
       el.querySelector('[data-psc-confirm]').addEventListener('click',()=>{accepted=true;modal.hide();});
       el.addEventListener('hidden.bs.modal',()=>{modal.dispose();el.remove();resolve(accepted);},{once:true});
       try { modal.show(); } catch(e) { modal.dispose();el.remove();resolve(false);MF.toast('Unable to open substitution review.', 'err', 'Substitutes'); }
     });
+  }
+  function showSubstitutionDetails(line) {
+    if (!line || !line.substitute || !line.substitute.eventId || !line.substitute.sourceId || !line.medId) return;
+    const params = new URLSearchParams({event_id:String(line.substitute.eventId),source_id:String(line.substitute.sourceId),target_id:String(line.medId)});
+    const el=document.createElement('div');el.className='modal fade';el.tabIndex=-1;el.setAttribute('aria-labelledby','posSubDetailsTitle');el.setAttribute('aria-hidden','true');
+    el.innerHTML=`<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable psc-dialog"><div class="modal-content"><div class="psc-head"><span class="psc-icon"><i class="bi bi-arrow-left-right"></i></span><h5 class="psc-heading" id="posSubDetailsTitle">Substitution details</h5><button type="button" class="btn-close ms-auto" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body psc-body" data-sub-details-body role="status">Loading confirmation details…</div><div class="psc-foot"><span></span><button type="button" class="btn btn-light-mf" data-bs-dismiss="modal">Close</button></div></div></div>`;
+    document.body.appendChild(el); const modal=bootstrap.Modal.getOrCreateInstance(el); let alive=true;
+    el.addEventListener('hidden.bs.modal',()=>{alive=false;modal.dispose();el.remove();},{once:true});
+    try {modal.show();} catch (_) {modal.dispose();el.remove();MF.toast('Could not open substitution details.','err','Substitutes');return;}
+    const body=el.querySelector('[data-sub-details-body]');
+    MF.Api.get('substitution-confirmation.php?'+params.toString()).then(res=>{
+      if(!alive)return;const d=res && res.data; if(!d || !d.source || !d.target)throw Error('Confirmation details unavailable.');
+      const details=(title,m)=>`<section class="psc-detail-card"><div class="small text-2">${MF.esc(title)}</div><strong>${MF.esc(m.name||'Not recorded')}</strong><div class="small text-2">${MF.esc(m.composition||'Composition not recorded')}</div><div class="small text-2">Form: ${MF.esc(m.form||'Not recorded')} · Schedule: ${MF.esc(m.schedule||'Not recorded')}</div></section>`;
+      const id=v=>v?'#'+MF.esc(v):'Not recorded';
+      body.innerHTML=`<p class="small text-2">Recorded details at pharmacist confirmation. Current eligibility is rechecked when completing the sale.</p><div class="psc-detail-pair">${details('Instead of',d.source)}${details('Confirmed alternative',d.target)}</div><div class="psc-detail-meta"><div><strong>Confirmed by</strong><br>${MF.esc(d.confirmed_by||'Not recorded')}</div><div><strong>Confirmed at</strong><br>${MF.esc(d.confirmed_at||'Not recorded')}</div><div><strong>Customer ID</strong><br>${id(d.customer_id)}</div><div><strong>Doctor ID</strong><br>${id(d.doctor_id)}</div><div><strong>Prescription ID</strong><br>${id(d.prescription_id)}</div></div>`;
+    }).catch(err=>{if(alive)body.textContent=err.message||'Confirmation details are unavailable. Try again.';});
   }
   let subConfirmBusy=false;
   async function addApprovedSub(source,target,unit='pack') {
@@ -1269,7 +1295,7 @@
             const c = calcLine(l);
             return `<tr data-ki="${i}" tabindex="-1" title="Click to select line for keyboard editing">
               <td style="min-width:170px">
-                <div class="td-title pos-cart-name-line"><span>${MF.esc(med.name)}</span>${rxSchedule(med) ? `<span class="pos-sch ${rxSchedule(med).toLowerCase()}" title="Schedule ${MF.esc(rxSchedule(med))}">${MF.esc(rxSchedule(med))}</span>` : ''}${l.substitute && l.substitute.eventId ? `<span class="pos-sub-confirmed"><i class="bi bi-arrow-left-right" aria-hidden="true"></i>Substitute for ${MF.esc(l.substitute.sourceName || (MF.med(l.substitute.sourceId) || {}).name || 'medicine #'+l.substitute.sourceId)} · pharmacist confirmed</span>` : ''}</div>
+                <div class="td-title pos-cart-name-line"><span>${MF.esc(med.name)}</span>${rxSchedule(med) ? `<span class="pos-sch ${rxSchedule(med).toLowerCase()}" title="Schedule ${MF.esc(rxSchedule(med))}">${MF.esc(rxSchedule(med))}</span>` : ''}</div>
                 <div class="td-sub num">B: ${b.batchNo} · Exp ${MF.fmtMonthYear(b.expiry)} · GST ${med.gst}%${l.unit === 'loose' ? ` · Loose` : ''}${l.kind === 'wholesale' ? '<span class="pos-ws">WS</span>' : ''}</div>
               </td>
               <td class="text-center">
@@ -1287,11 +1313,14 @@
               </td>
               <td class="text-end num fw-semibold" data-line-net>${MF.fmt(c.net, 2)}</td>
               <td><button class="btn btn-icon btn-light-mf text-danger" data-a="rm" data-i="${i}" title="Remove"><i class="bi bi-trash3"></i></button></td>
-            </tr>`;
+            </tr>${l.substitute && l.substitute.eventId ? `<tr class="pos-sub-footer"><td colspan="6"><div class="pos-sub-footer-inner"><span class="pos-sub-footer-label"><i class="bi bi-arrow-left-right" aria-hidden="true"></i>Substitute for ${MF.esc(l.substitute.sourceName || (MF.med(l.substitute.sourceId) || {}).name || 'medicine #'+l.substitute.sourceId)}</span><button type="button" class="pos-sub-details-btn" data-sub-details="${i}"><i class="bi bi-eye" aria-hidden="true"></i>View substitution details</button></div></td></tr>` : ''}`;
           }).join('')}
           </tbody>
         </table>
         </div>`;
+      box.querySelectorAll('[data-sub-details]').forEach((el) => el.addEventListener('click', () => {
+        const line=state.cart[Number(el.dataset.subDetails)]; if(line)showSubstitutionDetails(line);
+      }));
       box.querySelectorAll('[data-a]').forEach((el) => {
         if (el.dataset.a === 'disc') {
           // Update in place while typing: replacing the cart DOM here would steal
