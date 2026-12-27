@@ -70,10 +70,14 @@
       .psc-foot { display:flex; align-items:center; justify-content:space-between; border-top:1px solid #edf0f3; padding:15px 23px; gap:12px; }
       .psc-confirm { background:#087b68; border:1px solid #087b68; color:#fff; border-radius:8px; padding:9px 15px; font-weight:700; }
       .psc-confirm:hover { background:#076353; color:#fff; } .psc-note { font-size:.67rem; color:#78899a; margin-top:9px; }
-      .pos-sub-footer td { padding:0 10px 10px!important; border-top:0!important; }
-      .pos-sub-footer-inner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 14px; background:#f3f8f6; border:1px solid #dcece5; border-radius:7px; padding:7px 10px; font-size:.7rem; color:#467267; }
-      .pos-sub-footer-label { display:inline-flex; align-items:center; gap:5px; min-width:0; overflow-wrap:anywhere; }
-      .pos-sub-details-btn { display:inline-flex; align-items:center; gap:5px; border:0; padding:2px 0; background:none; color:#087c66; font-size:.7rem; font-weight:750; text-align:left; }
+      #posCartBody .table-mf > tbody > tr.pos-sub-main > td,
+      #posCartBody .table-mf > tbody > tr.pos-sub-meta-row > td { background:#e5f3fa !important; --bs-table-bg:#e5f3fa; --bs-table-accent-bg:transparent; box-shadow:none; }
+      #posCartBody .table-mf > tbody > tr.pos-sub-main > td { border-bottom:0!important; padding-bottom:5px; }
+      #posCartBody .table-mf > tbody > tr.pos-sub-main.is-kb > td:first-child { box-shadow:inset 3px 0 0 #176b5b; }
+      #posCartBody .table-mf > tbody > tr.pos-sub-meta-row > td { padding:2px 10px 10px!important; border-top:0!important; }
+      .pos-sub-meta-inner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 14px; font-size:.7rem; }
+      .pos-sub-meta-badge { display:inline-flex; align-items:center; gap:5px; min-width:0; max-width:100%; overflow-wrap:anywhere; background:#d9edf8; border:1px solid #b5d5e8; border-radius:999px; padding:4px 9px; color:#315d72; }
+      .pos-sub-details-btn { display:inline-flex; align-items:center; gap:5px; border:0; padding:3px 0; background:none; color:#075d5b; font-size:.7rem; font-weight:750; text-align:left; }
       .pos-sub-details-btn:hover { text-decoration:underline; }
       .psc-detail-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
       .psc-detail-card { padding:14px; border:1px solid #e2eae7; background:#f8fbfa; border-radius:9px; overflow-wrap:anywhere; }
@@ -1293,7 +1297,7 @@
             const med = MF.med(l.medId);
             const b = D.batches.find((x) => x.id === l.batchId);
             const c = calcLine(l);
-            return `<tr data-ki="${i}" tabindex="-1" title="Click to select line for keyboard editing">
+            return `<tr class="${l.substitute && l.substitute.eventId ? 'pos-sub-main' : ''}" data-ki="${i}" tabindex="-1" title="Click to select line for keyboard editing">
               <td style="min-width:170px">
                 <div class="td-title pos-cart-name-line"><span>${MF.esc(med.name)}</span>${rxSchedule(med) ? `<span class="pos-sch ${rxSchedule(med).toLowerCase()}" title="Schedule ${MF.esc(rxSchedule(med))}">${MF.esc(rxSchedule(med))}</span>` : ''}</div>
                 <div class="td-sub num">B: ${b.batchNo} · Exp ${MF.fmtMonthYear(b.expiry)} · GST ${med.gst}%${l.unit === 'loose' ? ` · Loose` : ''}${l.kind === 'wholesale' ? '<span class="pos-ws">WS</span>' : ''}</div>
@@ -1313,7 +1317,7 @@
               </td>
               <td class="text-end num fw-semibold" data-line-net>${MF.fmt(c.net, 2)}</td>
               <td><button class="btn btn-icon btn-light-mf text-danger" data-a="rm" data-i="${i}" title="Remove"><i class="bi bi-trash3"></i></button></td>
-            </tr>${l.substitute && l.substitute.eventId ? `<tr class="pos-sub-footer"><td colspan="6"><div class="pos-sub-footer-inner"><span class="pos-sub-footer-label"><i class="bi bi-arrow-left-right" aria-hidden="true"></i>Substitute for ${MF.esc(l.substitute.sourceName || (MF.med(l.substitute.sourceId) || {}).name || 'medicine #'+l.substitute.sourceId)}</span><button type="button" class="pos-sub-details-btn" data-sub-details="${i}"><i class="bi bi-eye" aria-hidden="true"></i>View substitution details</button></div></td></tr>` : ''}`;
+            </tr>${l.substitute && l.substitute.eventId ? `<tr class="pos-sub-meta-row"><td colspan="6"><div class="pos-sub-meta-inner"><span class="pos-sub-meta-badge"><i class="bi bi-arrow-left-right" aria-hidden="true"></i>Substitute for ${MF.esc(l.substitute.sourceName || (MF.med(l.substitute.sourceId) || {}).name || 'medicine #'+l.substitute.sourceId)}</span><button type="button" class="pos-sub-details-btn" data-sub-details="${i}"><i class="bi bi-eye" aria-hidden="true"></i>View substitution details</button></div></td></tr>` : ''}`;
           }).join('')}
           </tbody>
         </table>

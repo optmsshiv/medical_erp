@@ -41,6 +41,48 @@
     const st = document.createElement('style');
     st.id = 'pos-btn-styles';
     st.textContent = `
+      .psc-dialog { max-width:860px; }
+      .psc-dialog .modal-content { border:0; border-radius:16px; overflow:hidden; box-shadow:0 20px 65px rgba(14,32,42,.24); }
+      .psc-head { padding:19px 23px; border-bottom:1px solid #edf0f3; display:flex; align-items:center; gap:12px; }
+      .psc-icon { display:grid; place-items:center; flex:0 0 38px; height:38px; border-radius:10px; background:#f0e8fc; color:#8447bd; font-size:1.1rem; }
+      .psc-heading { font-size:1rem; font-weight:800; color:#1e293b; margin:0; }
+      .psc-verification { color:#8a4cb4; background:#f1e8fa; padding:4px 9px; border-radius:999px; font-size:.65rem; font-weight:750; }
+      .psc-body { padding:20px 23px 22px; }
+      .psc-comparison { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; position:relative; }
+      .psc-card { min-width:0; border:1px solid; border-radius:10px; padding:16px 15px; }
+      .psc-card.source { background:#fff5f4; border-color:#f2d4d1; }
+      .psc-card.target { background:#f0fbf5; border-color:#ccebd8; }
+      .psc-tag { display:inline-block; padding:4px 8px; border-radius:999px; font-size:.61rem; letter-spacing:.02em; font-weight:800; }
+      .psc-card.source .psc-tag { color:#ad5554; background:#fae3e0; }
+      .psc-card.target .psc-tag { color:#23815f; background:#d8f2e4; }
+      .psc-name { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:10px; font-size:.92rem; font-weight:800; color:#1f2937; overflow-wrap:anywhere; }
+      .psc-sch { display:inline-flex; border-radius:999px; background:#f1e8fa; color:#844caf; padding:3px 7px; font-size:.62rem; font-weight:750; }
+      .psc-compose { color:#64778a; font-size:.75rem; line-height:1.5; margin-top:5px; overflow-wrap:anywhere; }
+      .psc-meta { color:#556575; font-size:.71rem; line-height:1.7; margin-top:9px; overflow-wrap:anywhere; }
+      .psc-price { display:inline-flex; align-items:center; gap:4px; color:#1a7a58; background:#d6f2e2; padding:4px 9px; border-radius:999px; font-size:.68rem; font-weight:750; margin-top:8px; }
+      .psc-price.dearer { color:#985a12; background:#fff0d6; } .psc-price.same { color:#496579; background:#e7eff5; }
+      .psc-arrow { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); display:grid; place-items:center; width:38px; height:38px; border:3px solid #fff; border-radius:50%; color:#fff; background:#108e74; box-shadow:0 3px 10px #174d3c2c; z-index:1; }
+      .psc-context { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; background:#f0f3f6; padding:15px; border-radius:9px; margin-top:16px; }
+      .psc-context strong { display:block; color:#27374a; font-size:.72rem; margin-bottom:3px; }
+      .psc-context span { display:block; color:#64748b; font-size:.76rem; overflow-wrap:anywhere; }
+      .psc-warning { display:flex; align-items:flex-start; gap:10px; color:#6d5322; background:#fff8e9; border:1px solid #f0dfb7; border-radius:9px; padding:13px 15px; margin-top:14px; font-size:.75rem; line-height:1.5; }
+      .psc-warning i { font-size:1rem; color:#b07b17; } .psc-warning strong { display:block; margin-bottom:3px; }
+      .psc-foot { display:flex; align-items:center; justify-content:space-between; border-top:1px solid #edf0f3; padding:15px 23px; gap:12px; }
+      .psc-confirm { background:#087b68; border:1px solid #087b68; color:#fff; border-radius:8px; padding:9px 15px; font-weight:700; }
+      .psc-confirm:hover { background:#076353; color:#fff; } .psc-note { font-size:.67rem; color:#78899a; margin-top:9px; }
+      .pos-sub-footer td { padding:0 10px 10px!important; border-top:0!important; }
+      .pos-sub-footer-inner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 14px; background:#f3f8f6; border:1px solid #dcece5; border-radius:7px; padding:7px 10px; font-size:.7rem; color:#467267; }
+      .pos-sub-footer-label { display:inline-flex; align-items:center; gap:5px; min-width:0; overflow-wrap:anywhere; }
+      .pos-sub-details-btn { display:inline-flex; align-items:center; gap:5px; border:0; padding:2px 0; background:none; color:#087c66; font-size:.7rem; font-weight:750; text-align:left; }
+      .pos-sub-details-btn:hover { text-decoration:underline; }
+      .psc-detail-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+      .psc-detail-card { padding:14px; border:1px solid #e2eae7; background:#f8fbfa; border-radius:9px; overflow-wrap:anywhere; }
+      .psc-detail-card strong { display:block; color:#1f2937; margin:5px 0; }
+      .psc-detail-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:14px; margin-top:14px; border-radius:9px; background:#f2f5f7; font-size:.76rem; }
+      @media(max-width:620px) { .psc-detail-pair,.psc-detail-meta { grid-template-columns:1fr; } }
+
+      .pos-cart-name-line { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
+      @media(max-width:620px) { .psc-comparison { grid-template-columns:1fr; gap:16px; } .psc-arrow { top:50%; } .psc-context { grid-template-columns:1fr; gap:9px; } .psc-head,.psc-body,.psc-foot { padding-left:16px; padding-right:16px; } }
       .pos-held {
         position:relative; border:1px solid #b7ddd4; background:#fff; color:var(--mf-primary-dark);
         border-radius:999px; font-weight:700; font-size:.8rem; padding:6px 12px;
@@ -958,24 +1000,80 @@
     if(!cached || Date.now()-cached.at >= 15000) return [];
     return cached.ids.map(x=>MF.med(x)).filter(m=>m && fefoState(m).tablets>0);
   }
+  function subSelected(id) {
+    const el=$(id); if(!el || !el.value) return 'Not selected';
+    return el.selectedOptions && el.selectedOptions.length ? (el.selectedOptions[0].textContent || '').trim() || 'Not selected' : 'Not selected';
+  }
+  function subMasterRate(m) {
+    if(!m) return null; const raw=m.retailRate ?? m.mrp;
+    if(raw===null || raw===undefined || raw==='' || !Number.isFinite(Number(raw)) || Number(raw)<0) return null;
+    return Number(raw);
+  }
+  function subPriceChip(a,b,sourcePair,targetPair) {
+    const ar=subMasterRate(a),br=subMasterRate(b), clean=x=>String(x||'').trim().toLowerCase();
+    const su=clean(sourcePair.unit),tu=clean(targetPair.unit),sq=Number(sourcePair.pack_qty),tq=Number(targetPair.pack_qty),sp=clean(sourcePair.sub_unit),tp=clean(targetPair.sub_unit),sf=clean(sourcePair.form),tf=clean(targetPair.form);
+    if(ar===null || br===null || !su || su!==tu || !Number.isInteger(sq) || sq<=0 || sq!==tq || !sp || sp!==tp || !sf || sf!==tf) return '';
+    const diff=br-ar, unit=MF.esc(targetPair.unit); let cls='same',text='Same master retail rate';
+    if(diff < -0.005){cls='cheaper';text=MF.fmt(Math.abs(diff),2)+' lower / '+unit;}
+    else if(diff > 0.005){cls='dearer';text=MF.fmt(Math.abs(diff),2)+' higher / '+unit;}
+    return `<div class="psc-price ${cls}"><i class="bi bi-arrow-left-right"></i>${text}</div>`;
+  }
+  function subCompareCard(pair,local,isTarget,otherPair,otherLocal) {
+    const name=MF.esc(pair.name || 'Not recorded'),schedule=String(pair.schedule||'').trim(), composition=MF.esc(pair.composition||'Composition not recorded'),form=MF.esc(pair.form||'Not recorded');
+    let stock='Stock unavailable'; if(local){const live=fefoState(local);stock=MF.num(live.strips)+' '+MF.esc(withCount(live.strips,unitLabel(local)))+' available'; if(local.allowLoose && live.loose>0)stock+=' + '+MF.num(live.loose)+' '+MF.esc(withCount(live.loose,pieceLabel(local)))+' loose';}
+    const rate=subMasterRate(local), label=pair.unit ? MF.esc(pair.unit) : 'sale unit', rateText=rate===null?'Not recorded':MF.fmt(rate,2)+' / '+label;
+    const sch=schedule ? `<span class="psc-sch">${MF.esc(/^schedule\s/i.test(schedule)?schedule:'Schedule '+schedule)}</span>` : '';
+    const chip=isTarget?subPriceChip(otherLocal,local,otherPair,pair):'';
+    return `<section class="psc-card ${isTarget?'target':'source'}"><span class="psc-tag">${isTarget?'APPROVED SUBSTITUTE':'INSTEAD OF'}</span><div class="psc-name">${name}${sch}</div><div class="psc-compose">${composition}</div><div class="psc-meta">Form: <strong>${form}</strong> · Rate: <strong>${rateText}</strong><br>${stock} <span class="text-2">after cart</span></div>${chip}</section>`;
+  }
+  function showSubstitutionReview(d,contextLabels) {
+    return new Promise((resolve) => {
+      const source=MF.med(d.source.id),target=MF.med(d.target.id),el=document.createElement('div');el.className='modal fade';el.tabIndex=-1;el.setAttribute('aria-labelledby','posSubReviewTitle');el.setAttribute('aria-hidden','true');
+      el.innerHTML=`<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable psc-dialog"><div class="modal-content"><div class="psc-head"><span class="psc-icon"><i class="bi bi-arrow-left-right"></i></span><h5 class="psc-heading" id="posSubReviewTitle">Confirm Substitution</h5><span class="psc-verification">Pharmacist verification</span><button type="button" class="btn-close ms-auto" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body psc-body"><div class="psc-comparison">${subCompareCard(d.source,source,false,d.target,target)}<span class="psc-arrow" aria-hidden="true"><i class="bi bi-arrow-left-right"></i></span>${subCompareCard(d.target,target,true,d.source,source)}</div><div class="psc-note">Availability is a local snapshot after this cart. Rates and price comparison use indicative master retail prices; the batch sale price may differ.</div><div class="psc-context"><div><strong>Customer</strong><span>${MF.esc(contextLabels.customer)}</span></div><div><strong>Doctor</strong><span>${MF.esc(contextLabels.doctor)}</span></div><div><strong>Prescription</strong><span>${MF.esc(contextLabels.prescription)}</span></div></div><div class="psc-warning"><i class="bi bi-shield-fill-exclamation"></i><div><strong>Before you continue</strong>Check the prescription, patient, formulation, strength, dosage form, route and release.</div></div></div><div class="psc-foot"><button type="button" class="btn btn-light-mf" data-bs-dismiss="modal">Cancel</button><button type="button" class="psc-confirm" data-psc-confirm>Confirm and add <i class="bi bi-arrow-up-right ms-1"></i></button></div></div></div>`;
+      document.body.appendChild(el);let accepted=false; const modal=bootstrap.Modal.getOrCreateInstance(el,{backdrop:'static',keyboard:true});
+      el.querySelector('[data-psc-confirm]').addEventListener('click',()=>{accepted=true;modal.hide();});
+      el.addEventListener('hidden.bs.modal',()=>{modal.dispose();el.remove();resolve(accepted);},{once:true});
+      try { modal.show(); } catch(e) { modal.dispose();el.remove();resolve(false);MF.toast('Unable to open substitution review.', 'err', 'Substitutes'); }
+    });
+  }
+  function showSubstitutionDetails(line) {
+    if (!line || !line.substitute || !line.substitute.eventId || !line.substitute.sourceId || !line.medId) return;
+    const params = new URLSearchParams({event_id:String(line.substitute.eventId),source_id:String(line.substitute.sourceId),target_id:String(line.medId)});
+    const el=document.createElement('div');el.className='modal fade';el.tabIndex=-1;el.setAttribute('aria-labelledby','posSubDetailsTitle');el.setAttribute('aria-hidden','true');
+    el.innerHTML=`<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable psc-dialog"><div class="modal-content"><div class="psc-head"><span class="psc-icon"><i class="bi bi-arrow-left-right"></i></span><h5 class="psc-heading" id="posSubDetailsTitle">Substitution details</h5><button type="button" class="btn-close ms-auto" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body psc-body" data-sub-details-body role="status">Loading confirmation details…</div><div class="psc-foot"><span></span><button type="button" class="btn btn-light-mf" data-bs-dismiss="modal">Close</button></div></div></div>`;
+    document.body.appendChild(el); const modal=bootstrap.Modal.getOrCreateInstance(el); let alive=true;
+    el.addEventListener('hidden.bs.modal',()=>{alive=false;modal.dispose();el.remove();},{once:true});
+    try {modal.show();} catch (_) {modal.dispose();el.remove();MF.toast('Could not open substitution details.','err','Substitutes');return;}
+    const body=el.querySelector('[data-sub-details-body]');
+    MF.Api.get('substitution-confirmation.php?'+params.toString()).then(res=>{
+      if(!alive)return;const d=res && res.data; if(!d || !d.source || !d.target)throw Error('Confirmation details unavailable.');
+      const details=(title,m)=>`<section class="psc-detail-card"><div class="small text-2">${MF.esc(title)}</div><strong>${MF.esc(m.name||'Not recorded')}</strong><div class="small text-2">${MF.esc(m.composition||'Composition not recorded')}</div><div class="small text-2">Form: ${MF.esc(m.form||'Not recorded')} · Schedule: ${MF.esc(m.schedule||'Not recorded')}</div></section>`;
+      const id=v=>v?'#'+MF.esc(v):'Not recorded';
+      body.innerHTML=`<p class="small text-2">Recorded details at pharmacist confirmation. Current eligibility is rechecked when completing the sale.</p><div class="psc-detail-pair">${details('Instead of',d.source)}${details('Confirmed alternative',d.target)}</div><div class="psc-detail-meta"><div><strong>Confirmed by</strong><br>${MF.esc(d.confirmed_by||'Not recorded')}</div><div><strong>Confirmed at</strong><br>${MF.esc(d.confirmed_at||'Not recorded')}</div><div><strong>Customer ID</strong><br>${id(d.customer_id)}</div><div><strong>Doctor ID</strong><br>${id(d.doctor_id)}</div><div><strong>Prescription ID</strong><br>${id(d.prescription_id)}</div></div>`;
+    }).catch(err=>{if(alive)body.textContent=err.message||'Confirmation details are unavailable. Try again.';});
+  }
   let subConfirmBusy=false;
   async function addApprovedSub(source,target,unit='pack') {
     if(!source || !target || subConfirmBusy) return; subConfirmBusy=true;
     try {
-      const res=await MF.Api.get(`approved-substitutes.php?action=pair&source=${encodeURIComponent(source)}&target=${encodeURIComponent(target)}`);
-      const d=res.data; if(!d || !d.pharmacist) { MF.toast('A pharmacist must sign in and confirm the substitution.', 'warn', 'Substitutes'); return; }
-      const desc=m=>`${m.name}; composition: ${m.composition || 'not recorded'}; form: ${m.form || 'not recorded'}; schedule: ${m.schedule || 'none recorded'}`;
+      const [res,links]=await Promise.all([
+        MF.Api.get(`approved-substitutes.php?action=pair&source=${encodeURIComponent(source)}&target=${encodeURIComponent(target)}`),
+        MF.Api.get(`approved-substitutes.php?action=list&source=${encodeURIComponent(source)}`)
+      ]);
+      const d=res.data, list=links.data;
+      if(!d || !d.pharmacist || !list || !list.pharmacist) { MF.toast('A pharmacist must sign in and confirm the substitution.', 'warn', 'Substitutes'); return; }
+      const verified=(list.links||[]).some(x=>x.valid && x.medicine && String(x.medicine.id)===String(target) && x.medicine.fingerprint===d.target.fingerprint) && list.source && list.source.fingerprint===d.source.fingerprint;
+      if(!verified) { approvedCache.delete(String(source)); MF.toast('Approval or medicine details changed. Refresh and review the substitution again.', 'warn', 'Substitutes'); return; }
       const context=()=>({customer:Number($('#posCustomer')?.value||0),doctor:Number($('#posDoctor')?.value||0),prescription:Number($('#posRx')?.value||0)});
-      const selected=id=>{const e=$(id); return e && e.selectedOptions && e.selectedOptions.length ? e.selectedOptions[0].textContent.trim() : 'Not selected';};
       const ctx=context(); if(!ctx.customer) {MF.toast('Select the customer before confirming.', 'warn', 'Substitutes');return;}
-      const ok=await MF.confirm({title:'Confirm substitution',message:`Instead of ${desc(d.source)}. Alternative: ${desc(d.target)}. Customer: ${selected('#posCustomer')}; doctor: ${selected('#posDoctor')}; prescription: ${selected('#posRx')}. Have you checked the prescription, patient and complete formulation, strength, dosage form, route and release?`,confirmText:'Confirm and add',tone:'warning'});
+      const ok=await showSubstitutionReview(d,{customer:subSelected('#posCustomer'),doctor:subSelected('#posDoctor'),prescription:subSelected('#posRx')});
       if(!ok) return;
       if(JSON.stringify(ctx)!==JSON.stringify(context())) throw new Error('Customer, doctor or prescription changed. Review the substitution again.');
       const med=MF.med(target), available=med && fefoState(med);
       if(!available || (unit==='loose' ? available.tablets<=0 : available.strips<=0)) {MF.toast('This item is no longer available in that unit.', 'warn', 'Stock');return;}
       const confirmed=await MF.Api.post('approved-substitutes.php',{action:'confirm',csrf:d.csrf,source:Number(source),target:Number(target),source_hash:d.source.fingerprint,target_hash:d.target.fingerprint,unit,...ctx,acknowledged:true});
       if(!confirmed.data || !confirmed.data.event_id) throw new Error('Confirmation could not be recorded.');
-      addToCart(target,unit,{sourceId:Number(source),eventId:Number(confirmed.data.event_id)});
+      addToCart(target,unit,{sourceId:Number(source),sourceName:String(d.source.name || ''),eventId:Number(confirmed.data.event_id)});
     } catch(e) { approvedCache.delete(String(source)); MF.toast(e.message || 'Approval could not be verified. Nothing was added.', 'err', 'Substitutes'); }
     finally { subConfirmBusy=false; }
   }
@@ -1197,8 +1295,7 @@
             const c = calcLine(l);
             return `<tr data-ki="${i}" tabindex="-1" title="Click to select line for keyboard editing">
               <td style="min-width:170px">
-                <div class="td-title">${MF.esc(med.name)}${rxSchedule(med) ? `<span class="pos-sch ${rxSchedule(med).toLowerCase()}" title="Schedule ${MF.esc(rxSchedule(med))}">${MF.esc(rxSchedule(med))}</span>` : ''}</div>
-                ${l.substitute ? `<div class="td-sub" style="color:#a15c00">Substitute for ${MF.esc((MF.med(l.substitute.sourceId) || {}).name || 'medicine #'+l.substitute.sourceId)} · pharmacist confirmed</div>` : ''}
+                <div class="td-title pos-cart-name-line"><span>${MF.esc(med.name)}</span>${rxSchedule(med) ? `<span class="pos-sch ${rxSchedule(med).toLowerCase()}" title="Schedule ${MF.esc(rxSchedule(med))}">${MF.esc(rxSchedule(med))}</span>` : ''}</div>
                 <div class="td-sub num">B: ${b.batchNo} · Exp ${MF.fmtMonthYear(b.expiry)} · GST ${med.gst}%${l.unit === 'loose' ? ` · Loose` : ''}${l.kind === 'wholesale' ? '<span class="pos-ws">WS</span>' : ''}</div>
               </td>
               <td class="text-center">
@@ -1216,11 +1313,14 @@
               </td>
               <td class="text-end num fw-semibold" data-line-net>${MF.fmt(c.net, 2)}</td>
               <td><button class="btn btn-icon btn-light-mf text-danger" data-a="rm" data-i="${i}" title="Remove"><i class="bi bi-trash3"></i></button></td>
-            </tr>`;
+            </tr>${l.substitute && l.substitute.eventId ? `<tr class="pos-sub-footer"><td colspan="6"><div class="pos-sub-footer-inner"><span class="pos-sub-footer-label"><i class="bi bi-arrow-left-right" aria-hidden="true"></i>Substitute for ${MF.esc(l.substitute.sourceName || (MF.med(l.substitute.sourceId) || {}).name || 'medicine #'+l.substitute.sourceId)}</span><button type="button" class="pos-sub-details-btn" data-sub-details="${i}"><i class="bi bi-eye" aria-hidden="true"></i>View substitution details</button></div></td></tr>` : ''}`;
           }).join('')}
           </tbody>
         </table>
         </div>`;
+      box.querySelectorAll('[data-sub-details]').forEach((el) => el.addEventListener('click', () => {
+        const line=state.cart[Number(el.dataset.subDetails)]; if(line)showSubstitutionDetails(line);
+      }));
       box.querySelectorAll('[data-a]').forEach((el) => {
         if (el.dataset.a === 'disc') {
           // Update in place while typing: replacing the cart DOM here would steal
