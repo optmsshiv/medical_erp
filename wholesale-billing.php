@@ -438,15 +438,38 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           : '<b style="color:#B42318">out of stock</b>';
       }
 
+      function gstReady() { return rows.filter(r => r.medId).every(r => r.gstState === 'ready' && Number.isFinite(r.gst)); }
+      async function refreshGstRates(chosen) {
+        const selected = chosen.filter(r => r.medId && rows.includes(r));
+        if (!selected.length) return {ok:true,changed:false};
+        const ids = [...new Set(selected.map(r => Number(r.medId)))];
+        if (ids.length > 200) return {ok:false,changed:false};
+        const before = new Map(selected.map(r=>[r,{id:String(r.medId),gst:r.gst,seq:(r.gstSeq||0)+1}]));
+        selected.forEach(r=>{ r.gstSeq=before.get(r).seq; r.gstState='loading'; }); render();
+        try {
+          const res=await MF.Api.get('wholesale-gst-rates.php?ids='+encodeURIComponent(ids.join(',')));
+          if(!res || !Array.isArray(res.data)) throw Error('Invalid GST response.');
+          const lookup=new Map(res.data.map(x=>[String(x.id),x.gst])); let ok=true,changed=false;
+          selected.forEach(r=>{const prev=before.get(r);if(!rows.includes(r) || String(r.medId)!==prev.id || r.gstSeq!==prev.seq)return;
+            const raw=lookup.get(prev.id), n=raw===null || raw===undefined || raw===''?NaN:Number(raw);
+            if(!Number.isFinite(n)||n<0||n>100){r.gst=null;r.gstState='missing';ok=false;return;}
+            if(Number.isFinite(prev.gst) && Math.abs(prev.gst-n)>0.000001)changed=true;
+            r.gst=n;r.gstState='ready';
+          }); render(); return {ok,changed};
+        } catch(e) {
+          selected.forEach(r=>{const prev=before.get(r);if(rows.includes(r) && String(r.medId)===prev.id && r.gstSeq===prev.seq){r.gst=null;r.gstState='error';}}); render(); return {ok:false,changed:false};
+        }
+      }
       function addRow(medId) {
         const m = medId ? MF.med(medId) : null;
         rows.push({
           id: ++seq, medId: medId || '', batch: 'AUTO',
           qty: 1, freeQty: 0, freeTouched: false, ptr: m ? (Number(m.purchaseRate) || 0) : 0,
           rate: m ? (Number(m.wholesaleRate) || Number(m.retailRate) || Number(m.mrp) || 0) : 0,
-          discPct: 0, gst: m ? (Number(m.gst) || 12) : 12, hsn: m ? (m.hsn || '') : '',
+          discPct: 0, gst: null, gstState: m ? 'loading' : 'missing', hsn: m ? (m.hsn || '') : '',
         });
         render();
+        if(m) refreshGstRates([rows[rows.length-1]]);
         const tr = document.querySelector(`tr[data-row="${seq}"]`);
         if (tr) (tr.querySelector('.ws-qty') || tr).focus();
       }
@@ -515,7 +538,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <td class="text-end num text-2 ws-ptr">${MF.fmt(r.ptr, 2)}</td>
             <td class="text-end"><input type="number" step="0.01" class="form-control form-control-sm text-end ws-rate" style="width:86px;display:inline-block" value="${r.rate}"></td>
             <td class="text-center"><input type="number" class="form-control form-control-sm text-center ws-disc" style="width:60px;display:inline-block" value="${r.discPct}" min="0" max="100"></td>
-            <td class="text-center num text-2">${r.gst}%</td>
+            <td class="text-center num text-2">${r.gstState === 'ready' ? MF.esc(r.gst) + '%' : (r.gstState === 'loading' ? 'Checking…' : 'Unavailable')}</td>
             <td class="text-end num fw-semibold ws-amt">${MF.fmt(lineAmount(r), 2)}</td>
             <td><button class="btn btn-icon btn-light-mf text-danger ws-del"><i class="bi bi-trash3"></i></button></td>
           </tr>`).join('')
@@ -529,10 +552,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             if (m) {
               r.ptr = Number(m.purchaseRate) || 0;
               r.rate = Number(m.wholesaleRate) || Number(m.retailRate) || Number(m.mrp) || 0;
-              r.gst = Number(m.gst) || 12;
+              r.gst = null; r.gstState = 'loading';
               r.hsn = m.hsn || '';
-            }
-            render();
+            } else { r.gst=null; r.gstState='missing'; }
+            render(); if(m) refreshGstRates([r]);
           });
           tr.querySelector('.ws-batch').addEventListener('change', (e) => { r.batch = e.target.value.toUpperCase().trim() || 'AUTO'; });
           tr.querySelector('.ws-qty').addEventListener('change', (e) => {
@@ -549,7 +572,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
 
         const t = totals();
         updateSplit();
-        $('#wsSummary').innerHTML = `
+        if (!gstReady()) { $('#wsSummary').innerHTML = '<div class="small text-warning">GST is being checked or unavailable. Verify the medicine rate before billing; totals are not yet final. <button type="button" id="wsRetryGst" class="btn btn-sm btn-light-mf ms-1">Retry GST check</button></div>'; $('#wsRetryGst').addEventListener('click',()=>refreshGstRates(rows.filter(r=>r.medId))); }
+        else $('#wsSummary').innerHTML = `
           <div class="sum-row"><span class="text-2">Subtotal</span><span class="num">${MF.fmt(t.subtotal, 2)}</span></div>
           <div class="sum-row"><span class="text-2">Discount (line + scheme + overall)</span><span class="num text-danger">− ${MF.fmt(t.discount, 2)}</span></div>
           <div class="sum-row"><span class="text-2">Taxable Amount</span><span class="num fw-semibold">${MF.fmt(t.taxable, 2)}</span></div>
@@ -606,6 +630,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       function updateSplit() {
         const split = document.querySelector('input[name="wsPay"]:checked').value === 'Split';
         $('#wsSplitBox').hidden = !split;
+        if (!gstReady()) { $('#wsSplitTotal').textContent='—'; $('#wsSplitStatus').textContent='Verify medicine GST rates before payment.'; $('#wsSplitStatus').parentElement.classList.remove('is-valid'); return {valid:false,values:splitAmounts()}; }
         const values = splitAmounts(), total = Math.round(totals().grand * 100), valid = values.every(x => x !== null);
         const sum = values.reduce((a, b) => a + (b === null ? 0 : b), 0), delta = total - sum;
         $('#wsSplitTotal').textContent = MF.fmt(total / 100, 2);
@@ -765,9 +790,10 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             qty: lr.qty || 1, freeQty: lr.freeQty || 0, freeTouched: true,
             ptr: Number(m.purchaseRate) || 0,
             rate: lr.rate != null ? lr.rate : (Number(m.wholesaleRate) || Number(m.retailRate) || Number(m.mrp) || 0),
-            discPct: lr.discPct || 0, gst: Number(m.gst) || 12, hsn: m.hsn || '',
+            discPct: lr.discPct || 0, gst: null, gstState: 'loading', hsn: m.hsn || '',
           });
         });
+        if(rows.length) refreshGstRates(rows.slice());
         return skipped;
       }
       function parkBill() {
@@ -1181,22 +1207,31 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           creditDays: $('#wsPartyTerms').value === '' ? null : Number($('#wsPartyTerms').value),
           split: pay === 'Split' ? Object.fromEntries(['cash','upi','bank','credit'].map((k, i) => [k, splitAmounts()[i] / 100])) : undefined,
           idempotencyKey: billId,
-          items: valid.map((r) => ({ medId: r.medId, batch: r.batch, qty: r.qty, freeQty: r.freeQty, rate: r.rate, discPct: r.discPct })),
+          items: valid.map((r) => ({ medId: r.medId, batch: r.batch, qty: r.qty, freeQty: r.freeQty, rate: r.rate, discPct: r.discPct, gstPct: r.gst })),
           ...extra,
         });
       }
 
+      let wsSaveBusy = false;
       $('#wsSave').addEventListener('click', async () => {
+        if (wsSaveBusy) return; wsSaveBusy = true; $('#wsSave').disabled = true;
+        try {
         const valid = rows.filter((r) => r.medId && r.qty > 0);
         if (!valid.length) { MF.toast('Add at least one item line before saving.', 'warn', 'Empty bill'); return; }
         const c = MF.cust($('#wsCustomer').value);
         if (!c) { MF.toast('Select a dealer / customer.', 'warn', 'Dealer'); return; }
         if (!(await autoDetectInterstate()) || !wsTaxContext || String(wsTaxContext.customerId) !== String(c.id)) { MF.toast('Verify the store state and the customer place of supply before billing.', 'warn', 'GST'); return; }
+        if (!gstReady()) { MF.toast('Medicine GST rates are not verified. Check your connection or update Medicine Master.', 'warn', 'GST'); return; }
+        const check = await refreshGstRates(valid);
+        if (!check.ok || !gstReady()) { MF.toast('Could not verify all GST rates. Check Medicine Master and your connection.', 'warn', 'GST'); return; }
+        if (check.changed) { MF.toast('Medicine GST rates changed. Review the updated totals and save again.', 'warn', 'GST'); return; }
         const t = totals();
         const pay = document.querySelector('input[name="wsPay"]:checked').value;
         if (pay === 'Split' && !updateSplit().valid) { MF.toast('Split amounts must exactly equal the invoice total.', 'warn', 'Split payment'); return; }
         if ((pay === 'Credit' || (pay === 'Split' && (wsCents($('#wsSplitCredit').value) || 0) > 0)) && $('#wsPartyTerms').value === '') { MF.toast('Select payment terms for the credit balance.', 'warn', 'Payment terms'); return; }
         const { errs } = rowAudit();
+        const reviewSignature = () => JSON.stringify({customer:$('#wsCustomer').value, tax:wsTaxContext, rows:rows.map(r=>[r.medId,r.batch,r.qty,r.freeQty,r.rate,r.discPct,r.gst,r.gstState]), scheme:$('#wsSchemeDisc').value, overall:$('#wsOverallDisc').value, payment:document.querySelector('input[name="wsPay"]:checked').value, split:splitAmounts(), terms:$('#wsPartyTerms').value});
+        const reviewed = reviewSignature();
         const ok = await MF.confirm({
           title: `Generate invoice for ${MF.fmt(t.grand)}?`,
           message: `${MF.esc(c.name)} · ${valid.length} line(s) · ${pay}${t.igst > 0 ? ' · IGST' : ''}${errs.length ? '\n⚠ ' + errs.length + ' line(s) below cost — they will post knowingly.' : ''}`,
@@ -1204,8 +1239,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           tone: errs.length ? 'danger' : 'success',
         });
         if (!ok) return;
+        if (reviewSignature() !== reviewed) { MF.toast('Bill changed during confirmation. Review it and save again.', 'warn', 'Invoice'); return; }
 
-        $('#wsSave').disabled = true;
         try {
           let res;
           try {
@@ -1221,6 +1256,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                 tone: 'danger',
               });
               if (!ack) throw first;
+              if (reviewSignature() !== reviewed) throw new Error('Bill changed during confirmation. Review it and save again.');
               res = await postBill({ creditAcknowledged: true });
             } else throw first;
           }
@@ -1257,9 +1293,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           render(); paintHeadroom();
         } catch (err) {
           MF.toast(err.message || 'Could not save the invoice.', 'danger', 'Save failed');
-        } finally {
-          $('#wsSave').disabled = false;
         }
+        } finally { wsSaveBusy = false; $('#wsSave').disabled = false; }
       });
 
       // Shortcuts are inactive while a modal is open; payment shortcuts still

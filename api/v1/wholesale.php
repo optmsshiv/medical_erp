@@ -8,10 +8,13 @@ require dirname(__DIR__, 2) . '/models/Medicine.php';
 require dirname(__DIR__, 2) . '/models/Sale.php';
 require dirname(__DIR__, 2) . '/models/SaleItem.php';
 require_once dirname(__DIR__, 2) . '/core/WholesaleTax.php';
+require_once dirname(__DIR__, 2) . '/core/MenuGate.php';
 
 if (!Auth::check()) {
     Json::error('Not authenticated.', 401);
 }
+
+MenuGate::requireLabel('Wholesale Billing');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     Json::error('Method not allowed.', 405);
@@ -168,7 +171,15 @@ try {
         $freeQty  = max(0, (int) ($item['freeQty'] ?? 0));
         $rate     = max(0, (float) ($item['rate'] ?? $medicine['wholesale_rate']));
         $discPct  = min(100, max(0, (float) ($item['discPct'] ?? 0)));
-        $gstPct   = (float) $medicine['gst_rate'];
+        // Compare the reviewed rate to the current master under the same transaction.
+        // Never silently turn NULL into 0%, and never replace a genuine 0% with 12%.
+        $gstStmt = $pdo->prepare('SELECT gst_rate FROM medicines WHERE id = ? FOR UPDATE');
+        $gstStmt->execute([$medId]); $gstRow = $gstStmt->fetch(PDO::FETCH_ASSOC);
+        $rawGst = $gstRow['gst_rate'] ?? null;
+        $shownGst = $item['gstPct'] ?? null;
+        if ($rawGst === null || $rawGst === '' || !is_numeric($rawGst) || !is_finite((float)$rawGst) || (float)$rawGst < 0 || (float)$rawGst > 100) throw new RuntimeException('GST rate is missing or invalid for ' . $medicine['name'] . '. Update Medicine Master before billing.');
+        if ($shownGst === null || $shownGst === '' || !is_numeric($shownGst) || !is_finite((float)$shownGst) || abs((float)$shownGst - (float)$rawGst) > 0.000001) throw new RuntimeException('GST rate changed or was not verified for ' . $medicine['name'] . '. Refresh the bill and review the updated totals.');
+        $gstPct = (float)$rawGst;
         $batchNo  = strtoupper(trim((string) ($item['batch'] ?? '')));
         $need     = $qty + $freeQty;
 
