@@ -449,12 +449,12 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         try {
           const res=await MF.Api.get('wholesale-gst-rates.php?ids='+encodeURIComponent(ids.join(',')));
           if(!res || !Array.isArray(res.data)) throw Error('Invalid GST response.');
-          const lookup=new Map(res.data.map(x=>[String(x.id),x.gst])); let ok=true,changed=false;
+          const lookup=new Map(res.data.map(x=>[String(x.id),x])); let ok=true,changed=false;
           selected.forEach(r=>{const prev=before.get(r);if(!rows.includes(r) || String(r.medId)!==prev.id || r.gstSeq!==prev.seq)return;
-            const raw=lookup.get(prev.id), n=raw===null || raw===undefined || raw===''?NaN:Number(raw);
-            if(!Number.isFinite(n)||n<0||n>100){r.gst=null;r.gstState='missing';ok=false;return;}
+            const entry=lookup.get(prev.id), raw=entry && entry.gst, source=entry && entry.source, n=raw===null || raw===undefined || raw===''?NaN:Number(raw);
+            if(!Number.isFinite(n)||n<0||n>100||!['medicine','default'].includes(source)){r.gst=null;r.gstState='missing';ok=false;return;}
             if(Number.isFinite(prev.gst) && Math.abs(prev.gst-n)>0.000001)changed=true;
-            r.gst=n;r.gstState='ready';
+            if(r.gstSource && r.gstSource!==source)changed=true; r.gst=n;r.gstSource=source;r.gstState='ready';
           }); render(); return {ok,changed};
         } catch(e) {
           selected.forEach(r=>{const prev=before.get(r);if(rows.includes(r) && String(r.medId)===prev.id && r.gstSeq===prev.seq){r.gst=null;r.gstState='error';}}); render(); return {ok:false,changed:false};
@@ -538,7 +538,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <td class="text-end num text-2 ws-ptr">${MF.fmt(r.ptr, 2)}</td>
             <td class="text-end"><input type="number" step="0.01" class="form-control form-control-sm text-end ws-rate" style="width:86px;display:inline-block" value="${r.rate}"></td>
             <td class="text-center"><input type="number" class="form-control form-control-sm text-center ws-disc" style="width:60px;display:inline-block" value="${r.discPct}" min="0" max="100"></td>
-            <td class="text-center num text-2">${r.gstState === 'ready' ? MF.esc(r.gst) + '%' : (r.gstState === 'loading' ? 'Checking…' : 'Unavailable')}</td>
+            <td class="text-center num text-2">${r.gstState === 'ready' ? MF.esc(r.gst) + '% · ' + (r.gstSource==='default'?'Default':'Medicine rate') : (r.gstState === 'loading' ? 'Checking…' : 'Unavailable')}</td>
             <td class="text-end num fw-semibold ws-amt">${MF.fmt(lineAmount(r), 2)}</td>
             <td><button class="btn btn-icon btn-light-mf text-danger ws-del"><i class="bi bi-trash3"></i></button></td>
           </tr>`).join('')
@@ -1207,7 +1207,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           creditDays: $('#wsPartyTerms').value === '' ? null : Number($('#wsPartyTerms').value),
           split: pay === 'Split' ? Object.fromEntries(['cash','upi','bank','credit'].map((k, i) => [k, splitAmounts()[i] / 100])) : undefined,
           idempotencyKey: billId,
-          items: valid.map((r) => ({ medId: r.medId, batch: r.batch, qty: r.qty, freeQty: r.freeQty, rate: r.rate, discPct: r.discPct, gstPct: r.gst })),
+          items: valid.map((r) => ({ medId: r.medId, batch: r.batch, qty: r.qty, freeQty: r.freeQty, rate: r.rate, discPct: r.discPct, gstPct: r.gst, gstSource: r.gstSource })),
           ...extra,
         });
       }
@@ -1230,7 +1230,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (pay === 'Split' && !updateSplit().valid) { MF.toast('Split amounts must exactly equal the invoice total.', 'warn', 'Split payment'); return; }
         if ((pay === 'Credit' || (pay === 'Split' && (wsCents($('#wsSplitCredit').value) || 0) > 0)) && $('#wsPartyTerms').value === '') { MF.toast('Select payment terms for the credit balance.', 'warn', 'Payment terms'); return; }
         const { errs } = rowAudit();
-        const reviewSignature = () => JSON.stringify({customer:$('#wsCustomer').value, tax:wsTaxContext, rows:rows.map(r=>[r.medId,r.batch,r.qty,r.freeQty,r.rate,r.discPct,r.gst,r.gstState]), scheme:$('#wsSchemeDisc').value, overall:$('#wsOverallDisc').value, payment:document.querySelector('input[name="wsPay"]:checked').value, split:splitAmounts(), terms:$('#wsPartyTerms').value});
+        const reviewSignature = () => JSON.stringify({customer:$('#wsCustomer').value, tax:wsTaxContext, rows:rows.map(r=>[r.medId,r.batch,r.qty,r.freeQty,r.rate,r.discPct,r.gst,r.gstSource,r.gstState]), scheme:$('#wsSchemeDisc').value, overall:$('#wsOverallDisc').value, payment:document.querySelector('input[name="wsPay"]:checked').value, split:splitAmounts(), terms:$('#wsPartyTerms').value});
         const reviewed = reviewSignature();
         const ok = await MF.confirm({
           title: `Generate invoice for ${MF.fmt(t.grand)}?`,

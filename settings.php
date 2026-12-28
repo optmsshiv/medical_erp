@@ -224,7 +224,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div class="card-mf" style="max-width:860px">
               <div class="card-head"><h2 class="card-title"><i class="bi bi-calculator"></i>Tax / GST Configuration</h2></div>
               <div class="p-3">
-                <div class="alert alert-light border small mb-3"><i class="bi bi-info-circle me-1"></i>Actual GST rates are set per medicine in Medicine Master. These are reference defaults only. <b>GSTIN and PAN type in any case — they are capitalised as you enter and saved in capitals</b>; a red ring means the format does not match the official 15-digit GSTIN / 10-character PAN pattern.</div>
+                <div class="alert alert-light border small mb-3"><i class="bi bi-info-circle me-1"></i>An individual medicine GST rate takes priority, including 0%. When enabled, the default applies only to medicines with no individual rate. Past invoices are unchanged. <b>GSTIN and PAN type in any case — they are capitalised as you enter and saved in capitals</b>; a red ring means the format does not match the official 15-digit GSTIN / 10-character PAN pattern.</div>
                 <div class="row g-3 mb-3">
                   <div class="col-md-4"><label class="form-label"><i class="bi bi-lock me-1 text-secondary"></i>GSTIN</label>
                     <input class="form-control mf-locked" id="setTaxGstin" readonly tabindex="-1" aria-readonly="true" maxlength="15"></div>
@@ -236,7 +236,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                     <input class="form-control mf-locked" id="setStateCode" readonly tabindex="-1" aria-readonly="true" placeholder="10">
                     <div class="form-text">From the GSTIN. It is what decides CGST+SGST against IGST on every bill.</div></div>
                   <div class="col-md-4"><label class="form-label"><i class="bi bi-percent me-1 text-success"></i>Default GST Slab (medicines)</label>
-                    <select class="form-select" id="setGstSlab"><option>5%</option><option>12%</option><option>18%</option></select></div>
+                    <select class="form-select" id="setGstSlab"><option>0%</option><option>3%</option><option>5%</option><option>12%</option><option>18%</option><option>28%</option></select><div class="form-check mt-2"><input type="checkbox" id="setGstEnabled" class="form-check-input"><label class="form-check-label small" for="setGstEnabled">Apply default to medicines without a rate</label></div></div>
                   <div class="col-md-4"><label class="form-label"><i class="bi bi-upc me-1 text-success"></i>HSN — Medicaments</label><input class="form-control" id="setHsn"></div>
                 </div>
                 <div class="form-check form-switch mb-2">
@@ -639,6 +639,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         $('#setUpi').value = settings.store_upi || '';
         $('#setUpiPhone').value = settings.store_upi_phone || '';
         $('#setGstSlab').value = settings.tax_default_slab || '12%';
+        $('#setGstEnabled').checked = settings.tax_default_enabled === '1';
         $('#setHsn').value = settings.tax_hsn || '3004';
         $('#setIntra').checked = settings.tax_intra_state !== '0';
         $('#setMrpInclusive').checked = settings.tax_mrp_inclusive !== '0';
@@ -746,11 +747,21 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             /* tax_gstin / tax_pan / tax_home_state are NOT posted: they mirror the store identity
                and the server rewrites them (ST_MIRROR_KEYS in api/v1/settings.php). A mismatched
                write from any older tab is refused rather than obeyed. */
-            tax_default_slab: $('#setGstSlab').value, tax_hsn: $('#setHsn').value,
+            tax_default_slab: $('#setGstSlab').value, tax_default_enabled: $('#setGstEnabled').checked ? '1' : '0', tax_hsn: $('#setHsn').value,
             tax_intra_state: $('#setIntra').checked ? '1' : '0', tax_mrp_inclusive: $('#setMrpInclusive').checked ? '1' : '0',
           };
         }
         try {
+          if(group==='tax') {
+            const result=await MF.Api.get('gst-default-preview.php'), impact=result && result.data;
+            if(!impact || typeof impact.enabled!=='boolean' || !Number.isInteger(impact.affected)) throw Error('Could not verify how many medicines would be affected.');
+            const next=$('#setGstEnabled').checked, rate=Number($('#setGstSlab').value.replace('%',''));
+            if(impact.enabled!==next || (next && (impact.rate===null || Number(impact.rate)!==rate))) {
+              const ok=await MF.confirm({title:'Change default GST?',message:`This affects ${impact.affected} medicine(s) with no individual GST rate for future bills. Explicit rates, including 0%, and past invoices are unchanged. Confirm that the default is appropriate before saving.`,confirmText:'Confirm and save',tone:'warning'});
+              if(!ok)return;
+              payload.gst_default_review={confirmed:true,affected:impact.affected,enabled:impact.enabled,rate:impact.rate};
+            }
+          }
           await MF.Api.post('settings.php', payload);
           MF.toast(group.charAt(0).toUpperCase() + group.slice(1) + ' settings saved.', 'success', 'Settings saved');
           if (group === 'store') await MF.rehydrate(); // refresh D.store for receipts app-wide

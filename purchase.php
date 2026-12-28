@@ -212,7 +212,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       $('#puInvDate').value = MF.today();
 
       const FIELD_ORDER = ['pu-batch', 'pu-exp', 'pu-qty', 'pu-free', 'pu-rate', 'pu-disc', 'pu-gst', 'pu-mrp'];
-      const GST_SLABS = [0, 5, 12, 18, 28];
+      const GST_SLABS = [0, 3, 5, 12, 18, 28];
+      const purchaseGst = m => m && m.gst !== null && m.gst !== undefined && m.gst !== '' && Number.isFinite(Number(m.gst)) ? Number(m.gst) : null;
 
       function monthsToExp(ym) {
         if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return null;
@@ -267,7 +268,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           qty: 1, freeQty: 0,
           rate: m ? Number(m.purchaseRate) || 0 : 0,
           discPct: 0,
-          gst: m ? Number(m.gst) || 12 : 12,
+          gst: purchaseGst(m),
           mrp: m ? Number(m.mrp) || 0 : 0,
         });
         render();
@@ -327,7 +328,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
 
       function gstSelect(r) {
         return `<select class="form-select form-select-sm pu-gst" style="width:74px;display:inline-block">
-          ${GST_SLABS.map((g) => `<option value="${g}" ${Number(r.gst) === g ? 'selected' : ''}>${g}%</option>`).join('')}
+          <option value="" ${r.gst === null ? 'selected' : ''}>Select GST</option>${GST_SLABS.map((g) => `<option value="${g}" ${r.gst !== null && Number(r.gst) === g ? 'selected' : ''}>${g}%</option>`).join('')}
         </select>`;
       }
 
@@ -359,7 +360,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           tr.querySelector('.pu-med').addEventListener('change', (e) => {
             r.medId = e.target.value;
             const m = MF.med(r.medId);
-            if (m) { r.rate = Number(m.purchaseRate) || 0; r.gst = Number(m.gst) || 12; r.mrp = Number(m.mrp) || 0; }
+            if (m) { r.rate = Number(m.purchaseRate) || 0; r.gst = purchaseGst(m); r.mrp = Number(m.mrp) || 0; }
             render();
           });
           tr.querySelector('.pu-batch').addEventListener('change', (e) => r.batch = e.target.value.toUpperCase());
@@ -368,7 +369,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           tr.querySelector('.pu-free').addEventListener('change', (e) => { r.freeQty = Math.max(0, parseInt(e.target.value) || 0); render(); });
           tr.querySelector('.pu-rate').addEventListener('change', (e) => { r.rate = Math.max(0, parseFloat(e.target.value) || 0); render(); });
           tr.querySelector('.pu-disc').addEventListener('change', (e) => { r.discPct = Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)); render(); });
-          tr.querySelector('.pu-gst').addEventListener('change', (e) => { r.gst = parseFloat(e.target.value) || 0; render(); });
+          tr.querySelector('.pu-gst').addEventListener('change', (e) => { r.gst = e.target.value === '' ? null : Number(e.target.value); render(); });
           tr.querySelector('.pu-mrp').addEventListener('change', (e) => { r.mrp = Math.max(0, parseFloat(e.target.value) || 0); render(); });
           tr.querySelector('.pu-del').addEventListener('click', () => { rows = rows.filter((x) => x.id !== r.id); render(); });
         });
@@ -521,6 +522,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
 
       $('#puSave').addEventListener('click', async () => {
         const valid = rows.filter((r) => r.medId && r.qty > 0);
+        if (valid.some(r => r.gst === null || !Number.isFinite(r.gst))) { MF.toast('Select the GST rate from the supplier invoice for every line.', 'warn', 'GST'); return; }
         if (!$('#puSupplier').value) { MF.toast('Select a supplier.', 'warn'); return; }
         if (!$('#puInvNo').value.trim()) { MF.toast('Supplier invoice number is required.', 'warn', 'Validation'); return; }
         if (!valid.length) { MF.toast('Add at least one item line.', 'warn', 'Empty GRN'); return; }
@@ -587,7 +589,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             const m = MF.med(r.medId);
             if (!m) return;
             rows.push({ id: ++seq, medId: m.id, batch: '', expiry: '', qty: Math.max(1, parseInt(r.qty) || 1), freeQty: 0,
-                        rate: Number(m.purchaseRate) || 0, discPct: 0, gst: Number(m.gst) || 12, mrp: Number(m.mrp) || 0 });
+                        rate: Number(m.purchaseRate) || 0, discPct: 0, gst: purchaseGst(m), mrp: Number(m.mrp) || 0 });
             added += 1;
           });
           sessionStorage.removeItem('mf-pos-order');

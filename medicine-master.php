@@ -953,7 +953,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div class="col-12">
               <div class="mm-price-row">
                 <div><label class="form-label" for="fGst"><i class="bi bi-percent"></i>GST % <span class="req">*</span></label>
-                  <select class="form-select" id="fGst"><option value="">Select GST</option><option>0</option><option>3</option><option>5</option><option>12</option><option>18</option><option>28</option></select></div>
+                  <select class="form-select" id="fGst"><option value="">Select GST</option><option value="__default__">Use default GST</option><option>0</option><option>3</option><option>5</option><option>12</option><option>18</option><option>28</option></select></div>
                 <div><label class="form-label" for="fMrp"><i class="bi bi-tag"></i>MRP (₹) <span class="req">*</span></label><input type="number" step="0.01" class="form-control" id="fMrp" placeholder="e.g. 120.00"></div>
                 <div><label class="form-label" for="fPtr"><i class="bi bi-cart-plus"></i>Purchase Rate (₹)</label><input type="number" step="0.01" class="form-control" id="fPtr" placeholder="e.g. 80.00"><div class="mm-hint">Blank is stored as 0.</div></div>
                 <div><label class="form-label" for="fRetail"><i class="bi bi-shop"></i>Retail Rate (₹)</label><input type="number" step="0.01" class="form-control" id="fRetail" placeholder="e.g. 100.00"><div class="mm-field-hint mm-mrp-warn" id="fRetailWarn" hidden></div></div>
@@ -1397,7 +1397,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <div class="mm-stat"><span>Stock</span><strong>${MF.num(st)}</strong><small>${mmTxt(m.unit)}</small></div>
             <div class="mm-stat"><span>MRP</span><strong>${MF.fmt(m.mrp, 2)}</strong></div>
             <div class="mm-stat"><span>Retail</span><strong>${MF.fmt(m.retailRate ?? m.mrp, 2)}</strong></div>
-            <div class="mm-stat"><span>GST</span><strong>${mmTxt(m.gst)}%</strong></div>
+            <div class="mm-stat"><span>GST</span><strong>${m.gst == null ? 'Not set' : mmTxt(m.gst)+'%'} <small>${m.gstSource==='default'?'· Default':m.gstSource==='medicine'?'· Medicine rate':''}</small></strong></div>
           </div>
           <div class="mm-detail-cols">
             <section class="mm-detail-card">
@@ -1433,7 +1433,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
                 ['Retail rate', MF.fmt(m.retailRate ?? m.mrp, 2)],
                 ['Wholesale rate', MF.fmt(m.wholesaleRate, 2)],
                 ['Default discount', m.defaultDiscount ? (m.discountType === 'rupee' ? MF.fmt(m.defaultDiscount, 2) : mmTxt(m.defaultDiscount) + '%') : '—'],
-                ['GST', mmTxt(m.gst) + '%']
+                ['GST', m.gst == null ? 'Not set' : mmTxt(m.gst) + '% · ' + (m.gstSource==='default'?'Default':'Medicine rate')]
               ])}
             </section>
             <section class="mm-detail-card">
@@ -1606,9 +1606,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           } else { stockFootTxt.textContent = ''; stockFoot.hidden = true; }
         }
         $('#fBoxQty').value = m?.boxQty ?? ''; $('#fBoxUnit').value = m?.boxUnit || '';
-        const gstVal = m && m.gst != null && m.gst !== '' ? String(m.gst) : '';
-        if (gstVal && !Array.from($('#fGst').options).some(o => Number(o.value) === Number(gstVal) && o.value !== '')) { const option=document.createElement('option'); option.value=gstVal; option.textContent=gstVal + ' (existing)'; $('#fGst').appendChild(option); }
-        const gstOpt=Array.from($('#fGst').options).find(o => o.value !== '' && gstVal !== '' && Number(o.value) === Number(gstVal)); $('#fGst').value=gstOpt ? gstOpt.value : ''; setSchedule(m?.schedule || 'OTC');
+        const gstVal = m && (m.gstSource==='default' || m.gstSource==='unset') ? '__default__' : (m && m.gstExplicit != null ? String(m.gstExplicit) : (m && m.gst != null && m.gst !== '' ? String(m.gst) : ''));
+        if (gstVal && gstVal!=='__default__' && !Array.from($('#fGst').options).some(o => Number(o.value) === Number(gstVal) && o.value !== '')) { const option=document.createElement('option'); option.value=gstVal; option.textContent=gstVal + ' (existing)'; $('#fGst').appendChild(option); }
+        const gstOpt=Array.from($('#fGst').options).find(o => o.value !== '' && gstVal !== '' && (gstVal==='__default__' ? o.value==='__default__' : o.value!=='__default__' && Number(o.value) === Number(gstVal))); $('#fGst').value=gstOpt ? gstOpt.value : ''; setSchedule(m?.schedule || 'OTC');
         $('#fMrp').value = m?.mrp ?? ''; $('#fPtr').value = m?.purchaseRate ?? ''; $('#fRetail').value = m?.retailRate ?? m?.mrp ?? '';
         $('#fWholesale').value = m?.wholesaleRate ?? ''; $('#fDisc').value = m?.defaultDiscount ?? ''; setDiscType(m?.discountType === 'rupee' ? 'rupee' : 'percent', false); $('#fMin').value = m?.minStock ?? ''; $('#fReorder').value = m?.reorderLevel ?? ''; $('#fRack').value = m?.rack || '';
         $('#fExpiry').value = expiryToField(m?.expiry || (m ? (MF.batchesOf(m.id)[0]?.expiry || '') : ''));
@@ -2169,7 +2169,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           genericGroup: $('#fGenericGroup').value.trim(),
           substitutes: $('#fGenericGroup').value.trim(),
           barcode: $('#fBarcode').value.trim(),
-          form: $('#fUnit').value, unit: editPackaging && editPackaging.form === $('#fUnit').value ? editPackaging.unit : spec.unit, gst: $('#fGst').value === '' ? '' : +$('#fGst').value, schedule: $('#fSchedule').value,
+          form: $('#fUnit').value, unit: editPackaging && editPackaging.form === $('#fUnit').value ? editPackaging.unit : spec.unit, gst: $('#fGst').value === '__default__' ? '' : +$('#fGst').value, useDefaultGst: $('#fGst').value === '__default__', schedule: $('#fSchedule').value,
           packQty: (+$('#fPackQty').value || 1), subUnit: editPackaging && editPackaging.form === $('#fUnit').value ? editPackaging.subUnit : spec.sub, allowLoose: spec.loose ? $('#fAllowLoose').checked : (editPackaging && editPackaging.form === $('#fUnit').value ? editPackaging.allowLoose : false),
           batchNo: $('#fBatchNo').value.trim(),
           // On edit the read-only field shows TOTAL on-hand stock, so never send that
