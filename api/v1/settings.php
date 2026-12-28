@@ -384,7 +384,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $pdo->beginTransaction(); $gstTransaction=true;
             $current=GstDefault::config($pdo,true);
-            $changed=$current['enabled']!==($proposed==='1') || (($proposed==='1') && ($current['rate']===null || abs($current['rate']-(float)$raw)>0.000001));
+            $changed=$current['enabled']!==($proposed==='1') || $current['rate']===null || abs($current['rate']-(float)$raw)>0.000001;
             if ($changed) {
                 // Lock the rows used for the impact review, preserving zero-percent overrides.
                 $locked=$pdo->query('SELECT id FROM medicines WHERE gst_rate IS NULL FOR UPDATE')->fetchAll(PDO::FETCH_COLUMN);

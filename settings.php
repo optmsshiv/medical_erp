@@ -756,8 +756,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             const result=await MF.Api.get('gst-default-preview.php'), impact=result && result.data;
             if(!impact || typeof impact.enabled!=='boolean' || !Number.isInteger(impact.affected)) throw Error('Could not verify how many medicines would be affected.');
             const next=$('#setGstEnabled').checked, rate=Number($('#setGstSlab').value.replace('%',''));
-            if(impact.enabled!==next || (next && (impact.rate===null || Number(impact.rate)!==rate))) {
-              const ok=await MF.confirm({title:'Change default GST?',message:`This affects ${impact.affected} medicine(s) with no individual GST rate for future bills. Explicit rates, including 0%, and past invoices are unchanged. Confirm that the default is appropriate before saving.`,confirmText:'Confirm and save',tone:'warning'});
+            if(impact.enabled!==next || impact.rate===null || Number(impact.rate)!==rate) {
+              const ok=await MF.confirm({title:'Change default GST?',message:`There are ${impact.affected} medicine(s) with no individual GST rate. The selected default applies to them on future bills only when enabled. Explicit rates, including 0%, and past invoices are unchanged. Confirm that the default is appropriate before saving.`,confirmText:'Confirm and save',tone:'warning'});
               if(!ok)return;
               payload.gst_default_review={confirmed:true,affected:impact.affected,enabled:impact.enabled,rate:impact.rate};
             }

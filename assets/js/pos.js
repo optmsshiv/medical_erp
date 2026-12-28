@@ -1516,9 +1516,9 @@
     const t = calcTotals();
     const saved = savedVsMrp(t);
     $('#posSummary').innerHTML = `
-      <div class="sum-row"><span class="text-2">Subtotal (MRP)</span><span class="num">${MF.fmt(t.subtotal, 2)}</span></div>
+      <div class="sum-row"><span class="text-2">Subtotal (selling price)</span><span class="num">${MF.fmt(t.subtotal, 2)}</span></div>
       <div class="sum-row"><span class="text-2">Discount</span><span class="num text-danger">− ${MF.fmt(t.discount, 2)}</span></div>
-      <div class="sum-row"><span class="text-2">GST included in MRP</span><span class="num">${state.cart.every(l=>l.gstState==='ready' && Number.isFinite(l.gstPct)) ? MF.fmt(t.gst, 2) : 'Not verified'}</span></div>
+      <div class="sum-row"><span class="text-2">GST included in selling price</span><span class="num">${state.cart.every(l=>l.gstState==='ready' && Number.isFinite(l.gstPct)) ? MF.fmt(t.gst, 2) : 'Not verified'}</span></div>
       <div class="sum-row"><span class="text-2">Round off</span><span class="num">${t.roundOff >= 0 ? '+' : '−'} ${MF.fmt(Math.abs(t.roundOff), 2)}</span></div>
       <div class="sum-row total"><span>Grand Total</span><span class="num text-primary">${MF.fmt(t.grand)}</span></div>
       ${t.grand > 0 ? `<div class="pos-sum-words">${inrWords(t.grand)}</div>` : ''}
