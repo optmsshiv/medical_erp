@@ -768,11 +768,11 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         <div class="modal-header"><h5 class="modal-title"><i class="bi bi-file-earmark-arrow-up me-2"></i>Bulk Add Medicines</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
         <div class="modal-body">
           <div class="mm-bulk-hint">
-            One row per medicine. Each row carries its <strong>opening batch no + quantity + expiry</strong>, so many medicines with many batches land in one go.
-            Fill the template in Excel / Google Sheets / Notepad, save as CSV, then upload or paste below.
-            Required columns: <code>name</code>, <code>form</code>, <code>mrp</code> — everything else is optional.
-            Form accepts: Tablet, Capsule, Syrup, Drops, Injection, Ointment, Cream, Powder, Sachet, Other.
-            Schedule accepts: OTC, H, H1, X. Expiry format: MM-YYYY (e.g. 04-2028).
+            <strong>1.</strong> Download the template and replace the example rows. <strong>2.</strong> Save as CSV, then upload or paste below. <strong>3.</strong> Check the preview before importing.<br>
+            Each row adds one new medicine. Pack qty defaults to 1 if blank. Required: <code>name</code>, <code>form</code>, <code>mrp</code> and <code>gst</code>.
+            For GST, enter an individual rate such as <code>5</code> or <code>0</code>, or enter <code>DEFAULT</code> to follow Tax Settings. A blank GST is not 0% and is not accepted. DEFAULT requires the default to be enabled for billing.<br>
+            Opening stock is optional; if provided, include the actual <strong>batch no, opening qty and expiry</strong> together (expiry: MM-YYYY). Do not use this import to add a second batch to an existing medicine.
+            Forms: Tablet, Capsule, Syrup, Drops, Injection, Ointment, Cream, Gel, Powder, Sachet, Other. Schedule examples: OTC, H, H1, X.
           </div>
           <div class="d-flex flex-wrap gap-2 mb-2">
             <button class="btn btn-sm btn-light-mf" id="mmBulkTpl" type="button"><i class="bi bi-download me-1"></i>Download CSV template</button>
@@ -2563,7 +2563,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
          One row → one medicine + its opening batch (no / qty / expiry).
          Posts each row through the existing medicines API, so server-side
          validation, batch writing and tenancy stay untouched. */
-      let bulkRows = [];
+      let bulkRows = [], bulkImporting = false;
       const BULK_ALIASES = {
         name: ['name', 'medicine', 'medicine name', 'product'], generic: ['generic', 'generic name', 'salt'],
         composition: ['composition', 'contents'],
@@ -2579,8 +2579,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       };
       const BULK_TPL_HEAD = ['name', 'generic', 'composition', 'brand', 'category', 'manufacturer', 'hsn', 'gst', 'form', 'pack qty', 'barcode', 'batch no', 'opening qty', 'expiry', 'mrp', 'purchase rate', 'retail rate', 'wholesale rate', 'schedule', 'min stock', 'reorder level', 'rack', 'salt group', 'status'];
       const BULK_TPL_ROWS = [
-        ['Dolo 650mg', 'Paracetamol 650mg', 'Paracetamol 650mg', 'Micro Labs', 'Pain & Fever', 'Micro Labs Ltd', '30049099', '12', 'Tablet', '15', '', '', '40', '12-2027', '42.40', '32', '38', '', 'OTC', '20', '10', '', 'Paracetamol 650mg', 'Active'],
-        ['Augmentin 625mg', 'Amoxicillin 500mg + Clavulanic Acid 125mg', 'Amoxicillin 500mg + Clavulanic Acid 125mg', 'GSK', 'Antibiotic', 'GSK', '30041090', '12', 'Tablet', '10', '', '', '20', '09-2027', '223.17', '181', '204', '', 'H', '10', '5', 'A-3', 'Amoxicillin 500mg + Clavulanate 125mg', 'Active'],
+        ['Dolo 650mg', 'Paracetamol 650mg', 'Paracetamol 650mg', 'Micro Labs', 'Pain & Fever', 'Micro Labs Ltd', '30049099', 'DEFAULT', 'Tablet', '15', '', 'BATCH001', '40', '12-2028', '42.40', '32', '38', '', 'OTC', '20', '10', '', 'Paracetamol 650mg', 'Active'],
+        ['Augmentin 625mg', 'Amoxicillin 500mg + Clavulanic Acid 125mg', 'Amoxicillin 500mg + Clavulanic Acid 125mg', 'GSK', 'Antibiotic', 'GSK', '30041090', '0', 'Tablet', '10', '', 'BATCH002', '20', '09-2028', '223.17', '181', '204', '', 'H', '10', '5', 'A-3', 'Amoxicillin 500mg + Clavulanate 125mg', 'Active'],
       ];
       const bulkCsvCell = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
       const bulkText = (rows) => rows.map((r) => r.map(bulkCsvCell).join(',')).join('\r\n');
@@ -2604,6 +2604,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           }
           cell += c;
         }
+        if (inQ) throw new Error('Unclosed quoted field. Check the CSV and try again.');
         return rows;
       }
       function bulkHeaderMap(header) {
@@ -2614,7 +2615,16 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         });
         return map;
       }
-      const bulkNum = (s) => { const v = String(s ?? '').replace(/[₹,%\s]/g, ''); if (v === '') return ''; const n = parseFloat(v); return isNaN(n) ? '' : n; };
+      const bulkNum = (s) => { const v = String(s ?? '').replace(/[₹,%\s]/g, ''); if (!v || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(v)) return ''; const n=Number(v); return Number.isFinite(n) ? n : ''; };
+      function bulkGst(s) {
+        const v=String(s ?? '').trim();
+        if (/^default$/i.test(v)) return {rate:'',useDefault:true,error:''};
+        if (!v) return {rate:'',useDefault:false,error:'GST required: enter a rate or DEFAULT'};
+        if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})\s*%?$/.test(v)) return {rate:'',useDefault:false,error:'Invalid GST: use a rate or DEFAULT'};
+        const rate=Number(v.replace(/%/g,'').trim());
+        if (!Number.isFinite(rate) || rate>100) return {rate:'',useDefault:false,error:'GST must be between 0 and 100'};
+        return {rate,useDefault:false,error:''};
+      }
       const bulkForm = (s) => {
         const v = String(s || '').trim().toLowerCase();
         if (!v) return '';
@@ -2641,6 +2651,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         return '';
       }
       function bulkValidate() {
+        if (bulkImporting) return;
         const btn = $('#mmBulkValidate');
         const origHtml = btn.innerHTML;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Checking…';
@@ -2656,9 +2667,9 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           const rows = bulkCsvParse(text);
         if (!rows.length) { prev.innerHTML = ''; box.innerHTML = ''; MF.toast('Nothing to check — paste a CSV or upload a file first.', 'warn', 'Bulk Add'); return; }
         const idx = bulkHeaderMap(rows.shift() || []);
-        if (idx.name == null || idx.form == null || idx.mrp == null) {
+        if (idx.name == null || idx.form == null || idx.mrp == null || idx.gst == null) {
           prev.innerHTML = '';
-          box.innerHTML = `<div class="mm-blk-err p-2">Could not find the required headers <code>name</code>, <code>form</code> and <code>mrp</code> in the first row. Use the template column names.</div>`;
+          box.innerHTML = `<div class="mm-blk-err p-2">Could not find the required headers <code>name</code>, <code>form</code>, <code>mrp</code> and <code>gst</code> in the first row. Use the template column names.</div>`;
           return;
         }
         const get = (r, k) => (idx[k] == null ? '' : String(r[idx[k]] ?? '').trim());
@@ -2668,11 +2679,20 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           const name = get(r, 'name'); const form = bulkForm(get(r, 'form')); const mrp = bulkNum(get(r, 'mrp'));
           const schIn = get(r, 'schedule'); const sched = bulkSchedule(schIn);
           const expIn = get(r, 'expiry'); const expiry = bulkExpiry(expIn);
-          const errs = [];
+          const errs = []; const gst=bulkGst(get(r,'gst'));
           if (!name) errs.push('name missing');
           if (!form) errs.push(`unknown form "${get(r, 'form')}"`);
           if (mrp === '' || mrp <= 0) errs.push('MRP missing/invalid');
-          if (bulkNum(get(r, 'gst')) === '') errs.push('GST rate missing');
+          if (gst.error) errs.push(gst.error);
+          const packIn=get(r,'packQty'), qtyIn=get(r,'openingQty'), batchIn=get(r,'batchNo');
+          if (packIn && (!/^\d+$/.test(packIn) || Number(packIn)<1 || Number(packIn)>1000000)) errs.push('pack qty must be a whole number from 1 to 1000000');
+          if (qtyIn && (!/^\d+$/.test(qtyIn) || Number(qtyIn)>2147483647)) errs.push('opening qty must be a non-negative whole number');
+          if ((batchIn || Number(qtyIn)>0 || expIn) && (!batchIn || !qtyIn || !expiry)) errs.push('opening stock needs batch no, qty and expiry');
+          for (const k of ['purchaseRate','retailRate','wholesaleRate','minStock','reorderLevel']) {
+            const raw=get(r,k), value=bulkNum(raw); if (!raw) continue;
+            if (value==='' || value<0 || value>99999999.99 || (['minStock','reorderLevel'].includes(k) && !/^\d+$/.test(raw))) errs.push('invalid '+k);
+          }
+          const retail=bulkNum(get(r,'retailRate')); if (retail!=='' && mrp!=='' && retail>mrp) errs.push('retail rate cannot exceed MRP');
           if (schIn && !sched) errs.push(`unknown schedule "${schIn}"`);
           if (expIn && !expiry) errs.push(`bad expiry "${expIn}"`);
           const key = name.toLowerCase();
@@ -2689,7 +2709,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
               name, generic: get(r, 'generic'), brandRef: get(r, 'brandRef'), composition: get(r, 'composition'),
               category: get(r, 'category'), manufacturer: get(r, 'manufacturer'), hsn: get(r, 'hsn'),
               genericGroup: saltGroup, substitutes: saltGroup, barcode: get(r, 'barcode'),
-              form, unit: spec.unit, packSize: '', gst: bulkNum(get(r, 'gst')), schedule: sched || 'OTC',
+              form, unit: spec.unit, packSize: '', gst: gst.rate, useDefaultGst: gst.useDefault, schedule: sched || 'OTC',
               packQty: (bulkNum(get(r, 'packQty')) || 1), subUnit: spec.sub, allowLoose: false,
               batchNo: get(r, 'batchNo'), openingQty: (() => { const q = bulkNum(get(r, 'openingQty')); return q === '' ? '' : Math.max(0, q); })(),
               boxQty: '', boxUnit: '', expiry,
@@ -2716,7 +2736,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if (!bulkRows.length) { prev.innerHTML = ''; box.innerHTML = ''; return; }
         const ready = bulkRows.filter((x) => !x.errs.length && x.result !== 'Imported');
         const fail = bulkRows.filter((x) => x.errs.length);
-        $('#mmBulkImport').disabled = !ready.length;
+        $('#mmBulkImport').disabled = bulkImporting || !ready.length;
         prev.innerHTML = `<div class="mm-blk-summary">${ready.length} row(s) ready to import · ${fail.length} row(s) need attention${bulkRows.length > 1000 ? ` · showing first 1000 of ${bulkRows.length} (all ${ready.length} ready rows will import)` : ''}</div>`;
         const shown = bulkRows.slice(0, 1000);
         box.innerHTML = `<div class="mm-bulk-preview"><table class="table table-sm table-hover mb-0">
@@ -2729,31 +2749,34 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <td>${MF.esc(expiryToField(x.payload.expiry) || '—')}</td>
             <td class="text-end num">${x.payload.openingQty !== '' ? MF.num(x.payload.openingQty) : '—'}</td>
             <td class="text-end num">${x.payload.mrp !== '' ? MF.fmt(x.payload.mrp) : '—'}</td>
-            <td>${x.payload.gst !== '' ? x.payload.gst + '%' : '—'}</td>
+            <td>${x.payload.useDefaultGst ? 'Default · from Settings' : (x.payload.gst !== '' ? MF.esc(x.payload.gst) + '% · Individual' : '—')}</td>
             <td>${MF.esc(x.payload.schedule)}</td>
-            <td class="${x.errs.length ? 'mm-blk-err' : (x.result === 'Imported' ? 'mm-blk-ok' : '')}">${x.errs.length ? MF.esc((x.result || x.errs.join('; ')).slice(0, 60)) : (x.result || 'Ready')}</td>
+            <td class="${x.errs.length ? 'mm-blk-err' : (x.result === 'Imported' ? 'mm-blk-ok' : '')}">${MF.esc((x.errs.length ? x.errs.join('; ') : (x.result || 'Ready')).slice(0, 200))}</td>
           </tr>`).join('')}</tbody></table></div>`;
       }
       async function bulkImport() {
         const todo = bulkRows.filter((x) => !x.errs.length && x.result !== 'Imported');
-        if (!todo.length) return;
+        if (bulkImporting || !todo.length) return;
+        if (!window.crypto || !crypto.getRandomValues) { MF.toast('Secure import is unavailable in this browser.', 'err', 'Bulk Add'); return; }
         if (!MF.Api.live) { MF.toast('Bulk import needs a server connection.', 'err', 'Bulk Add'); return; }
         const bImport = $('#mmBulkImport'), bCheck = $('#mmBulkValidate'), prog = $('#mmBulkProgress');
-        bImport.disabled = true; bCheck.disabled = true; prog.hidden = false;
+        bulkImporting = true; bImport.disabled = true; bCheck.disabled = true; $('#mmBulkCsv').disabled=true; $('#mmBulkFile').disabled=true; $('#mmBulkClear').disabled=true; prog.hidden = false;
         const bar = $('#mmBulkBarFill'), txt = $('#mmBulkProgressTxt');
         let done = 0, ok = 0;
         for (const row of todo) {
+          if (!row.payload.request_key) row.payload.request_key=Array.from(crypto.getRandomValues(new Uint8Array(32)), n=>n.toString(16).padStart(2,'0')).join('');
           try { await MF.Api.post('medicines.php', row.payload); row.result = 'Imported'; ok++; }
-          catch (e) { row.result = e.message || 'failed'; row.errs = [row.result]; }
+          catch (e) { row.result = 'Not confirmed: '+(e.message || 'request failed')+' — retry this row or check Medicine Master.'; }
           done++; bar.style.width = ((done / todo.length) * 100).toFixed(1) + '%'; txt.textContent = `${done} / ${todo.length}`;
           bulkPaint();
         }
-        prog.hidden = true; bCheck.disabled = false;
-        await MF.rehydrate(); render();
-        bulkPaint();
+        try { await MF.rehydrate(); render(); } catch (_) { MF.toast('Import finished, but the medicine list could not refresh. Reconnect and refresh before starting another import.', 'warn', 'Bulk Add'); }
+        prog.hidden = true; bCheck.disabled = false; $('#mmBulkCsv').disabled=false; $('#mmBulkFile').disabled=false; $('#mmBulkClear').disabled=false;
+        bulkImporting=false; bulkPaint();
         MF.toast(`${ok} medicine(s) added to the master${ok < todo.length ? ` · ${todo.length - ok} failed (see table)` : ''}`, ok < todo.length ? 'warn' : 'success', 'Bulk Add');
       }
       function bulkReset() {
+        if (bulkImporting) return;
         $('#mmBulkCsv').value = bulkText([BULK_TPL_HEAD, ...BULK_TPL_ROWS]);
         bulkRows = []; $('#mmBulkImport').disabled = true; bulkPaint(); $('#mmBulkPreviewBox').innerHTML = '';
       }
@@ -2935,11 +2958,16 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
       $('#mmBulkClear').addEventListener('click', bulkReset);
       $('#mmBulkValidate').addEventListener('click', bulkValidate);
       $('#mmBulkImport').addEventListener('click', bulkImport);
+      $('#mmBulkCsv').addEventListener('input', () => {
+        if (bulkImporting) return;
+        bulkRows=[]; $('#mmBulkImport').disabled=true;
+        $('#mmBulkSummary').textContent='CSV changed. Select Check rows before importing.'; $('#mmBulkPreviewBox').innerHTML='';
+      });
       $('#mmBulkFile').addEventListener('change', (e) => {
         const f = e.target.files && e.target.files[0];
         if (!f) return;
         const rd = new FileReader();
-        rd.onload = () => { $('#mmBulkCsv').value = String(rd.result || ''); bulkValidate(); };
+        rd.onload = () => { if (bulkImporting) return; $('#mmBulkCsv').value = String(rd.result || ''); bulkValidate(); };
         rd.readAsText(f);
         e.target.value = '';
       });
