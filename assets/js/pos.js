@@ -899,6 +899,31 @@
   }
   const DISC_CAP_STAFF = 10;                    // % — cashier ceiling, admin is unlimited
 
+  let posGstCheckBusy=false;
+  function posGstSnapshot(med) {
+    if (!med || med.gst === null || med.gst === undefined || med.gst === '' || !Number.isFinite(Number(med.gst)) || !['medicine','default'].includes(med.gstSource)) return {gstPct:null,gstSource:'unset',gstState:'missing'};
+    return {gstPct:Number(med.gst),gstSource:med.gstSource,gstState:'ready'};
+  }
+  const posGstOnline=()=>!!(MF.Api.live && !(typeof MF.isOffline==='function' && MF.isOffline()) && navigator.onLine!==false);
+  async function verifyCartGst() {
+    const lines=state.cart.slice(); if(!lines.length)return {ok:true,changed:false};
+    if(!posGstOnline()) return {ok:lines.every(l=>l.gstState==='ready' && Number.isFinite(l.gstPct) && ['medicine','default'].includes(l.gstSource)),changed:false};
+    const ids=[...new Set(lines.map(l=>Number(l.medId)))];if(ids.length>200)return {ok:false,changed:false};
+    const prev=new Map(lines.map(l=>[l,{id:String(l.medId),rate:l.gstPct,source:l.gstSource,seq:(l.gstSeq||0)+1}]));
+    lines.forEach(l=>{l.gstSeq=prev.get(l).seq;l.gstState='loading';});renderCart();
+    try {
+      const res=await MF.Api.get('retail-gst-rates.php?ids='+encodeURIComponent(ids.join(',')));
+      if(!res || !Array.isArray(res.data))throw Error('Invalid GST response');
+      const map=new Map(res.data.map(x=>[String(x.id),x]));let changed=false,ok=true;
+      lines.forEach(l=>{const p=prev.get(l);if(!state.cart.includes(l)||String(l.medId)!==p.id||l.gstSeq!==p.seq)return;
+        const r=map.get(p.id),n=r && r.gst!==null && r.gst!=='' ? Number(r.gst) : NaN;
+        if(!Number.isFinite(n)||n<0||n>100||!r || !['medicine','default'].includes(r.source)){l.gstPct=null;l.gstSource='unset';l.gstState='missing';ok=false;return;}
+        if(!Number.isFinite(p.rate)||Math.abs(p.rate-n)>0.000001||p.source!==r.source)changed=true;
+        l.gstPct=n;l.gstSource=r.source;l.gstState='ready';const med=MF.med(l.medId);if(med){med.gst=n;med.gstSource=r.source;med.gstExplicit=r.source==='medicine'?n:null;}
+      });renderCart();return {ok:ok && state.cart.every(l=>l.gstState==='ready'),changed};
+    }catch(_){lines.forEach(l=>{const p=prev.get(l);if(state.cart.includes(l)&&l.gstSeq===p.seq)l.gstState='error';});renderCart();return {ok:false,changed:false};}
+  }
+
   function addToCart(medId, unit = 'pack', substitute = null) {
     const med = MF.med(medId);
     if (!med) return;
@@ -925,7 +950,7 @@
       const discPct = med.discountType === 'rupee'
         ? (rate > 0 ? Math.min(100, (rawDisc / rate) * 100) : 0)
         : Math.min(100, rawDisc);
-      state.cart.push({ medId, batchId: slot.id, qty: 1, rate, mrp: med.mrp, discPct, unit: pack ? 'pack' : 'loose', kind: px.kind, substitute });
+      state.cart.push({ medId, batchId: slot.id, qty: 1, rate, mrp: med.mrp, discPct, unit: pack ? 'pack' : 'loose', kind: px.kind, substitute, ...posGstSnapshot(med) });
     }
     // Qty-first entry ("3*amox") — top up the line we just touched, clamped to batch room.
     if (state.pendingQty > 0) {
@@ -945,6 +970,7 @@
     }
     rememberRecent(medId);
     renderCart();
+    if(posGstOnline()) verifyCartGst();
   }
 
   function rememberRecent(medId) {
@@ -1236,7 +1262,7 @@
     const disc = gross * (l.discPct / 100);
     const net = gross - disc;
     const med = MF.med(l.medId);
-    const gstAmt = net - net / (1 + med.gst / 100);   // GST extracted from MRP (inclusive)
+    const gstAmt = Number.isFinite(l.gstPct) ? net - net / (1 + l.gstPct / 100) : 0;   // GST extracted from MRP (inclusive)
     return { gross, disc, net, gstAmt };
   }
 
@@ -1300,7 +1326,7 @@
             return `<tr class="${l.substitute && l.substitute.eventId ? 'pos-sub-main' : ''}" data-ki="${i}" tabindex="-1" title="Click to select line for keyboard editing">
               <td style="min-width:170px">
                 <div class="td-title pos-cart-name-line"><span>${MF.esc(med.name)}</span>${rxSchedule(med) ? `<span class="pos-sch ${rxSchedule(med).toLowerCase()}" title="Schedule ${MF.esc(rxSchedule(med))}">${MF.esc(rxSchedule(med))}</span>` : ''}</div>
-                <div class="td-sub num">B: ${b.batchNo} · Exp ${MF.fmtMonthYear(b.expiry)} · GST ${med.gst}%${l.unit === 'loose' ? ` · Loose` : ''}${l.kind === 'wholesale' ? '<span class="pos-ws">WS</span>' : ''}</div>
+                <div class="td-sub num">B: ${b.batchNo} · Exp ${MF.fmtMonthYear(b.expiry)} · GST ${l.gstState==='ready' && Number.isFinite(l.gstPct) ? MF.esc(l.gstPct)+'% · '+(l.gstSource==='default'?'Default':'Medicine rate') : 'Not verified'}${l.unit === 'loose' ? ` · Loose` : ''}${l.kind === 'wholesale' ? '<span class="pos-ws">WS</span>' : ''}</div>
               </td>
               <td class="text-center">
                 <div class="qty-stepper">
@@ -1492,7 +1518,7 @@
     $('#posSummary').innerHTML = `
       <div class="sum-row"><span class="text-2">Subtotal (MRP)</span><span class="num">${MF.fmt(t.subtotal, 2)}</span></div>
       <div class="sum-row"><span class="text-2">Discount</span><span class="num text-danger">− ${MF.fmt(t.discount, 2)}</span></div>
-      <div class="sum-row"><span class="text-2">GST included in MRP</span><span class="num">${MF.fmt(t.gst, 2)}</span></div>
+      <div class="sum-row"><span class="text-2">GST included in MRP</span><span class="num">${state.cart.every(l=>l.gstState==='ready' && Number.isFinite(l.gstPct)) ? MF.fmt(t.gst, 2) : 'Not verified'}</span></div>
       <div class="sum-row"><span class="text-2">Round off</span><span class="num">${t.roundOff >= 0 ? '+' : '−'} ${MF.fmt(Math.abs(t.roundOff), 2)}</span></div>
       <div class="sum-row total"><span>Grand Total</span><span class="num text-primary">${MF.fmt(t.grand)}</span></div>
       ${t.grand > 0 ? `<div class="pos-sum-words">${inrWords(t.grand)}</div>` : ''}
@@ -2681,7 +2707,7 @@
         packSize > 1 && !isLooseLine(l) ? `${MF.fmt(l.rate / packSize, 2)} per ${MF.esc(pL(m))}` : null,
         (Number(l.discPct) || 0) > 0 ? `Line discount −${Number(l.discPct)}%` : null,
       ].filter(Boolean).join(' &nbsp;·&nbsp; ');
-      const gstPct = +m.gst || 0;
+      const gstPct = Number(l.gstPct);
       const key = (m.hsn || '—') + '|' + gstPct;
       (hsnAgg[key] = hsnAgg[key] || { hsn: m.hsn || '—', rate: gstPct, taxable: 0, tax: 0 });
       hsnAgg[key].taxable += Math.max(0, c.net - (c.gstAmt || 0));
@@ -2691,7 +2717,7 @@
         <td class="a4-desc"><b>${MF.esc(m.name || 'Medicine')}${sch ? `<span class="a4-sch">SCHEDULE ${MF.esc(sch)}</span>` : ''}</b>
           <div class="a4-sub">${subBits}</div></td>
         <td class="a4-c">${MF.esc(m.hsn || '—')}</td>
-        <td class="a4-c">${gstPct ? gstPct + '%' : '—'}</td>
+        <td class="a4-c">${Number.isFinite(gstPct) ? gstPct + '%' : '—'}</td>
         <td class="a4-c">${MF.esc(qtyTxt)}</td>
         <td class="a4-r">${MF.fmt(l.rate, 2)}</td>
         <td class="a4-r"><b>${MF.fmt(c.net, 2)}</b></td>
@@ -3139,6 +3165,10 @@
       if (badSch) { MF.toast('Schedule H1/X/NDPS items cannot be billed offline — the register must be live. Remove the line or wait for the internet.', 'warn', 'Not allowed offline'); return; }
     }
     if (!state.cart.length) { MF.toast('Cart is empty', 'warn', 'Cannot complete sale'); return; }
+    if(posGstCheckBusy) return;
+    posGstCheckBusy=true; let gstCheck; try { gstCheck=await verifyCartGst(); } finally {posGstCheckBusy=false;}
+    if(!gstCheck.ok) { MF.toast('GST rates are unavailable. Reconnect or set the medicine/default rate before billing.', 'warn', 'GST'); return; }
+    if(gstCheck.changed) { MF.toast('GST rates or sources changed. Review the cart and complete the sale again.', 'warn', 'GST'); return; }
     // Schedule H/H1/X/NDPS in the cart → doctor and patient details are mandatory.
     const hasH1 = state.cart.some(l => rxSchedule(MF.med(l.medId)) === 'H1');
     const sch = hasH1 ? 'H1' : autoRxSchedule();
@@ -3233,7 +3263,7 @@
         cashReceived: tender.cashReceived,
         changeReturned: tender.changeReturned,
         _meta: { grandTotal: Number(t.grand) || 0, due: state.payment === 'credit' ? (Number(t.grand) || 0) : 0 },
-        items: state.cart.map((l) => ({ medId: l.medId, batchId: l.batchId, qty: l.qty, rate: l.rate, discPct: l.discPct, unit: l.unit || 'pack', substitute: l.substitute || null })),
+        items: state.cart.map((l) => ({ medId: l.medId, batchId: l.batchId, qty: l.qty, rate: l.rate, discPct: l.discPct, unit: l.unit || 'pack', gstPct:l.gstPct, gstSource:l.gstSource, substitute: l.substitute || null })),
       });
       saleOk = true;
       // All work before the reset is post-commit: even a printer or audit UI

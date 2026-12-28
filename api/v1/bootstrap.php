@@ -3,6 +3,7 @@ session_start();
 require dirname(__DIR__, 2) . '/middleware/tenant.php';
 require dirname(__DIR__, 2) . '/core/Auth.php';
 require dirname(__DIR__, 2) . '/core/Json.php';
+require_once dirname(__DIR__, 2) . '/core/GstDefault.php';
 require dirname(__DIR__, 2) . '/models/Supplier.php';
 require dirname(__DIR__, 2) . '/models/Customer.php';
 
@@ -54,7 +55,9 @@ $stmt = $pdo->query(
 );
 $medicineRows = $stmt->fetchAll();
 
-$medicines = array_map(function ($row) {
+$gstConfig = GstDefault::config($pdo);
+$medicines = array_map(function ($row) use ($gstConfig) {
+    $gst = GstDefault::resolve($row['gst_rate'] ?? null, $gstConfig);
     return [
         'id'            => (int) $row['id'],
         'name'          => $row['name'],
@@ -64,7 +67,9 @@ $medicines = array_map(function ($row) {
         'manufacturer'  => $row['manufacturer_name'] ?? '',
         'brandRef'      => $row['brand_ref'] ?? '',
         'hsn'           => $row['hsn_code'] ?? '',
-        'gst'           => (float) $row['gst_rate'],
+        'gst'           => $gst['rate'],
+        'gstSource'     => $gst['source'],
+        'gstExplicit'   => $row['gst_rate'] === null ? null : (float)$row['gst_rate'],
         'unit'          => $row['unit'],
         'packSize'      => $row['pack_size'] ?? '',
         'packQty'       => (int) ($row['pack_qty'] ?? $row['pack_size'] ?? 1),   // pack_qty absent on an un-migrated tenant; pack_size is its new-client twin

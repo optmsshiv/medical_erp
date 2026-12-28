@@ -9,6 +9,7 @@ require dirname(__DIR__, 2) . '/models/Sale.php';
 require dirname(__DIR__, 2) . '/models/SaleItem.php';
 require_once dirname(__DIR__, 2) . '/core/WholesaleTax.php';
 require_once dirname(__DIR__, 2) . '/core/MenuGate.php';
+require_once dirname(__DIR__,2).'/core/GstDefault.php';
 
 if (!Auth::check()) {
     Json::error('Not authenticated.', 401);
@@ -120,6 +121,7 @@ $inr = fn (float $n) => number_format($n, 2, '.', '');
 
 try {
     $pdo->beginTransaction();
+    $gstConfig=GstDefault::config($pdo,true);
     $saleToday = new DateTimeImmutable('today', new DateTimeZone('Asia/Kolkata'));
 
     // ---------- Idempotency: refresh/retry must replay, never duplicate. ----------
@@ -175,11 +177,11 @@ try {
         // Never silently turn NULL into 0%, and never replace a genuine 0% with 12%.
         $gstStmt = $pdo->prepare('SELECT gst_rate FROM medicines WHERE id = ? FOR UPDATE');
         $gstStmt->execute([$medId]); $gstRow = $gstStmt->fetch(PDO::FETCH_ASSOC);
-        $rawGst = $gstRow['gst_rate'] ?? null;
-        $shownGst = $item['gstPct'] ?? null;
-        if ($rawGst === null || $rawGst === '' || !is_numeric($rawGst) || !is_finite((float)$rawGst) || (float)$rawGst < 0 || (float)$rawGst > 100) throw new RuntimeException('GST rate is missing or invalid for ' . $medicine['name'] . '. Update Medicine Master before billing.');
-        if ($shownGst === null || $shownGst === '' || !is_numeric($shownGst) || !is_finite((float)$shownGst) || abs((float)$shownGst - (float)$rawGst) > 0.000001) throw new RuntimeException('GST rate changed or was not verified for ' . $medicine['name'] . '. Refresh the bill and review the updated totals.');
-        $gstPct = (float)$rawGst;
+        $resolved=GstDefault::resolve($gstRow['gst_rate'] ?? null,$gstConfig);
+        $shownGst=$item['gstPct']??null; $shownSource=(string)($item['gstSource']??'');
+        if ($resolved['rate']===null) throw new RuntimeException('GST is not set for '.$medicine['name'].'. Set an individual or default rate before billing.');
+        if ($shownGst===null || $shownGst==='' || !is_numeric($shownGst) || !is_finite((float)$shownGst) || abs((float)$shownGst-$resolved['rate'])>0.000001 || $shownSource!==$resolved['source']) throw new RuntimeException('GST rate or source changed for '.$medicine['name'].'. Review the updated bill.');
+        $gstPct=$resolved['rate'];
         $batchNo  = strtoupper(trim((string) ($item['batch'] ?? '')));
         $need     = $qty + $freeQty;
 

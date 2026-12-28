@@ -109,7 +109,9 @@ function oeSalePayload(array $p): ?array
     $items = [];
     foreach ((array) ($p['items'] ?? []) as $it) {
         if (!is_array($it)) { return null; }
+        if (!array_key_exists('gstPct',$it) || !is_numeric($it['gstPct']) || !in_array($it['gstSource']??'', ['medicine','default'],true)) return null;
         $items[] = [
+            'gstPct' => (float)$it['gstPct'], 'gstSource' => (string)$it['gstSource'],
             'medId' => (int) ($it['medId'] ?? 0),
             'batchId' => (int) ($it['batchId'] ?? 0),
             'qty' => round((float) ($it['qty'] ?? 0), 2),
@@ -158,7 +160,7 @@ function oeApply(PDO $pdo, array $entry, bool $force, string $sessionCookie): ar
        every approve failed with "payload not a billable sale". */
     if (isset($payload['kind'], $payload['payload']) && is_array($payload['payload'])) { $payload = $payload['payload']; }
     $sale = oeSalePayload($payload);
-    if ($sale === null) { return ['status' => 'held', 'reason' => 'payload not a billable sale']; }
+    if ($sale === null) { return ['status' => 'held', 'reason' => 'Sale lacks a valid GST snapshot or bill data; review manually.']; }
 
     if (!$force && $sale['paymentMode'] === 'credit' && $sale['customerId'] > 0) {
         $pol = oeSettings($pdo);

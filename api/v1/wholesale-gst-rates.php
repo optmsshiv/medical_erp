@@ -4,6 +4,7 @@ require dirname(__DIR__, 2) . '/middleware/tenant.php';
 require dirname(__DIR__, 2) . '/core/Auth.php';
 require dirname(__DIR__, 2) . '/core/Json.php';
 require_once dirname(__DIR__, 2) . '/core/MenuGate.php';
+require_once dirname(__DIR__, 2) . '/core/GstDefault.php';
 if (!Auth::check()) Json::error('Not authenticated.', 401);
 MenuGate::requireLabel('Wholesale Billing');
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') Json::error('Method not allowed.', 405);
@@ -15,11 +16,10 @@ try {
     $pdo = Tenant::db();
     $st = $pdo->prepare('SELECT id,gst_rate FROM medicines WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
     $st->execute($ids);
-    $out = [];
+    $out = []; $config=GstDefault::config($pdo);
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $v = $row['gst_rate'];
-        $valid = $v !== null && $v !== '' && is_numeric($v) && is_finite((float)$v) && (float)$v >= 0 && (float)$v <= 100;
-        $out[] = ['id'=>(int)$row['id'], 'gst'=>$valid ? (float)$v : null];
+        $resolved=GstDefault::resolve($row['gst_rate'], $config);
+        $out[]=['id'=>(int)$row['id'],'gst'=>$resolved['rate'],'source'=>$resolved['source']];
     }
     header('Cache-Control: no-store');
     Json::ok(['data'=>$out]);

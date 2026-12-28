@@ -3,6 +3,7 @@ session_start();
 require dirname(__DIR__, 2) . '/middleware/tenant.php';
 require dirname(__DIR__, 2) . '/core/Auth.php';
 require dirname(__DIR__, 2) . '/core/Json.php';
+require_once dirname(__DIR__, 2) . '/core/GstDefault.php';
 require dirname(__DIR__, 2) . '/core/Audit.php';
 require dirname(__DIR__, 2) . '/models/Manufacturer.php';
 
@@ -347,6 +348,8 @@ function numOrBlank($value)
 
 function shapeMedicine(array $row): array
 {
+    static $gstConfig=null; if ($gstConfig===null) $gstConfig=GstDefault::config(Tenant::db());
+    $gstEffective=GstDefault::resolve($row['gst_rate'] ?? null,$gstConfig);
     $group = (string) ($row['generic_group'] ?? '');
     if ($group === '' && !empty($row['group_name'])) {
         $group = (string) $row['group_name'];
@@ -366,7 +369,9 @@ function shapeMedicine(array $row): array
         'category' => (string) ($row['category_name'] ?? ''),
         'manufacturer' => (string) ($row['manufacturer_name'] ?? ''),
         'hsn' => (string) ($row['hsn_code'] ?? ''),
-        'gst' => numOrBlank($row['gst_rate'] ?? null),
+        'gst' => $gstEffective['rate'],
+        'gstSource' => $gstEffective['source'],
+        'gstExplicit' => ($row['gst_rate'] ?? null) === null ? null : (float)$row['gst_rate'],
         'unit' => (string) ($row['unit'] ?? ''),
         'packSize' => (string) ($row['pack_size'] ?? ''),
         'packQty' => isset($row['pack_qty']) ? (int) $row['pack_qty'] : 1,
@@ -546,7 +551,7 @@ if ($method === 'POST' || $method === 'PUT') {
     }
     $retail=pick($input,['retailRate','retail_rate'],'');
     if (!blank($retail) && (float)$retail>(float)$mrpRaw) Json::error('Retail rate cannot be above MRP.',422);
-    $gst=pick($input,['gst','gst_rate'],''); if (blank($gst)) Json::error('Select the GST rate. Select 0% only when it is appropriate for this medicine.',422); if ((float)$gst>100) Json::error('GST cannot exceed 100%.',422);
+    $gst=pick($input,['gst','gst_rate'],''); if (blank($gst) && empty($input['useDefaultGst'])) Json::error('Select a GST rate or explicitly choose the default.',422); if (!blank($gst) && (float)$gst>100) Json::error('GST cannot exceed 100%.',422);
     $disc=pick($input,['defaultDiscount','default_discount'],''); if (!blank($disc) && discType(pick($input,['discountType','discount_type'],'percent'))==='percent' && (float)$disc>100) Json::error('Percentage discount cannot exceed 100%.',422);
     foreach ([['openingQty','opening_qty'],['minStock','min_stock'],['reorderLevel','reorder_level'],['boxQty','box_qty'],['expiryAlertDays','expiry_alert_days']] as $keys) {
         $v=pick($input,$keys,''); if (!blank($v) && (!ctype_digit((string)$v) || (float)$v>2147483647)) Json::error('Stock and quantity values must be non-negative whole numbers.',422);

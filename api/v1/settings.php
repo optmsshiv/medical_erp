@@ -11,6 +11,7 @@ session_start();
 require dirname(__DIR__, 2) . '/middleware/tenant.php';
 require dirname(__DIR__, 2) . '/core/Auth.php';
 require dirname(__DIR__, 2) . '/core/Json.php';
+require_once dirname(__DIR__,2).'/core/GstDefault.php';
 require dirname(__DIR__, 2) . '/core/Audit.php';
 require_once dirname(__DIR__, 2) . '/core/MenuGate.php';   // requireLabel(): one rule, shared with the pages
 
@@ -239,6 +240,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $n = function_exists('mb_strlen') ? mb_strlen($input['inv_retail_terms']) : strlen($input['inv_retail_terms']);
         if ($n > 4000) Json::error('Retail terms must not exceed 4,000 characters.', 422);
     }
+    $gstReview=$input['gst_default_review']??null; unset($input['gst_default_review']);
+    if ($group!=='tax' && (array_key_exists('tax_default_slab',$input) || array_key_exists('tax_default_enabled',$input))) Json::error('Default GST can only be changed through Tax Settings.',403);
     $action = $input['action'] ?? '';       // request an action instead of plain key-value saves
     unset($input['group'], $input['action']);
 
@@ -372,15 +375,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         Json::ok(['data' => $result]);
     }
 
+    $gstTransaction=false;
+    if ($group==='tax' && (array_key_exists('tax_default_slab',$input) || array_key_exists('tax_default_enabled',$input))) {
+        $proposed=(string)($input['tax_default_enabled']??'');
+        if (!in_array($proposed,['0','1'],true)) Json::error('Refresh Tax Settings before saving the GST default.',422);
+        $raw=trim((string)($input['tax_default_slab']??''));
+        if (!preg_match('/^(0|3|5|12|18|28)%$/',$raw)) Json::error('Choose a valid default GST slab.',422);
+        try {
+            $pdo->beginTransaction(); $gstTransaction=true;
+            $current=GstDefault::config($pdo,true);
+            $changed=$current['enabled']!==($proposed==='1') || (($proposed==='1') && ($current['rate']===null || abs($current['rate']-(float)$raw)>0.000001));
+            if ($changed) {
+                // Lock the rows used for the impact review, preserving zero-percent overrides.
+                $locked=$pdo->query('SELECT id FROM medicines WHERE gst_rate IS NULL FOR UPDATE')->fetchAll(PDO::FETCH_COLUMN);
+                $count=count($locked);
+                if (!is_array($gstReview) || empty($gstReview['confirmed']) || !isset($gstReview['affected']) || (int)$gstReview['affected']!==$count || (bool)($gstReview['enabled']??false)!==$current['enabled'] || (($gstReview['rate']??null)===null ? $current['rate']!==null : ($current['rate']===null || abs((float)$gstReview['rate']-$current['rate'])>0.000001))) throw new DomainException('Default GST impact changed. Review the affected medicine count and confirm again.');
+            }
+        } catch(Throwable $e) { if($pdo->inTransaction())$pdo->rollBack(); Json::error($e instanceof DomainException ? $e->getMessage() : 'Unable to verify default GST impact.',422); }
+    }
     $stmt = $pdo->prepare(
         'INSERT INTO settings (setting_key, setting_value) VALUES (:k, :v)
          ON DUPLICATE KEY UPDATE setting_value = :v2'
     );
-    foreach ($input as $key => $value) {
-        $stmt->execute(['k' => $key, 'v' => (string) $value, 'v2' => (string) $value]);
-    }
+    try {
+        foreach ($input as $key => $value) $stmt->execute(['k' => $key, 'v' => (string) $value, 'v2' => (string) $value]);
+        if ($gstTransaction) $pdo->commit();
+    } catch(Throwable $e) { if ($gstTransaction && $pdo->inTransaction()) $pdo->rollBack(); Json::error('Settings could not be saved.',503); }
 
-    Audit::log('SETTINGS_UPDATE', ucfirst($group) . ' settings saved');
+    try { Audit::log('SETTINGS_UPDATE', ucfirst($group) . ' settings saved'); } catch(Throwable $e) { error_log('[settings audit] '.$e->getMessage()); }
     Json::ok();
 }
 

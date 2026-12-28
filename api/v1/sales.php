@@ -3,6 +3,7 @@ session_start();
 require dirname(__DIR__, 2) . '/middleware/tenant.php';
 require dirname(__DIR__, 2) . '/core/Auth.php';
 require dirname(__DIR__, 2) . '/core/Json.php';
+require_once dirname(__DIR__,2).'/core/GstDefault.php';
 require dirname(__DIR__, 2) . '/models/Customer.php';
 require dirname(__DIR__, 2) . '/models/Medicine.php';
 require dirname(__DIR__, 2) . '/models/Sale.php';
@@ -70,6 +71,7 @@ $pdo = Tenant::db();
 
 try {
     $pdo->beginTransaction();
+    $gstConfig=GstDefault::config($pdo,true);
     $doctorName = '';
     if ($doctorId > 0) {
         $doctorStmt = $pdo->prepare('SELECT name FROM doctors WHERE id = ? LIMIT 1');
@@ -165,7 +167,12 @@ try {
         $defaultRate = $unit === 'loose' ? $medicine['mrp'] / $packQty : $medicine['mrp'];
         $rate    = max(0, (float) ($item['rate'] ?? $defaultRate));
         $discPct = min(100, max(0, (float) ($item['discPct'] ?? 0)));
-        $gstPct  = (float) $medicine['gst_rate'];
+        $gstSt=$pdo->prepare('SELECT gst_rate FROM medicines WHERE id=? FOR UPDATE'); $gstSt->execute([$medId]); $gstRow=$gstSt->fetch(PDO::FETCH_ASSOC);
+        $effective=GstDefault::resolve($gstRow['gst_rate']??null,$gstConfig);
+        $shown=$item['gstPct']??null; $source=(string)($item['gstSource']??'');
+        if ($effective['rate']===null) throw new RuntimeException('GST is not set for '.$medicine['name'].'. Review Medicine Master or Tax Settings.');
+        if ($shown===null || $shown==='' || !is_numeric($shown) || !is_finite((float)$shown) || abs((float)$shown-$effective['rate'])>0.000001 || $source!==$effective['source']) throw new RuntimeException('GST rate or source changed for '.$medicine['name'].'. Review the bill again.');
+        $gstPct=$effective['rate'];
 
         $gross = $qty * $rate;
         $lineDisc = $gross * ($discPct / 100);
