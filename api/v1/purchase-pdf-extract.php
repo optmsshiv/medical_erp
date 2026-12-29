@@ -39,8 +39,30 @@ try {
     if (!is_array($decoded)) throw new RuntimeException('Invalid response');
     $rawText=(string)($decoded['text']??''); $text=mb_substr($rawText,0,100000);
     $entities=(array)($decoded['entities']??[]); if(count($entities)>500) throw new RuntimeException('Too many extracted entities');
+    // Optional structured tables: never invent cells where spans or text anchors are unclear.
+    $tables=[]; $tableCells=0; $fullLength=mb_strlen($rawText,'UTF-8');
+    $cellText=static function(array $cell) use ($rawText,$fullLength): ?string {
+        if ((int)($cell['rowSpan']??1)>1 || (int)($cell['colSpan']??1)>1) return null;
+        $anchor=$cell['layout']['textAnchor']??[];
+        if (!empty($anchor['content']) && is_string($anchor['content'])) return mb_substr(trim($anchor['content']),0,1000,'UTF-8');
+        $segments=$anchor['textSegments']??[]; if(!is_array($segments) || count($segments)>10) return null; $out='';
+        foreach($segments as $seg){ $start=(int)($seg['startIndex']??0);$end=(int)($seg['endIndex']??0); if($start<0 || $end<$start || $end>$fullLength || $end-$start>1000)return null; $out.=mb_substr($rawText,$start,$end-$start,'UTF-8'); }
+        return trim($out);
+    };
+    $pages=(array)($decoded['pages']??[]);if(count($pages)>30)throw new RuntimeException('Too many pages');
+    foreach($pages as $page){foreach((array)($page['tables']??[]) as $table){
+        if(count($tables)>=30)throw new RuntimeException('Too many tables');
+        $heads=[];$body=[];$usable=true;
+        foreach(['headerRows'=>'heads','bodyRows'=>'body'] as $key=>$target) foreach((array)($table[$key]??[]) as $row){
+            $cells=(array)($row['cells']??[]);if(count($cells)>40) { $usable=false;break 2; }
+            $out=[];foreach($cells as $cell){if(++$tableCells>10000)throw new RuntimeException('Too many table cells');$value=$cellText((array)$cell);if($value===null){$usable=false;break 3;}$out[]=$value;}
+            if($target==='heads')$heads[]=$out;else $body[]=$out;
+            if(count($body)>500){$usable=false;break 2;}
+        }
+        if($usable && $heads && $body)$tables[]=['headers'=>$heads,'rows'=>$body];
+    }}
     // Only the OCR response returns to the authenticated reviewer; no server file is retained.
-    header('Cache-Control: no-store'); Json::ok(['data'=>['text'=>$text,'entities'=>$entities,'textTruncated'=>mb_strlen($rawText)>100000]]);
+    header('Cache-Control: no-store'); Json::ok(['data'=>['text'=>$text,'entities'=>$entities,'tables'=>$tables,'textTruncated'=>mb_strlen($rawText)>100000]]);
 } catch (Throwable $e) {
     error_log('[purchase-pdf-extract] stage='.$stage.' exception='.get_class($e));
     Json::error('Could not process this PDF. Check Document AI setup, permissions, page limits and server logs, then try again.',503);

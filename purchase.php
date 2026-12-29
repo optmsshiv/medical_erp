@@ -21,6 +21,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
     .smart-head {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px}.smart-badge{background:#e4f6ed;color:#14745a;border:1px solid #c6ebdb;border-radius:999px;padding:4px 10px;font-size:.72rem;font-weight:700}.smart-card{max-width:920px;margin:50px auto;background:#fff;border:1px solid #dbe4ed;border-radius:14px;padding:34px;box-shadow:0 1px 4px #20345112;text-align:center}.smart-icon{width:100px;height:100px;border-radius:50%;display:grid;place-items:center;background:#e7f8ef;color:#138673;font-size:46px;margin:0 auto 18px}.smart-drop{border:2px dashed #9de0c5;background:#f8fbfa;border-radius:12px;padding:38px 16px;margin:28px 0}.smart-drop.is-drag{background:#e8faf2}.smart-steps{display:flex;justify-content:space-around;gap:12px;flex-wrap:wrap;padding-top:20px;border-top:1px solid #e8edf2;color:#536273;font-size:.82rem;font-weight:600}.smart-review{max-width:1300px;margin:16px auto}.smart-review table {min-width:1550px}.smart-review table input,.smart-review table select{min-width:108px}.smart-review .si-desc{min-width:210px}.smart-review .si-med{min-width:200px}.si-note{font-size:.72rem;line-height:1.35;color:#a65300;max-width:220px;margin-top:4px}.smart-review .table-responsive{overflow-x:auto}.smart-text{white-space:pre-wrap;max-height:300px;overflow:auto;background:#f6f8fa;padding:12px;font-size:.75rem;text-align:left}.smart-alert{text-align:left;color:#7b5011;background:#fff9e7;border:1px solid #f1dfa2;padding:12px;border-radius:8px}
     /* Reference-inspired invoice review. Scoped so the rest of Purchase remains unchanged. */
     .smart-review{max-width:none;margin:0 auto;padding-bottom:95px}.sr-top{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:15px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}.sr-title h2{font-size:1.1rem;font-weight:750;margin:0 0 3px;color:#0f172a}.sr-title p{font-size:.78rem;margin:0;color:#64748b}.sr-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid #f1d79a;background:#fffbeb;color:#92400e;border-radius:999px;font-size:.72rem;font-weight:700;padding:5px 9px}.sr-workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}.sr-workspace.with-pdf{grid-template-columns:minmax(300px,35%) minmax(0,1fr)}.sr-pdf{position:sticky;top:12px;border:1px solid #dfe7ee;border-radius:12px;background:#fff;overflow:hidden}.sr-pdf-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;font-weight:700;font-size:.78rem;border-bottom:1px solid #e2e8f0}.sr-pdf iframe{display:block;width:100%;height:72vh;border:0;background:#edf1f4}.sr-content{min-width:0;display:grid;gap:14px}.sr-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.sr-card{border:1px solid #e2e8f0;border-radius:12px;background:#fff;box-shadow:0 1px 2px #0f172a0c;overflow:hidden}.sr-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:13px 16px;border-bottom:1px solid #edf2f6}.sr-card-head h3{font-size:.9rem;font-weight:750;margin:0;color:#0f172a}.sr-card-body{padding:14px 16px}.sr-card-body label{font-size:.76rem;color:#475569;font-weight:650}.sr-muted{font-size:.75rem;color:#64748b}.sr-steps{display:flex;gap:8px;flex-wrap:wrap}.sr-step{border-radius:999px;background:#f1f5f9;padding:4px 9px;color:#526174;font-size:.71rem;font-weight:700}.sr-step.current{background:#e1f6ec;color:#147457}.sr-review-table{margin:0;min-width:1680px!important}.sr-review-table thead th{background:#f8fafc;color:#64748b;font-size:.69rem;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;vertical-align:middle}.sr-review-table td{padding:.45rem .35rem;vertical-align:top;border-color:#edf2f6}.sr-review-table tr[data-verified="false"] td{background:#fffdf5}.sr-review-table .si-verify{white-space:nowrap;font-size:.68rem;padding:4px 7px}.sr-review-table .si-state{display:block;font-size:.69rem;font-weight:700;margin-bottom:4px;color:#a25a05}.sr-review-table tr[data-verified="true"] .si-state{color:#087857}.sr-summary-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:.8rem;color:#475569}.sr-summary-row strong{color:#0f172a}.sr-summary-total{border-top:1px solid #e2e8f0;margin-top:6px;padding-top:11px;font-weight:750}.sr-actionbar{position:sticky;bottom:0;z-index:15;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 -4px 16px #0f172a12;padding:11px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.sr-table-scroll{overflow:auto}.sr-original-link{font-size:.73rem;white-space:nowrap}.sr-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:8px}.sr-stat{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:9px}.sr-stat span{display:block;color:#64748b;font-size:.7rem}.sr-stat strong{font-size:1rem}.sr-source{max-width:540px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}@media(max-width:1100px){.sr-workspace.with-pdf{grid-template-columns:1fr}.sr-pdf{position:static}.sr-pdf iframe{height:55vh}}@media(max-width:720px){.sr-cols{grid-template-columns:1fr}.sr-actionbar{position:static}.smart-review{padding-bottom:20px}}
+    .sr-meta-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.sr-meta-card .sr-card-body{padding:11px 13px}.sr-meta-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 9px}.sr-meta-fields .full{grid-column:1 / -1}.sr-meta-fields label{display:block;text-transform:uppercase;letter-spacing:.025em;font-size:.65rem;font-weight:700;color:#64748b;margin:0 0 3px}.sr-meta-fields input,.sr-meta-fields select{width:100%;min-width:0;height:31px;font-size:.76rem;padding:4px 7px}.sr-meta-fields input[readonly]{background:#f8fafc;color:#475569}.sr-caption{font-size:.7rem;color:#64748b;line-height:1.35}.sr-caption.warn{color:#9a570b}.sr-meta-badge{background:#f0fdfa;border:1px solid #c4ebe4;color:#0f766e;font-size:.65rem;border-radius:999px;padding:3px 7px;white-space:nowrap}.sr-count-alert{padding:9px 12px;border:1px solid #f1d08a;background:#fffbeb;color:#854d0e;border-radius:8px;font-size:.78rem}.sr-pdf iframe{height:72vh}.sr-review-table tr[data-verified="false"] td{background:#fffdf5}@media(max-width:1150px){.sr-meta-grid{grid-template-columns:1fr 1fr}}@media(max-width:720px){.sr-meta-grid{grid-template-columns:1fr}}
     /* Line-quality flags */
     .pu-flag-warn td { background:#FFF9EB; }
     .pu-flag-danger td { background:#FEF3F2; }
@@ -57,11 +58,30 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           </div>
           <div id="smartReview" class="smart-review" hidden>
             <div class="sr-top"><div class="sr-title"><h2>Purchase Invoice Review</h2><p class="sr-source" id="smartSource">Review the imported invoice</p></div><div class="d-flex gap-2 align-items-center flex-wrap"><span class="sr-chip" id="smartReviewCount">Review required</span><button type="button" class="btn btn-light-mf btn-sm" id="smartPdfToggle" hidden><i class="bi bi-file-earmark-pdf me-1"></i>Show original PDF</button></div></div>
-            <div class="sr-workspace" id="smartWorkspace"><aside class="sr-pdf" id="smartPdfPane" hidden><div class="sr-pdf-head"><span>Original supplier PDF</span><a id="smartPdfOpen" class="sr-original-link" target="_blank" rel="noopener noreferrer">Open in new tab</a></div><iframe id="smartPdfFrame" title="Original supplier PDF" sandbox="allow-same-origin"></iframe></aside>
+            <div class="sr-workspace" id="smartWorkspace"><aside class="sr-pdf" id="smartPdfPane" hidden><div class="sr-pdf-head"><span>Original supplier PDF</span><a id="smartPdfOpen" class="sr-original-link" target="_blank" rel="noopener noreferrer">Open in new tab</a></div><iframe id="smartPdfFrame" title="Original supplier PDF"></iframe></aside>
               <div class="sr-content"><div class="sr-steps"><span class="sr-step">1 · Import invoice</span><span class="sr-step current">2 · Review &amp; verify</span><span class="sr-step">3 · Purchase entry &amp; save</span></div>
                 <div class="smart-alert small">Extracted and imported values are suggestions, not verified facts. Check every supplier, medicine, batch, expiry, quantity, price, discount, GST and MRP against the source invoice. No stock has been posted.</div>
-                <div class="sr-cols"><section class="sr-card"><div class="sr-card-head"><h3><i class="bi bi-truck me-2 text-success"></i>Supplier Details</h3><span class="sr-muted">Verify selection</span></div><div class="sr-card-body"><label class="form-label" for="smartSupplier">Supplier</label><select id="smartSupplier" class="form-select"></select><p id="smartOrigin" class="sr-muted mt-2 mb-0"></p></div></section>
-                <section class="sr-card"><div class="sr-card-head"><h3><i class="bi bi-receipt me-2 text-success"></i>Invoice Details</h3><span class="sr-muted">Review before saving</span></div><div class="sr-card-body"><div class="row g-2"><div class="col-md-6"><label class="form-label" for="smartInvoice">Invoice number</label><input class="form-control" id="smartInvoice"></div><div class="col-md-6"><label class="form-label" for="smartDate">Invoice date</label><input class="form-control" type="date" id="smartDate"></div></div></div></section></div>
+                <div id="smartCountAlert" class="sr-count-alert" hidden></div>
+                <div class="sr-meta-grid">
+                  <section class="sr-card sr-meta-card"><div class="sr-card-head"><h3>Supplier Details</h3><span class="sr-meta-badge">Verify GSTIN</span></div><div class="sr-card-body"><div class="sr-meta-fields">
+                    <div class="full"><label for="smartSupplier">Supplier name — select from master</label><select id="smartSupplier" class="form-select"></select></div>
+                    <div class="full"><label>GSTIN · supplier master</label><input id="smartSupplierGstin" class="form-control" readonly placeholder="Not available"></div>
+                    <div><label>DL no. · supplier master</label><input id="smartSupplierDl" class="form-control" readonly placeholder="Not available"></div><div><label>FL / FSSAI no.</label><input id="smartSupplierFssai" class="form-control" readonly placeholder="Not available"></div>
+                    <div><label>Phone · supplier master</label><input id="smartSupplierPhone" class="form-control" readonly placeholder="Not available"></div><div><label>Current balance · ledger</label><input id="smartSupplierBalance" class="form-control" readonly placeholder="Not available"></div>
+                    <div class="full sr-caption" id="smartOrigin"></div></div></div></section>
+                  <section class="sr-card sr-meta-card"><div class="sr-card-head"><h3>Invoice &amp; Order Details</h3><span class="sr-meta-badge">Review</span></div><div class="sr-card-body"><div class="sr-meta-fields">
+                    <div><label for="smartInvoice">Invoice no.</label><input class="form-control" id="smartInvoice"></div><div><label>PO / order no. · extracted</label><input class="form-control" id="smartPo" readonly placeholder="Not detected"></div>
+                    <div><label for="smartDate">Invoice date</label><input class="form-control" type="date" id="smartDate"></div><div><label>Due date · extracted</label><input class="form-control" type="date" id="smartDueDate" readonly></div>
+                    <div><label>Credit terms · extracted</label><input class="form-control" id="smartTerms" readonly placeholder="Not detected"></div><div><label for="smartExpected">Printed no. of items</label><input class="form-control" id="smartExpected" type="number" min="1" max="500" step="1" placeholder="Enter if shown"></div>
+                    <div class="full"><label>Place of supply · extracted</label><input class="form-control" id="smartPlace" readonly placeholder="Not detected"></div><div class="full sr-caption">PO, due date, terms and place of supply are review-only; they are not saved with this purchase.</div>
+                  </div></div></section>
+                  <section class="sr-card sr-meta-card"><div class="sr-card-head"><h3>Buyer Details</h3><span class="sr-meta-badge">Store profile</span></div><div class="sr-card-body"><div class="sr-meta-fields">
+                    <div class="full"><label>Store name</label><input id="smartBuyerName" class="form-control" readonly placeholder="Not available"></div>
+                    <div class="full"><label>Buyer GSTIN</label><input id="smartBuyerGstin" class="form-control" readonly placeholder="Not available / unregistered"></div>
+                    <div><label>PAN</label><input id="smartBuyerPan" class="form-control" readonly placeholder="Not available"></div><div><label>DL no.</label><input id="smartBuyerDl" class="form-control" readonly placeholder="Not available"></div>
+                    <div class="full sr-caption">Buyer details come from Store Settings. Verify the invoice and tax type in Purchase Entry.</div>
+                  </div></div></section>
+                </div>
                 <section class="sr-card"><div class="sr-card-head"><div><h3><i class="bi bi-box-seam me-2 text-success"></i>Line Items Verification</h3><span class="sr-muted">Match and verify each row against the invoice.</span></div><button type="button" class="btn btn-light-mf btn-sm" id="smartAdd"><i class="bi bi-plus-lg me-1"></i>Add line</button></div><div class="sr-table-scroll"><table class="table table-sm align-middle sr-review-table"><thead><tr><th>Review</th><th>Extracted medicine</th><th>Match medicine</th><th>Batch</th><th>Expiry</th><th>Qty</th><th>Free</th><th>Rate</th><th>Disc %</th><th>GST %</th><th>MRP</th><th></th></tr></thead><tbody id="smartLines"></tbody></table></div></section>
                 <div class="sr-cols"><section class="sr-card"><div class="sr-card-head"><h3>HSN-wise Tax Summary</h3><span class="sr-muted">Based on selected medicines</span></div><div class="sr-card-body" id="smartHsnSummary"><p class="sr-muted mb-0">Complete the item details to calculate.</p></div></section>
                 <section class="sr-card"><div class="sr-card-head"><h3>Totals &amp; Verification</h3><span class="sr-muted">Estimated, not yet posted</span></div><div class="sr-card-body"><div class="sr-stats"><div class="sr-stat"><span>Invoice lines</span><strong id="smartLineCount">0</strong></div><div class="sr-stat"><span>Quantity</span><strong id="smartQtyTotal">—</strong></div></div><div class="sr-summary-row"><span>Subtotal</span><strong id="smartSubtotal">—</strong></div><div class="sr-summary-row"><span>Line discounts</span><strong id="smartDiscount">—</strong></div><div class="sr-summary-row"><span>Taxable amount</span><strong id="smartTaxable">—</strong></div><div class="sr-summary-row"><span>Estimated GST</span><strong id="smartGstTotal">—</strong></div><div class="sr-summary-row sr-summary-total"><span>Estimated total before rounding</span><strong id="smartEstimated">—</strong></div><p class="sr-muted mt-2 mb-0">Check against the original invoice. Tax type, rounding and payment are confirmed in Purchase Entry.</p></div></section></div>
@@ -620,9 +640,23 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         smartEl('smartPdfFrame').removeAttribute('src'); smartEl('smartPdfOpen').removeAttribute('href');
         if(smartPdfUrl)URL.revokeObjectURL(smartPdfUrl); smartPdfUrl='';smartEl('smartPdfPane').hidden=true;smartEl('smartPdfToggle').hidden=true;smartEl('smartWorkspace').classList.remove('with-pdf');smartEl('smartPdfToggle').textContent='Show original PDF';
       }
-      function smartSetPdf(file) { smartClearPdf();smartPdfUrl=URL.createObjectURL(file);smartEl('smartPdfFrame').src=smartPdfUrl;smartEl('smartPdfOpen').href=smartPdfUrl;smartEl('smartPdfToggle').hidden=false; }
+      function smartSetPdf(file) { smartClearPdf();smartPdfUrl=URL.createObjectURL(file);smartEl('smartPdfFrame').src=smartPdfUrl;smartEl('smartPdfOpen').href=smartPdfUrl;smartEl('smartPdfToggle').hidden=false;smartEl('smartPdfPane').hidden=false;smartEl('smartWorkspace').classList.add('with-pdf');smartEl('smartPdfToggle').textContent='Hide original PDF'; }
       smartEl('smartPdfToggle').addEventListener('click',()=>{if(!smartPdfUrl)return;const show=smartEl('smartPdfPane').hidden;smartEl('smartPdfPane').hidden=!show;smartEl('smartWorkspace').classList.toggle('with-pdf',show);smartEl('smartPdfToggle').textContent=show?'Hide original PDF':'Show original PDF';});
       smartEl('smartDiscard').addEventListener('click',async()=>{const ok=await MF.confirm({title:'Discard this review?',message:'The imported invoice review will be removed. The purchase entry is unchanged.',confirmText:'Discard',tone:'warning'});if(!ok)return;smartClearPdf();smartEl('smartLines').innerHTML='';smartEl('smartVerified').checked=false;smartEl('smartReview').hidden=true;smartEl('smartStart').hidden=false;smartEl('smartResume').hidden=true;smartEl('smartModeTitle').textContent='New Purchase Invoice (Smart PDF Import)';smartUpdateReview();});
+      function smartFillDetails(header={},sourceText='') {
+        const store=D.store||{}, supplier=MF.sup(smartEl('smartSupplier').value);
+        const assign=(id,value)=>{smartEl(id).value=value==null?'':String(value);};
+        assign('smartSupplierGstin',supplier && supplier.gstin);assign('smartSupplierDl',supplier && supplier.dlNo);assign('smartSupplierPhone',supplier && supplier.phone);assign('smartSupplierFssai',supplier && (supplier.fssai||supplier.flNo));
+        assign('smartSupplierBalance',supplier && supplier.due != null && Number.isFinite(Number(supplier.due)) ? MF.fmt(Number(supplier.due),2) : '');
+        assign('smartBuyerName',store.name);assign('smartBuyerGstin',store.gstin);assign('smartBuyerPan',store.pan);assign('smartBuyerDl',[store.dl20b,store.dl21b].filter(Boolean).join(' / '));
+        assign('smartPo',header.purchase_order || header.purchase_order_number || header.po_number || '');assign('smartDueDate',smartDateValue(header.due_date||''));assign('smartTerms',header.payment_terms||'');assign('smartPlace',header.place_of_supply||'');
+        const counts=[...String(sourceText||'').matchAll(/(?:no\.?\s*of\s*items|number\s+of\s+items)\s*[:.\-]*\s*(\d{1,3})\b/gi)].map(x=>Number(x[1])).filter(x=>x>=1 && x<=500);
+        smartEl('smartExpected').value=counts.length===1?String(counts[0]):'';
+      }
+      smartEl('smartSupplier').addEventListener('change',()=>{
+        const supplier=MF.sup(smartEl('smartSupplier').value),set=(id,v)=>{smartEl(id).value=v==null?'':String(v);};
+        set('smartSupplierGstin',supplier && supplier.gstin);set('smartSupplierDl',supplier && supplier.dlNo);set('smartSupplierPhone',supplier && supplier.phone);set('smartSupplierFssai',supplier && (supplier.fssai||supplier.flNo));set('smartSupplierBalance',supplier && supplier.due!=null && Number.isFinite(Number(supplier.due)) ? MF.fmt(Number(supplier.due),2) : '');
+      });
       function smartRowValues(tr) {
         const val=k=>tr.querySelector('.si-'+k).value.trim();
         return {med:val('med'),batch:val('batch'),expiry:val('exp'),qty:val('qty'),free:val('free'),rate:val('rate'),disc:val('disc'),gst:val('gst'),mrp:val('mrp')};
@@ -638,6 +672,8 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           const gross=(+q)*(+r), off=gross*(+d)/100, base=gross-off, tax=base*(+g)/100;qty+=+q;subtotal+=gross;discount+=off;gst+=tax;
           const hsn=String(med.hsn||'').trim() || 'HSN not set',key=hsn+'|'+g,group=groups.get(key)||{hsn,rate:g,base:0,tax:0};group.base+=base;group.tax+=tax;groups.set(key,group);
         }
+        const expected=smartEl('smartExpected').value.trim(), mismatch=expected!=='' && (!/^\d+$/.test(expected) || Number(expected)!==lines.length);
+        const alert=smartEl('smartCountAlert');alert.hidden=!mismatch;if(mismatch)alert.textContent='Printed item count is '+expected+' but '+lines.length+' lines are in this review. Add or correct missing lines before applying.';
         smartEl('smartReviewCount').textContent=verified+' / '+lines.length+' rows verified';smartEl('smartFooterState').textContent=verified+' of '+lines.length+' rows verified · source data must be checked';smartEl('smartLineCount').textContent=String(lines.length);
         for(const id of ['smartQtyTotal','smartSubtotal','smartDiscount','smartTaxable','smartGstTotal','smartEstimated'])smartEl(id).textContent='—';
         if(!complete){smartEl('smartHsnSummary').innerHTML='<p class="sr-muted mb-0">Complete medicine, quantity, rate, discount and GST on every line to calculate totals.</p>';return;}
@@ -657,7 +693,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             }
             if(!obj.description) obj.description=value;
             items.push(obj);
-          } else if(!header[type] && value) { const norm=e.normalizedValue || {}; header[type]=(type==='invoice_date' && /^\d{4}-\d{2}-\d{2}$/.test(String(norm.text||''))) ? norm.text : value; }
+          } else if(!header[type] && value) { const norm=e.normalizedValue || {}; header[type]=(['invoice_date','due_date'].includes(type) && /^\d{4}-\d{2}-\d{2}$/.test(String(norm.text||''))) ? norm.text : value; }
         }
         return {header,items};
       }
@@ -724,6 +760,41 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
           out.notes.push(...found.notes); return out;
         });
       }
+      // Only use an OCR table when it exposes the required labelled columns.
+      // A cell is merely a suggestion, and the source PDF remains authoritative.
+      function smartTableItems(tables) {
+        if(!Array.isArray(tables))return [];
+        const result=[];
+        const norm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+        const val=(row,index)=>index<0?'':String(row[index]??'').trim();
+        for(const table of tables){
+          if(!table || !Array.isArray(table.headers)||!Array.isArray(table.rows))continue;
+          for(const head of table.headers){
+            if(!Array.isArray(head))continue;const labels=head.map(norm);
+            const find=(...names)=>labels.findIndex(x=>names.includes(x));
+            const h={name:find('product','productname','medicine','medicinename','description','itemdescription'),batch:find('batch','batchno','batchnumber'),gst:find('gst','gstpercent','gstrate'),qty:find('qty','quantity'),expiry:find('exp','expiry','expirydate'),mrp:find('mrp'),rate:find('rate','purchaserate','unitprice'),disc:find('disc','discount','discpercent','discountpercent'),secondary:find('sdis','sdisc','schemediscount'),free:find('free','freeqty','freequantity')};
+            if([h.name,h.batch,h.gst,h.qty,h.expiry,h.mrp,h.rate].some(i=>i<0))continue;
+            for(const row of table.rows){if(!Array.isArray(row)||!row.some(x=>String(x||'').trim()))continue;
+              const description=val(row,h.name); if(norm(description)===labels[h.name])continue;
+              if(/^actual\s*rate/i.test(description))continue;
+              const notes=['Detected from labelled OCR columns; verify every value against the PDF.'];
+              const item={description, batch:val(row,h.batch), quantity:'',free:'',expiry:'',mrp:'',unit_price:'',gst:'',discount:'',notes};
+              let q=val(row,h.qty).replace(/\s/g,''); const both=/^(\d+)\+(\d+)$/.exec(q);
+              if(both){item.quantity=both[1];item.free=both[2];} else if(/^\d+(?:\.0+)?$/.test(q))item.quantity=String(Number(q));
+              const f=val(row,h.free);if(f && /^\d+(?:\.0+)?$/.test(f)){if(item.free && Number(item.free)!==Number(f)){item.free='';notes.push('Conflicting free quantities; enter from the invoice.');}else item.free=String(Number(f));}
+              const exp=val(row,h.expiry),m=/^(0?[1-9]|1[0-2])[-/](\d{2}|20\d{2})$/.exec(exp);
+              if(m)item.expiry=(m[2].length===2?'20'+m[2]:m[2])+'-'+m[1].padStart(2,'0');else if(/^20\d{2}-(0[1-9]|1[0-2])$/.test(exp))item.expiry=exp;
+              item.mrp=smartNumber(val(row,h.mrp).replace(/^[₹\s]+/,''));item.unit_price=smartNumber(val(row,h.rate).replace(/^[₹\s]+/,''));
+              item.gst=smartNumber(val(row,h.gst).replace(/\s*%$/,''));
+              const disc=smartNumber(val(row,h.disc).replace(/\s*%$/,'')),secondary=smartNumber(val(row,h.secondary).replace(/\s*%$/,''));
+              if(h.secondary>=0 && (secondary==='' || Number(secondary)!==0))notes.push('Additional discount column needs manual review; enter the correct discount.');else item.discount=disc;
+              if(!description)notes.push('Medicine name was not detected; check this row against the PDF.');
+              result.push(item);if(result.length>500)return [];
+            }
+            break;
+          }
+        }return result;
+      }
       function smartLine(item={}) {
         const tr=document.createElement('tr'); tr.dataset.verified='false';
         const opts='<option value="">Select medicine</option>'+D.medicines.map(m=>`<option value="${escAttr(m.id)}">${escAttr(m.name)}</option>`).join('');
@@ -742,8 +813,13 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         smartEl('smartDate').value=smartDateValue(parsed.header.invoice_date || '');
         smartEl('smartSupplier').innerHTML='<option value="">Select supplier</option>'+D.suppliers.map(s=>`<option value="${escAttr(s.id)}">${escAttr(s.name)}</option>`).join('');
         const supplierSuggestion=smartUniqueId(D.suppliers,parsed.header.supplier_name || parsed.header.vendor_name || ''); if(supplierSuggestion) smartEl('smartSupplier').value=supplierSuggestion;
-        const candidates=data.textTruncated ? parsed.items : smartMergeSuggestions(parsed.items,smartTextSuggestions(data.text,parsed.items));
-        smartEl('smartVerified').checked=false; smartEl('smartLines').innerHTML=''; candidates.forEach(smartLine); if(!candidates.length)smartLine();
+        const suggestions=data.textTruncated ? parsed.items.map(()=>null) : smartTextSuggestions(data.text,parsed.items);
+        const fallback=smartMergeSuggestions(parsed.items,suggestions).map((item,i)=>{
+          if(suggestions[i])return item;
+          return {...item,quantity:'',unit_price:'',notes:[...(item.notes||[]),'AI row values could not be independently matched to the invoice columns. Enter quantity and purchase rate from the PDF; check for missing items.']};
+        });
+        const tableItems=smartTableItems(data.tables),candidates=tableItems.length?tableItems:fallback;
+        smartFillDetails(parsed.header,data.text);smartEl('smartVerified').checked=false; smartEl('smartLines').innerHTML=''; candidates.forEach(smartLine); if(!candidates.length)smartLine();
         smartEl('smartSource').textContent='Review extracted values against the original PDF.'; smartUpdateReview();
         smartEl('smartResume').hidden=true;smartEl('smartText').textContent=String(data.text||'')+(data.textTruncated?'\n\n[Text truncated. Refer to the original PDF.]':''); smartEl('smartStart').hidden=true;smartEl('smartReview').hidden=false;
       }
@@ -822,7 +898,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         try {const parsed=sheetToReview(await sheetRead(file));
           if(!smartEl('smartReview').hidden){const ok=await MF.confirm({title:'Replace the import review?',message:'The current, unapplied review will be replaced. The purchase entry itself will not change.',confirmText:'Replace review',tone:'warning'});if(!ok)return;}
           smartEl('smartSupplier').innerHTML='<option value="">Select supplier</option>'+D.suppliers.map(s=>`<option value="${escAttr(s.id)}">${escAttr(s.name)}</option>`).join('');const match=smartUniqueId(D.suppliers,parsed.supplier); if(match)smartEl('smartSupplier').value=match;
-          smartClearPdf();smartEl('smartModeTitle').textContent='New Purchase Invoice (Excel / CSV Import)';smartEl('smartSource').textContent='Imported from '+file.name+' · verify against the source file.';smartEl('smartOrigin').textContent='Supplier in file: '+parsed.supplier+' — verify the selected supplier.';smartEl('smartInvoice').value=parsed.invoice;smartEl('smartDate').value=parsed.date;smartEl('smartLines').innerHTML='';parsed.items.forEach(smartLine);smartEl('smartVerified').checked=false;
+          smartClearPdf();smartEl('smartModeTitle').textContent='New Purchase Invoice (Excel / CSV Import)';smartEl('smartSource').textContent='Imported from '+file.name+' · verify against the source file.';smartEl('smartOrigin').textContent='Supplier in file: '+parsed.supplier+' — verify the selected supplier.';smartEl('smartInvoice').value=parsed.invoice;smartEl('smartDate').value=parsed.date;smartFillDetails({},'');smartEl('smartLines').innerHTML='';parsed.items.forEach(smartLine);smartEl('smartVerified').checked=false;
           smartEl('smartText').textContent='Imported locally from '+file.name+'; no PDF text available. Supplier in file: '+parsed.supplier;smartEl('smartStart').hidden=true;smartEl('smartReview').hidden=false;smartShow(true);smartUpdateReview();
           MF.toast('Spreadsheet loaded for review. Match medicines and verify every field.','success','Excel / CSV');
         }catch(e){MF.toast(e.message||'Could not read the spreadsheet.','err','Excel / CSV');}finally{smartBusy=false;smartEl('sheetOpen').disabled=false;smartEl('sheetFile').value='';}
@@ -846,6 +922,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         if(!smartEl('smartVerified').checked){MF.toast('Check all extracted values against the invoice and confirm before applying.','warn','Review');return;}
         const supplier=smartEl('smartSupplier').value, inv=smartEl('smartInvoice').value.trim(), date=smartEl('smartDate').value;
         const trs=[...smartEl('smartLines').querySelectorAll('tr')];if(!supplier||!inv||!date||!trs.length){MF.toast('Select supplier and enter invoice number, date and at least one line.','warn','Review');return;}
+        const expected=smartEl('smartExpected').value.trim(); if(expected!=='' && (!/^\d+$/.test(expected) || +expected<1 || +expected>500 || +expected!==trs.length)){MF.toast('Printed item count must match the number of review lines. Check the invoice and add or correct missing lines.','warn','Review');return;}
         if(trs.some(tr=>tr.dataset.verified!=='true')) {MF.toast('Mark each line verified after checking it against the source invoice.','warn','Review');return;}
         const imported=[];
         for(const tr of trs){const v=smartRowValues(tr);
