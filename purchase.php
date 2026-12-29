@@ -44,7 +44,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <h1 class="page-title"><i class="bi bi-bag-plus-fill me-2 text-success"></i>New Purchase Entry</h1>
             <p class="page-sub">Supplier invoice → GRN · batch &amp; expiry capture · stock posting</p>
           </div>
-          <div class="ms-auto d-flex gap-2"><button type="button" class="btn btn-mf" id="smartOpen"><i class="bi bi-file-earmark-arrow-up me-1"></i>Smart PDF Import</button><a class="btn btn-light-mf" href="reports.php?tab=purchase"><i class="bi bi-file-earmark-ruled me-1"></i>Purchase Invoices</a></div>
+          <div class="ms-auto d-flex gap-2"><button type="button" class="btn btn-mf" id="smartOpen"><i class="bi bi-file-earmark-arrow-up me-1"></i>Smart PDF Import</button><button type="button" class="btn btn-light-mf" id="sheetOpen"><i class="bi bi-file-earmark-spreadsheet me-1"></i>Excel / CSV Import</button><input type="file" id="sheetFile" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden><button type="button" class="btn btn-light-mf" id="sheetTemplate"><i class="bi bi-download me-1"></i>CSV Template</button><a class="btn btn-light-mf" href="reports.php?tab=purchase"><i class="bi bi-file-earmark-ruled me-1"></i>Purchase Invoices</a></div>
         </div>
 
         <section id="smartImport" hidden>
@@ -54,11 +54,11 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
             <p id="smartStatus" role="status" class="small text-secondary"></p><div class="smart-steps"><span>1. Upload PDF Bill</span><span>2. AI Extraction</span><span>3. Review &amp; Save to Stock</span></div><p class="small text-secondary mt-3 mb-0">Your PDF is sent to Google Cloud Document AI. No stock is posted automatically.</p>
           </div>
           <div id="smartReview" class="smart-review" hidden>
-            <div class="card-mf p-3"><h2 class="h5">Review extracted invoice</h2><div class="smart-alert small">AI and text-derived values are suggestions, not verified facts. Check every supplier, medicine, batch, expiry, quantity, rate, discount, GST and MRP against the original invoice. Conflicting or ambiguous fields are left blank. No stock has been posted.</div>
+            <div class="card-mf p-3"><h2 class="h5">Review extracted invoice</h2><p id="smartOrigin" class="small text-secondary"></p><div class="smart-alert small">Excel / CSV: use the provided template; one invoice per file, dates as YYYY-MM-DD and expiry as YYYY-MM. You may leave repeated invoice details blank after the first row. Imported and AI-derived values are suggestions, not verified facts. Check every supplier, medicine, batch, expiry, quantity, rate, discount, GST and MRP against the original invoice. Conflicting or ambiguous fields are left blank. No stock has been posted.</div>
               <div class="row g-2 mt-2"><div class="col-md-4"><label class="form-label">Supplier — verify selection</label><select id="smartSupplier" class="form-select"></select></div><div class="col-md-4"><label class="form-label">Invoice number</label><input class="form-control" id="smartInvoice"></div><div class="col-md-4"><label class="form-label">Invoice date</label><input class="form-control" type="date" id="smartDate"></div></div>
               <div class="table-responsive mt-3"><table class="table table-sm align-middle"><thead><tr><th>Extracted description</th><th>Match medicine</th><th>Batch</th><th>Expiry</th><th>Qty</th><th>Free</th><th>Rate</th><th>Disc %</th><th>GST %</th><th>MRP</th><th></th></tr></thead><tbody id="smartLines"></tbody></table></div>
               <label class="form-check mb-3"><input class="form-check-input" type="checkbox" id="smartVerified"><span class="form-check-label">I checked every line, including quantities, prices and GST, against the supplier PDF.</span></label>
-              <div class="d-flex gap-2 flex-wrap"><button type="button" class="btn btn-light-mf" id="smartAdd">Add line</button><button type="button" class="btn btn-mf" id="smartApply">Apply reviewed invoice to purchase</button><button type="button" class="btn btn-light-mf" id="smartAgain">Upload another PDF</button></div>
+              <div class="d-flex gap-2 flex-wrap"><button type="button" class="btn btn-light-mf" id="smartAdd">Add line</button><button type="button" class="btn btn-mf" id="smartApply">Apply reviewed invoice to purchase</button><button type="button" class="btn btn-light-mf" id="smartAgain">Upload another PDF</button><button type="button" class="btn btn-light-mf" id="sheetAgain">Upload Excel / CSV</button></div>
               <details class="mt-3"><summary>View extracted text for reference</summary><pre id="smartText" class="smart-text mt-2"></pre></details>
             </div>
           </div>
@@ -211,6 +211,7 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="assets/vendor/exceljs-4.4.0.min.js"></script>
   <script src="assets/js/data.js"></script>
   <script src="assets/js/config.js"></script>
   <script src="assets/js/app-v11.js"></script>
@@ -695,12 +696,12 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         const match=smartUniqueId(D.medicines,item.description); if(match){tr.querySelector('.si-med').value=match;tr.querySelector('.si-match').textContent='Exact-name suggestion · verify';}
         tr.querySelector('.si-batch').value=item.batch||'';
         if (/^\d{4}-\d{2}$/.test(String(item.expiry||''))) tr.querySelector('.si-exp').value=item.expiry;
-        tr.querySelector('.si-free').value=smartNumber(item.free); tr.querySelector('.si-mrp').value=smartNumber(item.mrp);
+        tr.querySelector('.si-free').value=smartNumber(item.free); tr.querySelector('.si-disc').value=smartNumber(item.discount); tr.querySelector('.si-mrp').value=smartNumber(item.mrp);
         const tax=smartNumber(String(item.gst||'').replace(/%$/,'')); if(tax!=='' && GST_SLABS.includes(Number(tax))) tr.querySelector('.si-gst').value=String(Number(tax));
         tr.querySelector('.si-del').addEventListener('click',()=>{smartEl('smartVerified').checked=false;tr.remove();}); smartEl('smartLines').appendChild(tr);
       }
       function smartPresent(data) {
-        const parsed=smartEntities(data.entities); smartEl('smartInvoice').value=parsed.header.invoice_id || parsed.header.invoice_number || '';
+        const parsed=smartEntities(data.entities); smartEl('smartOrigin').textContent='Extracted supplier: '+(parsed.header.supplier_name || parsed.header.vendor_name || 'not detected')+' — verify against the original PDF.'; smartEl('smartInvoice').value=parsed.header.invoice_id || parsed.header.invoice_number || '';
         smartEl('smartDate').value=smartDateValue(parsed.header.invoice_date || '');
         smartEl('smartSupplier').innerHTML='<option value="">Select supplier</option>'+D.suppliers.map(s=>`<option value="${escAttr(s.id)}">${escAttr(s.name)}</option>`).join('');
         const supplierSuggestion=smartUniqueId(D.suppliers,parsed.header.supplier_name || parsed.header.vendor_name || ''); if(supplierSuggestion) smartEl('smartSupplier').value=supplierSuggestion;
@@ -708,6 +709,89 @@ if (is_file(__DIR__ . '/core/MenuGate.php')) { require_once __DIR__ . '/core/Men
         smartEl('smartVerified').checked=false; smartEl('smartLines').innerHTML=''; candidates.forEach(smartLine); if(!candidates.length)smartLine();
         smartEl('smartText').textContent=String(data.text||'')+(data.textTruncated?'\n\n[Text truncated. Refer to the original PDF.]':''); smartEl('smartStart').hidden=true;smartEl('smartReview').hidden=false;
       }
+      // Spreadsheet files remain in this browser; unlike PDFs they are not sent to Google.
+      const SHEET_HEADERS=['supplier','invoice_no','invoice_date','medicine','batch','expiry','qty','free','rate','discount_pct','gst_pct','mrp'];
+      function sheetCsv(text) {
+        const rows=[]; let row=[],field='',quoted=false,closed=false; text=String(text).replace(/^\uFEFF/,'');
+        for(let i=0;i<text.length;i++) { const ch=text[i];
+          if(quoted){if(ch==='"'){if(text[i+1]==='"'){field+='"';i++;} else{quoted=false;closed=true;}}else field+=ch;continue;}
+          if(ch==='"'){if(field!=='' || closed)throw Error('Invalid CSV quotation.');quoted=true;continue;}
+          if(ch===',' || ch==='\n' || ch==='\r'){row.push(field);field='';closed=false;if(ch!==','){if(ch==='\r' && text[i+1]==='\n')i++;if(row.some(x=>x.trim()!==''))rows.push(row);row=[];}continue;}
+          if(closed)throw Error('Unexpected character after a quoted CSV field.');field+=ch;
+        }
+        if(quoted)throw Error('A quoted CSV field is not closed.');row.push(field);if(row.some(x=>x.trim()!==''))rows.push(row);return rows;
+      }
+      // Check XLSX ZIP directory before handing the file to the spreadsheet library.
+      function sheetCheckZip(buffer) {
+        const d=new DataView(buffer), n=d.byteLength; if(n<22)throw Error('Invalid XLSX file.');
+        let e=-1;for(let i=n-22;i>=Math.max(0,n-65557);i--){if(d.getUint32(i,true)===0x06054b50 && i+22+d.getUint16(i+20,true)===n){e=i;break;}}if(e<0)throw Error('Invalid XLSX archive.');
+        const count=d.getUint16(e+10,true),off=d.getUint32(e+16,true),size=d.getUint32(e+12,true);
+        if(d.getUint16(e+4,true)!==0 || d.getUint16(e+6,true)!==0 || d.getUint16(e+8,true)!==count || count===65535 || count>512 || off===0xffffffff || size===0xffffffff || off+size>e)throw Error('Unsupported or oversized XLSX archive.');
+        let p=off,total=0;const names=new Set(),decoder=new TextDecoder();
+        for(let i=0;i<count;i++){if(p+46>e || d.getUint32(p,true)!==0x02014b50)throw Error('Invalid XLSX archive.');const flags=d.getUint16(p+8,true),packed=d.getUint32(p+20,true),raw=d.getUint32(p+24,true),nl=d.getUint16(p+28,true),xl=d.getUint16(p+30,true),cl=d.getUint16(p+32,true),end=p+46+nl+xl+cl;
+          if((flags&1) || raw===0xffffffff || packed===0xffffffff || raw>16*1024*1024 || end>e)throw Error('Encrypted or oversized XLSX files are not supported.');
+          total+=raw;if(total>40*1024*1024)throw Error('The XLSX expands beyond the allowed size.');const name=decoder.decode(new Uint8Array(buffer,p+46,nl));if(names.has(name))throw Error('Invalid XLSX archive: duplicate entries.');names.add(name);p=end;
+        } if(p!==off+size)throw Error('Invalid XLSX directory.');
+      }
+      function sheetDate(value, monthOnly=false) {
+        if(value instanceof Date && !isNaN(value.getTime()))return value.toISOString().slice(0,monthOnly?7:10);
+        const v=String(value??'').trim();if(monthOnly)return /^\d{4}-(?:0[1-9]|1[0-2])$/.test(v)?v:'';
+        if(!/^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/.test(v))return '';
+        const d=new Date(v+'T00:00:00Z');return !isNaN(d.getTime()) && d.toISOString().slice(0,10)===v?v:'';
+      }
+      function sheetCell(value) {
+        if(value===null || value===undefined)return '';
+        if(value instanceof Date)return value;
+        if(typeof value==='string' || typeof value==='number')return String(value).trim();
+        throw Error('Formula, error, rich-text or unsupported cell found. Paste plain values instead.');
+      }
+      function sheetToReview(rows) {
+        if(!Array.isArray(rows)||rows.length<2)throw Error('The file has no invoice rows.');
+        const headers=rows[0].map(v=>String(v??'').trim().toLowerCase().replace(/\s+/g,'_'));
+        if(new Set(headers).size!==headers.length)throw Error('Duplicate column header. Use the supplied template.');
+        const idx={}; for(const h of SHEET_HEADERS){idx[h]=headers.indexOf(h);if(idx[h]<0)throw Error('Missing column '+h+'. Use the supplied template.');}
+        let supplier='',invoice='',date=''; const items=[];
+        const get=(row,key)=>row[idx[key]]??'';
+        for(let i=1;i<rows.length;i++){const row=rows[i];if(row.every(v=>String(v??'').trim()===''))continue;if(items.length>=500)throw Error('A file may contain at most 500 purchase lines.');
+          const name=String(get(row,'medicine')).trim(); if(!name)throw Error('Row '+(i+1)+': medicine is required.');
+          const sup=String(get(row,'supplier')).trim(),inv=String(get(row,'invoice_no')).trim(), rawDate=get(row,'invoice_date'), nextDate=rawDate!==''?sheetDate(rawDate):'';
+          if(rawDate!==''&&!nextDate)throw Error('Row '+(i+1)+': invoice_date must be YYYY-MM-DD or an Excel date.');
+          if((sup && supplier && sup.toLowerCase()!==supplier.toLowerCase()) || (inv && invoice && inv!==invoice) || (nextDate && date && nextDate!==date))throw Error('Rows contain different invoice or supplier details. Upload one invoice per file.');
+          supplier=supplier||sup;invoice=invoice||inv;date=date||nextDate;
+          const rawExp=get(row,'expiry'),expiry=rawExp!==''?sheetDate(rawExp,true):'';if(rawExp!==''&&!expiry)throw Error('Row '+(i+1)+': expiry must be YYYY-MM or an Excel date.');
+          const num=(key,integer=false,max=99999999)=>{const v=String(get(row,key)).trim();if(!v)return '';if(!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(v) || +v>max || (integer && !/^\d+$/.test(v)))throw Error('Row '+(i+1)+': invalid '+key+'.');return v;};
+          const quantity=num('qty',true,100000),free=num('free',true,100000),rate=num('rate'),discount=num('discount_pct',false,100),gst=num('gst_pct',false,100),mrp=num('mrp');
+          if(quantity!=='' && +quantity<1)throw Error('Row '+(i+1)+': qty must be at least 1.');if(gst!==''&&!GST_SLABS.includes(Number(gst)))throw Error('Row '+(i+1)+': GST is not an available purchase slab.');
+          items.push({description:name,batch:String(get(row,'batch')).trim(),expiry,quantity,free,unit_price:rate,discount,gst,mrp,notes:[]});
+        }
+        if(!items.length || !supplier || !invoice || !date)throw Error('Enter supplier, invoice_no and invoice_date, plus at least one medicine row.');
+        return {supplier,invoice,date,items};
+      }
+      async function sheetRead(file) {
+        if(!file || file.size<=0 || file.size>5*1024*1024)throw Error('Choose a CSV or XLSX file up to 5 MB.');
+        const buffer=await file.arrayBuffer(); if(/\.csv$/i.test(file.name))return sheetCsv(new TextDecoder('utf-8',{fatal:true}).decode(buffer));
+        if(!/\.xlsx$/i.test(file.name))throw Error('Only .xlsx and .csv files are supported.');
+        if(!window.ExcelJS)throw Error('The Excel library did not load. Check that its files were uploaded.');
+        sheetCheckZip(buffer);const book=new ExcelJS.Workbook();await book.xlsx.load(buffer);if(!book.worksheets.length)throw Error('The workbook is empty.');
+        if(book.worksheets.length!==1)throw Error('Use a workbook with exactly one worksheet.');
+        const ws=book.worksheets[0];if(ws.rowCount>502 || ws.columnCount>40)throw Error('The workbook exceeds 500 rows or 40 columns.');
+        const header=[];for(let col=1;col<=ws.columnCount;col++)header.push(String(sheetCell(ws.getRow(1).getCell(col).value)).trim().toLowerCase().replace(/\s+/g,'_'));
+        const identityCols=['invoice_no','batch'].map(x=>header.indexOf(x)+1).filter(x=>x>0);
+        const rows=[];for(let r=1;r<=ws.rowCount;r++){const row=[];for(let col=1;col<=ws.columnCount;col++){const val=ws.getRow(r).getCell(col).value;if(r>1 && identityCols.includes(col) && typeof val==='number')throw Error('Row '+r+': format invoice_no and batch as text to preserve leading zeros.');row.push(sheetCell(val));}rows.push(row);}return rows;
+      }
+      async function sheetImport(file) {
+        if(!file || smartBusy)return;smartBusy=true;smartEl('sheetOpen').disabled=true;
+        try {const parsed=sheetToReview(await sheetRead(file));
+          if(!smartEl('smartReview').hidden){const ok=await MF.confirm({title:'Replace the import review?',message:'The current, unapplied review will be replaced. The purchase entry itself will not change.',confirmText:'Replace review',tone:'warning'});if(!ok)return;}
+          smartEl('smartSupplier').innerHTML='<option value="">Select supplier</option>'+D.suppliers.map(s=>`<option value="${escAttr(s.id)}">${escAttr(s.name)}</option>`).join('');const match=smartUniqueId(D.suppliers,parsed.supplier); if(match)smartEl('smartSupplier').value=match;
+          smartEl('smartOrigin').textContent='Supplier in file: '+parsed.supplier+' — verify the selected supplier.';smartEl('smartInvoice').value=parsed.invoice;smartEl('smartDate').value=parsed.date;smartEl('smartLines').innerHTML='';parsed.items.forEach(smartLine);smartEl('smartVerified').checked=false;
+          smartEl('smartText').textContent='Imported locally from '+file.name+'; no PDF text available. Supplier in file: '+parsed.supplier;smartEl('smartStart').hidden=true;smartEl('smartReview').hidden=false;smartShow(true);
+          MF.toast('Spreadsheet loaded for review. Match medicines and verify every field.','success','Excel / CSV');
+        }catch(e){MF.toast(e.message||'Could not read the spreadsheet.','err','Excel / CSV');}finally{smartBusy=false;smartEl('sheetOpen').disabled=false;smartEl('sheetFile').value='';}
+      }
+      smartEl('sheetOpen').addEventListener('click',()=>smartEl('sheetFile').click());smartEl('sheetAgain').addEventListener('click',()=>smartEl('sheetFile').click());smartEl('sheetFile').addEventListener('change',e=>sheetImport(e.target.files[0]));
+      smartEl('sheetTemplate').addEventListener('click',()=>{const csv=SHEET_HEADERS.join(',')+'\r\n';const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='purchase-invoice-template.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+
       async function smartUpload(file) {
         if(smartBusy)return; if(!file || !/\.pdf$/i.test(file.name) || file.size>15*1024*1024 || file.size===0) {smartEl('smartStatus').textContent='Choose a PDF up to 15 MB.';return;}
         const consent=await MF.confirm({title:'Send invoice to Google Cloud?',message:'The supplier PDF will be sent to Google Cloud Document AI for extraction. Review all values before saving. Continue?',confirmText:'Send and extract',tone:'primary'}); if(!consent || smartBusy)return;
